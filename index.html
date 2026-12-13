@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AP 풀 × 격자 진형 — 턴제 전투 프로토타입</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', 'Malgun Gothic', sans-serif;
+    background: #1a1d24; color: #e8e8e8;
+    display: flex; justify-content: center; padding: 20px;
+  }
+  .wrap { display: flex; gap: 24px; align-items: flex-start; }
+  h1 { font-size: 18px; margin-bottom: 12px; color: #ffd77a; }
+  .board-wrap { background: #232733; padding: 16px; border-radius: 10px; }
+  #board {
+    display: grid;
+    grid-template-columns: repeat(8, 62px);
+    grid-template-rows: repeat(8, 62px);
+    gap: 3px;
+  }
+  .cell {
+    position: relative; border-radius: 6px;
+    background: #3a4152; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .cell.wall { background: #565c6e; border: 2px solid #2c2f3a; }
+  .cell.water { background: #2b5a80; }
+  .cell.hl-move { background: #3a4152; box-shadow: inset 0 0 0 3px rgba(110, 220, 130, .55); }
+  .cell.water.hl-move { background: #2b5a80; box-shadow: inset 0 0 0 3px rgba(110, 220, 130, .55); }
+  .cell.hl-target { box-shadow: inset 0 0 0 3px rgba(235, 90, 80, .8); }
+  .cell.hl-friendly { box-shadow: inset 0 0 0 3px rgba(110, 200, 235, .8); }
+  .cell.sel { box-shadow: inset 0 0 0 3px #ffd77a; }
+  .unit {
+    width: 40px; height: 40px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: bold; font-size: 15px; color: #fff;
+    text-shadow: 0 1px 2px rgba(0,0,0,.6);
+    border: 2px solid rgba(255,255,255,.35);
+    user-select: none;
+  }
+  .unit.enemy { border-radius: 6px; transform: rotate(45deg); }
+  .unit.enemy span { transform: rotate(-45deg); }
+  .hpbar {
+    position: absolute; bottom: 4px; left: 8px; right: 8px; height: 5px;
+    background: #222; border-radius: 3px; overflow: hidden;
+  }
+  .hpbar > div { height: 100%; background: #6fdc7f; }
+  .hpbar > div.low { background: #e0b040; }
+  .hpbar > div.crit { background: #e05555; }
+  .buffdot {
+    position: absolute; top: 3px; right: 5px; width: 10px; height: 10px;
+    border-radius: 50%; background: #ffd77a;
+  }
+  .shieldicon {
+    position: absolute; top: 3px; left: 5px; width: 10px; height: 10px;
+    border-radius: 3px; background: #9fd8ff; transform: rotate(45deg);
+  }
+  .panel {
+    width: 340px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .card { background: #232733; border-radius: 10px; padding: 14px; }
+  .card h2 { font-size: 14px; color: #9fb4d8; margin-bottom: 8px; }
+  #apbar { display: flex; gap: 4px; margin: 6px 0; }
+  .appip { width: 26px; height: 14px; border-radius: 3px; background: #3a4152; }
+  .appip.on { background: #ffd77a; }
+  #unitinfo .uname { font-size: 16px; font-weight: bold; }
+  #unitinfo .ustats { font-size: 13px; color: #aab6c8; margin-top: 4px; line-height: 1.6; }
+  .skills { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .skillbtn {
+    padding: 8px 10px; border: 1px solid #454d63; border-radius: 6px;
+    background: #2c3242; color: #e8e8e8; cursor: pointer; text-align: left;
+    font-size: 13px;
+  }
+  .skillbtn:hover:not(:disabled) { background: #39415a; }
+  .skillbtn:disabled { opacity: .38; cursor: not-allowed; }
+  .skillbtn.active { border-color: #ffd77a; background: #46411f; }
+  .skillbtn .cost { color: #ffd77a; font-weight: bold; }
+  .skillbtn .desc { color: #97a3b8; font-size: 12px; margin-top: 2px; }
+  .bigbtn {
+    width: 100%; padding: 10px; border: none; border-radius: 6px;
+    background: #c0392b; color: #fff; font-size: 14px; font-weight: bold;
+    cursor: pointer;
+  }
+  .bigbtn:disabled { opacity: .4; cursor: not-allowed; }
+  .bigbtn.secondary { background: #454d63; }
+  #log {
+    height: 180px; overflow-y: auto; font-size: 12px; line-height: 1.7;
+    color: #b8c2d4; background: #1c1f28; border-radius: 6px; padding: 10px;
+  }
+  #log .ally { color: #8fd0ff; }
+  #log .enemy { color: #ff9d94; }
+  #log .sys { color: #ffd77a; }
+  .hint { font-size: 12px; color: #8b95a8; line-height: 1.7; }
+  #banner {
+    position: fixed; inset: 0; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,.65); font-size: 42px; font-weight: bold;
+    z-index: 10;
+  }
+  #banner.show { display: flex; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>행동력 풀 × 격자 진형 — 프로토타입</h1>
+    <div class="board-wrap"><div id="board"></div></div>
+  </div>
+  <div class="panel">
+    <div class="card">
+      <h2>파티 행동력 <span id="aptext"></span></h2>
+      <div id="apbar"></div>
+      <div class="hint">아군 전체가 턴당 AP 10pt를 공유합니다. 이동 1칸 = 1pt.</div>
+    </div>
+    <div class="card" id="unitinfo">
+      <h2>유닛 정보</h2>
+      <div id="unitbody"><div class="hint">아군 유닛(동그라미)을 클릭해 선택하세요.</div></div>
+    </div>
+    <div class="card">
+      <button class="bigbtn" id="endturn">턴 종료</button>
+      <div style="height:6px"></div>
+      <button class="bigbtn secondary" id="restart">전투 재시작</button>
+    </div>
+    <div class="card">
+      <h2>전투 기록</h2>
+      <div id="log"></div>
+    </div>
+    <div class="card">
+      <div class="hint">
+        <b style="color:#9fb4d8">조작법</b><br>
+        · 아군 클릭 → 이동 가능 칸(초록 테두리) 클릭으로 이동<br>
+        · 스킬 버튼 클릭 → 대상 클릭으로 발동<br>
+        · 스킬 버튼 다시 클릭 = 취소<br>
+        · 파란 다이아 = 방벽(피해 감소), 노란 점 = 축복 버프<br>
+        · 승리 조건: 적(빨간 사각형) 전멸
+      </div>
+    </div>
+  </div>
+</div>
+<div id="banner"></div>
+
+<script>
+'use strict';
+
+const GRID = 8;
+const AP_MAX = 10;
+const MOVE_COST_PLAIN = 1;
+const MOVE_COST_WATER = 2;
+
+const ALLY_DEFS = {
+  guard: {
+    name: '가디언', color: '#3f7fbf', hp: 30, def: 2, letter: '방',
+    skills: [
+      { id: 'shield', name: '방패 치기', ap: 2, desc: '인접 적에게 피해 4', range: 1, dmg: 4, target: 'enemy' },
+      { id: 'brace', name: '방벽', ap: 1, desc: '이번 적 턴에 받는 피해 절반', self: true },
+      { id: 'quake', name: '지진 강타', ap: 5, desc: '인접 적에게 피해 8 + 1칸 밀치기', range: 1, dmg: 8, push: 1, target: 'enemy' },
+    ],
+  },
+  sword: {
+    name: '검사', color: '#4caf6d', hp: 22, def: 1, letter: '검',
+    skills: [
+      { id: 'slash', name: '베기', ap: 2, desc: '인접 적에게 피해 5', range: 1, dmg: 5, target: 'enemy' },
+      { id: 'flurry', name: '연속 베기', ap: 4, desc: '인접 적에게 2회 타격(각 4)', range: 1, dmg: 4, hits: 2, target: 'enemy' },
+      { id: 'charge', name: '돌진', ap: 3, desc: '직선 2칸 내 적에게 돌진해 피해 6', dash: 2, dmg: 6, target: 'enemy' },
+    ],
+  },
+  archer: {
+    name: '궁수', color: '#c9971d', hp: 18, def: 0, letter: '궁',
+    skills: [
+      { id: 'shot', name: '화살', ap: 2, desc: '직선 사거리 4, 피해 5 (장애물 차단)', line: 4, dmg: 5, target: 'enemy' },
+      { id: 'pierce', name: '관통 사격', ap: 4, desc: '직선 사거리 4 위의 모든 적에게 피해 4', line: 4, dmg: 4, pierce: true, target: 'enemy' },
+    ],
+  },
+  priest: {
+    name: '사제', color: '#9b6bc9', hp: 20, def: 0, letter: '사',
+    skills: [
+      { id: 'heal', name: '치유', ap: 3, desc: '거리 2 이내 아군 회복 6', range: 2, heal: 6, target: 'ally' },
+      { id: 'rally', name: '사기 진작', ap: 1, desc: '파티 AP를 2pt 회복 (전투당 2회)', rally: 2 },
+      { id: 'bless', name: '축복', ap: 2, desc: '거리 2 이내 아군의 다음 공격 피해 +2', range: 2, buff: 2, target: 'ally' },
+    ],
+  },
+};
+
+const ENEMY_DEFS = {
+  rusher: { name: '돌격병', color: '#d9534f', hp: 16, def: 1, dmg: 5, ap: 5, letter: '격' },
+  turret: { name: '포탑', color: '#8b2020', hp: 20, def: 2, dmg: 6, ap: 0, letter: '포' },
+};
+
+const WALLS = [[3,2],[4,2],[3,5],[4,5]];
+const WATER = [[6,3],[7,3]];
+
+let tiles, units, state, uidSeq;
+
+function initBattle() {
+  tiles = [];
+  for (let y = 0; y < GRID; y++) {
+    tiles.push([]);
+    for (let x = 0; x < GRID; x++) tiles[y].push('plain');
+  }
+  WALLS.forEach(([x,y]) => tiles[y][x] = 'wall');
+  WATER.forEach(([x,y]) => tiles[y][x] = 'water');
+
+  uidSeq = 0;
+  const mk = (side, key, x, y) => {
+    const def = side === 'ally' ? ALLY_DEFS[key] : ENEMY_DEFS[key];
+    return {
+      id: ++uidSeq, side, key, name: def.name, color: def.color,
+      letter: def.letter, x, y, hp: def.hp, maxHp: def.hp, def: def.def,
+      brace: false, buff: 0,
+    };
+  };
+
+  units = [
+    mk('ally', 'guard', 0, 7),
+    mk('ally', 'sword', 1, 7),
+    mk('ally', 'archer', 0, 6),
+    mk('ally', 'priest', 1, 6),
+    mk('enemy', 'rusher', 7, 0),
+    mk('enemy', 'rusher', 6, 1),
+    mk('enemy', 'turret', 7, 4),
+  ];
+
+  state = {
+    ap: AP_MAX, phase: 'player', sel: null, pending: null,
+    rallyUses: 2, turn: 1, over: false,
+  };
+
+  logEl.innerHTML = '';
+  logMsg('전투 개시! 적을 모두 물리치세요.', 'sys');
+  render();
+}
+
+/* ---------- 조회 유틸 ---------- */
+
+const unitAt = (x, y) => units.find(u => u.x === x && u.y === y);
+const allyUnits = () => units.filter(u => u.side === 'ally');
+const enemyUnits = () => units.filter(u => u.side === 'enemy');
+const getUnit = id => units.find(u => u.id === id);
+const inGrid = (x, y) => x >= 0 && x < GRID && y >= 0 && y < GRID;
+const manhattan = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+
+function unitEnterCost(x, y) {
+  return tiles[y][x] === 'water' ? MOVE_COST_WATER : MOVE_COST_PLAIN;
+}
+
+function canOccupy(u, x, y) {
+  if (!inGrid(x, y)) return false;
+  if (tiles[y][x] === 'wall') return false;
+  const occ = unitAt(x, y);
+  return !occ || occ.id === u.id || occ.side !== u.side;
+}
+
+/* ---------- 이동 가능 칸 (AP 예산 BFS) ---------- */
+
+function reachableTiles(unit, budget) {
+  const dist = {};
+  dist[unit.x + ',' + unit.y] = 0;
+  const queue = [[unit.x, unit.y]];
+  while (queue.length) {
+    queue.sort((a, b) => dist[a[0] + ',' + a[1]] - dist[b[0] + ',' + b[1]]);
+    const [cx, cy] = queue.shift();
+    const cd = dist[cx + ',' + cy];
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nx = cx + dx, ny = cy + dy;
+      if (!inGrid(nx, ny) || tiles[ny][nx] === 'wall') continue;
+      const occ = unitAt(nx, ny);
+      if (occ && occ.side !== unit.side) continue;
+      const nd = cd + unitEnterCost(nx, ny);
+      const key = nx + ',' + ny;
+      if (nd <= budget && (dist[key] === undefined || nd < dist[key])) {
+        dist[key] = nd;
+        queue.push([nx, ny]);
+      }
+    }
+  }
+  const out = {};
+  for (const key in dist) {
+    const [x, y] = key.split(',').map(Number);
+    if ((x !== unit.x || y !== unit.y) && !unitAt(x, y)) out[key] = dist[key];
+  }
+  return out;
+}
+
+function pathTo(unit, tx, ty, budget) {
+  const reach = reachableTiles(unit, budget);
+  const target = tx + ',' + ty;
+  if (reach[target] === undefined) return null;
+  const parent = {};
+  const dist = {};
+  dist[unit.x + ',' + unit.y] = 0;
+  const queue = [[unit.x, unit.y]];
+  while (queue.length) {
+    queue.sort((a, b) => dist[a[0] + ',' + a[1]] - dist[b[0] + ',' + b[1]]);
+    const [cx, cy] = queue.shift();
+    const cd = dist[cx + ',' + cy];
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nx = cx + dx, ny = cy + dy;
+      if (!inGrid(nx, ny) || tiles[ny][nx] === 'wall') continue;
+      const occ = unitAt(nx, ny);
+      if (occ && occ.side !== unit.side) continue;
+      const nd = cd + unitEnterCost(nx, ny);
+      const key = nx + ',' + ny;
+      if (nd <= budget && (dist[key] === undefined || nd < dist[key])) {
+        dist[key] = nd;
+        parent[key] = cx + ',' + cy;
+        queue.push([nx, ny]);
+      }
+    }
+  }
+  const path = [];
+  let cur = target;
+  while (cur !== unit.x + ',' + unit.y) {
+    const [x, y] = cur.split(',').map(Number);
+    path.unshift({ x, y });
+    cur = parent[cur];
+  }
+  return path;
+}
+
+/* ---------- 직선 사선/사거리 ---------- */
+
+function lineTargets(unit, range) {
+  const out = [];
+  for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    for (let i = 1; i <= range; i++) {
+      const x = unit.x + dx * i, y = unit.y + dy * i;
+      if (!inGrid(x, y)) break;
+      if (tiles[y][x] === 'wall') break;
+      const t = unitAt(x, y);
+      if (t && t.side === 'enemy') out.push(t);
+      if (t) break;
+    }
+  }
+  return out;
+}
+
+function dashTargets(unit, maxDist) {
+  const out = [];
+  for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    for (let i = 1; i <= maxDist; i++) {
+      const x = unit.x + dx * i, y = unit.y + dy * i;
+      if (!inGrid(x, y) || tiles[y][x] === 'wall') break;
+      const t = unitAt(x, y);
+      if (t && t.side === 'enemy') { out.push(t); break; }
+      if (t) break;
+    }
+  }
+  return out;
+}
+
+/* ---------- 피해/회복 ---------- */
+
+function dealDamage(attacker, target, raw) {
+  let dmg = Math.max(1, raw - target.def);
+  if (target.brace) dmg = Math.ceil(dmg / 2);
+  target.hp = Math.max(0, target.hp - dmg);
+  logMsg(`${attacker.name} → ${target.name} 피해 ${dmg}`, attacker.side);
+  if (target.hp <= 0) {
+    units = units.filter(u => u.id !== target.id);
+    logMsg(`${target.name} 격파!`, 'sys');
+  }
+}
+
+function pushUnit(attacker, target) {
+  const dx = Math.sign(target.x - attacker.x);
+  const dy = Math.sign(target.y - attacker.y);
+  const nx = target.x + dx, ny = target.y + dy;
+  if (inGrid(nx, ny) && tiles[ny][nx] !== 'wall' && !unitAt(nx, ny)) {
+    target.x = nx; target.y = ny;
+    logMsg(`${target.name}이(가) 밀려났다`, 'sys');
+  }
+}
+
+/* ---------- 스킬 유효 대상 ---------- */
+
+function skillTargets(unit, skill) {
+  if (skill.target === 'enemy') {
+    if (skill.dash) return dashTargets(unit, skill.dash);
+    if (skill.line) return lineTargets(unit, skill.line);
+    return enemyUnits().filter(e => manhattan(unit, e) <= skill.range);
+  }
+  if (skill.target === 'ally') {
+    return allyUnits().filter(a => manhattan(unit, a) <= skill.range);
+  }
+  return [];
+}
+
+function canUseSkill(unit, skill) {
+  if (state.ap < skill.ap) return false;
+  if (skill.rally) return state.rallyUses > 0;
+  if (!skill.target) return true;
+  return skillTargets(unit, skill).length > 0;
+}
+
+/* ---------- 아군 행동 실행 ---------- */
+
+function executeMove(unit, tx, ty) {
+  const path = pathTo(unit, tx, ty, state.ap);
+  if (!path) return;
+  let cost = 0;
+  for (const step of path) {
+    cost += unitEnterCost(step.x, step.y);
+    unit.x = step.x; unit.y = step.y;
+  }
+  state.ap -= cost;
+  logMsg(`${unit.name} 이동 (−${cost} AP)`, 'ally');
+}
+
+function executeSkill(unit, skill, target) {
+  if (skill.target && skillTargets(unit, skill).length === 0) return;
+  state.ap -= skill.ap;
+  if (skill.self) {
+    unit.brace = true;
+    logMsg(`${unit.name} 방벽! (−${skill.ap} AP)`, 'ally');
+  } else if (skill.rally) {
+    state.rallyUses--;
+    state.ap = Math.min(AP_MAX, state.ap + skill.rally);
+    logMsg(`${unit.name} 사기 진작! AP +${skill.rally} (−${skill.ap} AP)`, 'ally');
+  } else if (skill.heal) {
+    target.hp = Math.min(target.maxHp, target.hp + skill.heal);
+    logMsg(`${unit.name} → ${target.name} 회복 ${skill.heal}`, 'ally');
+  } else if (skill.buff) {
+    target.buff = skill.buff;
+    logMsg(`${unit.name} → ${target.name} 축복 (다음 공격 +${skill.buff})`, 'ally');
+  } else if (skill.dash) {
+    const dx = Math.sign(target.x - unit.x);
+    const dy = Math.sign(target.y - unit.y);
+    let fx = unit.x, fy = unit.y;
+    for (let i = 1; i <= skill.dash; i++) {
+      const nx = unit.x + dx * i, ny = unit.y + dy * i;
+      if (!inGrid(nx, ny) || tiles[ny][nx] === 'wall') break;
+      const occ = unitAt(nx, ny);
+      if (occ && occ.id !== target.id) break;
+      fx = nx; fy = ny;
+    }
+    unit.x = fx; unit.y = fy;
+    let dmg = skill.dmg;
+    if (unit.buff) { dmg += unit.buff; unit.buff = 0; }
+    dealDamage(unit, target, dmg);
+    logMsg(`${unit.name} 돌진! (−${skill.ap} AP)`, 'ally');
+  } else {
+    const targets = skill.pierce
+      ? lineTargets(unit, skill.line)
+      : [target];
+    for (const t of targets) {
+      if (units.includes(t)) {
+        let dmg = skill.dmg;
+        if (unit.buff) { dmg += unit.buff; unit.buff = 0; }
+        dealDamage(unit, t, dmg);
+        if (skill.push && units.includes(t)) pushUnit(unit, t);
+      }
+    }
+    logMsg(`${unit.name} ${skill.name}! (−${skill.ap} AP)`, 'ally');
+  }
+}
+
+/* ---------- 적 AI ---------- */
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function enemyTurn() {
+  state.phase = 'enemy';
+  render();
+  for (const e of enemyUnits()) {
+    if (state.over) break;
+    const def = ENEMY_DEFS[e.key];
+    let ap = def.ap;
+    if (e.key === 'turret') {
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        let hit = null;
+        for (let i = 1; i <= 4; i++) {
+          const x = e.x + dx * i, y = e.y + dy * i;
+          if (!inGrid(x, y)) break;
+          if (tiles[y][x] === 'wall') break;
+          const t = unitAt(x, y);
+          if (t && t.side === 'ally') { hit = t; break; }
+          if (t) break;
+        }
+        if (hit) {
+          await sleep(300);
+          dealDamage(e, hit, def.dmg);
+          break;
+        }
+      }
+      continue;
+    }
+    while (ap >= 1 && !state.over) {
+      const adjacent = allyUnits().filter(a => manhattan(e, a) === 1);
+      if (adjacent.length && ap >= 2) {
+        await sleep(280);
+        dealDamage(e, adjacent[0], def.dmg);
+        ap -= 2;
+        continue;
+      }
+      if (ap < 1) break;
+      let best = null, bestDist = Infinity;
+      for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const nx = e.x + dx, ny = e.y + dy;
+        if (!canOccupy(e, nx, ny) || unitAt(nx, ny)) continue;
+        let near = Infinity;
+        for (const a of allyUnits()) {
+          const d = Math.abs(nx - a.x) + Math.abs(ny - a.y);
+          if (d < near) near = d;
+        }
+        if (near < bestDist) { bestDist = near; best = [nx, ny]; }
+      }
+      if (!best) break;
+      const cost = unitEnterCost(best[0], best[1]);
+      if (cost > ap) break;
+      e.x = best[0]; e.y = best[1];
+      ap -= cost;
+      render();
+      await sleep(180);
+    }
+    if (state.over) break;
+  }
+  if (state.over) return;
+  allyUnits().forEach(a => a.brace = false);
+  state.ap = AP_MAX;
+  state.turn++;
+  state.phase = 'player';
+  state.sel = null;
+  state.pending = null;
+  logMsg(`— 턴 ${state.turn}: 플레이어 —`, 'sys');
+  render();
+}
+
+/* ---------- 승패 ---------- */
+
+function checkEnd() {
+  if (enemyUnits().length === 0) { endBattle('승리!', '#6fdc7f'); return true; }
+  if (allyUnits().length === 0) { endBattle('패배...', '#e05555'); return true; }
+  return false;
+}
+
+function endBattle(text, color) {
+  state.over = true;
+  const banner = document.getElementById('banner');
+  banner.textContent = text;
+  banner.style.color = color;
+  banner.classList.add('show');
+}
+
+/* ---------- 렌더링 ---------- */
+
+const boardEl = document.getElementById('board');
+const logEl = document.getElementById('log');
+let cellEls = [];
+
+function buildBoard() {
+  boardEl.innerHTML = '';
+  cellEls = [];
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.x = x; cell.dataset.y = y;
+      cell.addEventListener('click', () => onCellClick(x, y));
+      boardEl.appendChild(cell);
+      cellEls.push(cell);
+    }
+  }
+}
+
+function cellIdx(x, y) { return y * GRID + x; }
+
+function render() {
+  const moveHl = {};
+  const targetHl = {};
+  const friendlyHl = {};
+  let selUnit = null;
+
+  if (state.phase === 'player' && !state.over && state.sel) {
+    selUnit = getUnit(state.sel);
+    if (selUnit) {
+      if (state.pending) {
+        const skill = ALLY_DEFS[selUnit.key].skills.find(s => s.id === state.pending);
+        if (skill) {
+          if (skill.target === 'enemy') {
+            skillTargets(selUnit, skill).forEach(t => targetHl[t.x + ',' + t.y] = true);
+          } else if (skill.target === 'ally') {
+            skillTargets(selUnit, skill).forEach(t => friendlyHl[t.x + ',' + t.y] = true);
+          }
+        }
+      } else {
+        Object.keys(reachableTiles(selUnit, state.ap)).forEach(k => moveHl[k] = true);
+      }
+    } else {
+      state.sel = null;
+    }
+  }
+
+  for (let y = 0; y < GRID; y++) {
+    for (let x = 0; x < GRID; x++) {
+      const cell = cellEls[cellIdx(x, y)];
+      const key = x + ',' + y;
+      cell.className = 'cell';
+      cell.innerHTML = '';
+      if (tiles[y][x] === 'wall') cell.classList.add('wall');
+      if (tiles[y][x] === 'water') cell.classList.add('water');
+      if (moveHl[key]) cell.classList.add('hl-move');
+      if (targetHl[key]) cell.classList.add('hl-target');
+      if (friendlyHl[key]) cell.classList.add('hl-friendly');
+      const u = unitAt(x, y);
+      if (u) {
+        const el = document.createElement('div');
+        el.className = 'unit' + (u.side === 'enemy' ? ' enemy' : '');
+        el.style.background = u.color;
+        el.innerHTML = `<span>${u.letter}</span>`;
+        cell.appendChild(el);
+        const pct = Math.round((u.hp / u.maxHp) * 100);
+        const bar = document.createElement('div');
+        bar.className = 'hpbar';
+        const fill = document.createElement('div');
+        fill.style.width = pct + '%';
+        if (pct <= 30) fill.className = 'crit';
+        else if (pct <= 60) fill.className = 'low';
+        bar.appendChild(fill);
+        cell.appendChild(bar);
+        if (u.buff > 0) {
+          const d = document.createElement('div');
+          d.className = 'buffdot';
+          cell.appendChild(d);
+        }
+        if (u.brace) {
+          const d = document.createElement('div');
+          d.className = 'shieldicon';
+          cell.appendChild(d);
+        }
+      }
+      if (selUnit && selUnit.x === x && selUnit.y === y) cell.classList.add('sel');
+    }
+  }
+
+  renderApBar();
+  renderUnitInfo();
+  document.getElementById('endturn').disabled =
+    state.phase !== 'player' || state.over;
+}
+
+function renderApBar() {
+  document.getElementById('aptext').textContent =
+    `${state.ap} / ${AP_MAX} (턴 ${state.turn})`;
+  const bar = document.getElementById('apbar');
+  bar.innerHTML = '';
+  for (let i = 0; i < AP_MAX; i++) {
+    const pip = document.createElement('div');
+    pip.className = 'appip' + (i < state.ap ? ' on' : '');
+    bar.appendChild(pip);
+  }
+}
+
+function renderUnitInfo() {
+  const body = document.getElementById('unitbody');
+  if (!state.sel || state.phase !== 'player' || state.over) {
+    body.innerHTML = '<div class="hint">아군 유닛(동그라미)을 클릭해 선택하세요.</div>';
+    return;
+  }
+  const u = getUnit(state.sel);
+  if (!u) { state.sel = null; body.innerHTML = ''; return; }
+  const def = ALLY_DEFS[u.key];
+  let html = `<div class="uname" style="color:${u.color}">${u.name}</div>`;
+  html += `<div class="ustats">HP ${u.hp}/${u.maxHp} · 방어 ${u.def}${u.brace ? ' · 방벽 중' : ''}${u.buff ? ' · 축복 +'+u.buff : ''}</div>`;
+  html += '<div class="skills">';
+  for (const s of def.skills) {
+    const usable = canUseSkill(u, s);
+    const active = state.pending === s.id;
+    html += `<button class="skillbtn${active ? ' active' : ''}" data-skill="${s.id}" ${usable ? '' : 'disabled'}>` +
+      `${s.name} <span class="cost">${s.ap} AP</span>${s.id === 'rally' ? ` · 잔여 ${state.rallyUses}회` : ''}` +
+      `<div class="desc">${s.desc}</div></button>`;
+  }
+  html += '</div>';
+  body.innerHTML = html;
+  body.querySelectorAll('.skillbtn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.skill;
+      if (state.pending === id) {
+        state.pending = null;
+        render();
+        return;
+      }
+      const skill = ALLY_DEFS[getUnit(state.sel).key].skills.find(s => s.id === id);
+      if (!skill.target) {
+        executeSkill(getUnit(state.sel), skill, null);
+        if (!checkEnd()) render();
+        return;
+      }
+      state.pending = id;
+      render();
+    });
+  });
+}
+
+function logMsg(text, cls) {
+  const div = document.createElement('div');
+  div.className = cls || '';
+  div.textContent = text;
+  logEl.appendChild(div);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+/* ---------- 입력 ---------- */
+
+function onCellClick(x, y) {
+  if (state.over || state.phase !== 'player') return;
+  const clicked = unitAt(x, y);
+  const selUnit = state.sel ? getUnit(state.sel) : null;
+
+  if (state.pending && selUnit) {
+    const skill = ALLY_DEFS[selUnit.key].skills.find(s => s.id === state.pending);
+    if (skill && skill.target && clicked && skillTargets(selUnit, skill).includes(clicked)) {
+      executeSkill(selUnit, skill, clicked);
+      state.pending = null;
+      if (!checkEnd()) render();
+      return;
+    }
+    state.pending = null;
+    render();
+    return;
+  }
+
+  if (clicked && clicked.side === 'ally') {
+    state.sel = clicked.id;
+    state.pending = null;
+    render();
+    return;
+  }
+
+  if (selUnit && !clicked) {
+    const reach = reachableTiles(selUnit, state.ap);
+    if (reach[x + ',' + y] !== undefined) {
+      executeMove(selUnit, x, y);
+      render();
+    }
+  }
+}
+
+document.getElementById('endturn').addEventListener('click', () => {
+  if (state.phase !== 'player' || state.over) return;
+  state.pending = null;
+  state.sel = null;
+  logMsg(`— 턴 ${state.turn}: 적 —`, 'sys');
+  enemyTurn();
+});
+
+document.getElementById('restart').addEventListener('click', () => {
+  document.getElementById('banner').classList.remove('show');
+  initBattle();
+});
+
+buildBoard();
+initBattle();
+</script>
+</body>
+</html>
