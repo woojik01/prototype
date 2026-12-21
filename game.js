@@ -35,12 +35,13 @@
       4) 레이저 부채꼴: 부채꼴 경고 1.0초 후 3개의 레이저가 시차를 두고 쓸어간다.
                        (경고에 쓸고 지나갈 범위 표시 · 동시 발사 최대 2개)
   · 4번 TIMEKEEPER (보라색 시계, 고정 24초 주기)
-      1) 12시 링       : 시계 숫자 12곳에서 탄이 동시에 퍼진다.
-      2) 시침 레이저   : 0.8초 점선 경고 후 중심에서 도는 레이저.
-      3) 정지 씨앗     : 플레이어가 움직여야 흩어지는 탄.
-      4) 되감기 펄스   : 가장자리에서 모였다가 중앙으로 한 번에 발사.
-      · 손가락이 움직이면 탄 속도 1.0배, 정지하면 0.2배까지 0.3초에 걸쳐 변화.
-      · 첫 20초는 이동해도 최대 0.6배로 제한하는 적응 구간.
+      1) 12시 링       : 넓은 간격의 12개 탄이 동시에 퍼진다.
+      2) 시침 레이저   : 0.8초 게임 시간 점선 경고 후 도는 레이저.
+      3) 정지 씨앗     : 보이는 퓨즈 후 정해진 방향에 빈 구간을 두고 흩어진다.
+      4) 되감기 펄스   : 정해진 순서로 모였다가 중앙을 향해 통로를 남기며 발사.
+      · 손가락 속도가 20px/s 이상일 때만 시간이 흐르고, 정지하면 0배로 멈춘다.
+      · 이동 중 배율은 1.2배에서 30초 게임 시간에 걸쳐 2.5배까지 선형 증가.
+      · 모든 패턴은 화면 폭의 25% 이상인 안전한 아래쪽 부채꼴 통로를 남긴다.
 
 [기술 메모]
   · requestAnimationFrame + delta time, 물리는 1/120초 고정 스텝이라
@@ -59,11 +60,16 @@ var MAXB = 240;            // 탄 최대 개수(성능 상한)
 var LASER_WARN = 0.7;      // 레이저 발사 전 경고 시간(초)
 var NOVA_WARN = 1.0;       // NOVA 레이저 부채꼴 경고 시간(더 넉넉하게 부여)
 var TIMEKEEPER_WARN = 0.8;
-var TIMEKEEPER_WARMUP = 20;
-var TIMEKEEPER_WARMUP_SCALE = 0.6;
-var TIME_SCALE_MIN = 0.2;
-var TIME_SCALE_MAX = 1.0;
-var TIME_SCALE_TRANSITION = 0.3;
+var TIME_SCALE_STOP = 0;
+var TIME_SCALE_START = 1.2;
+var TIME_SCALE_MAX = 2.5;
+var TIME_SCALE_MOVE_SPEED = 20;
+var TIME_SCALE_TRANSITION = 0.1;
+var TIMEKEEPER_SAFE_GAP = Math.PI * 0.83;
+var TIMEKEEPER_SAFE_CENTER = Math.PI / 2;
+var TIMEKEEPER_PATTERN_RADIUS = 72;
+var TIMEKEEPER_PULSE_RADIUS = 56;
+var TIMEKEEPER_SEED_FUSE = 0.8;
 
 var COL = { pink:'#ff5fa2', cyan:'#4fd8ff', yellow:'#ffe14f', purple:'#b98cff' };
 
@@ -211,10 +217,20 @@ var deadBossN = 1, deadTime = 0, newBest = false, deadPattern = '';
 var curSeg = -1, patName = '', patT = 0;
 var flash = 0, shake = 0;
 var noclip = false;        // 테스트용(게임플레이에 영향 없음)
-var timeScale = 1, timeScaleFrom = 1, timeScaleTo = 1, timeScaleT = 1;
-var movePulse = 0, playerMovePulse = 0;
+var timeScale = 0, timeScaleFrom = 0, timeScaleTo = 0, timeScaleT = 1;
+var timeScaleMoving = false;
+var fingerSpeed = 0, moveDistance = 0, moveSampleTime = 0;
+var movePulse = 0;
+var bossLock = null, bossResumeFrom = null;
 var resetConfirmOpen = false, resetHold = 0, resetHoldActive = false;
 var resetPointerId = -1, resetNotice = 0;
+
+function resetMoveInput(){
+  movePulse = 0; moveDistance = 0; moveSampleTime = 0; fingerSpeed = 0;
+}
+function resetTimeScale(value){
+  timeScale = value; timeScaleFrom = value; timeScaleTo = value; timeScaleT = 1; timeScaleMoving = false;
+}
 
 var P = { x: 180, y: 550 };
 function resetPlayer(){ P.x = W / 2; P.y = H - 90; }
@@ -260,11 +276,11 @@ function spawnB(x, y, vx, vy, r, c, aim){
 }
 function spawnSeed(x, y, vx, vy, r, c){
   if(noSpawn || bullets.length >= bulletLimit()) return;
-  bullets.push({ x:x, y:y, vx:0, vy:0, r:r, c:c, aim:false, seed:true, seedVx:vx, seedVy:vy, seedAge:0, seedMoved:false });
+  bullets.push({ x:x, y:y, vx:0, vy:0, r:r, c:c, aim:false, seed:true, seedVx:vx, seedVy:vy, seedAge:0, seedFuse:TIMEKEEPER_SEED_FUSE });
 }
 function spawnPulse(x, y, gx, gy, r, c){
   if(noSpawn || bullets.length >= bulletLimit()) return;
-  bullets.push({ x:x, y:y, vx:0, vy:0, r:r, c:c, aim:false, pulse:true, pulsePhase:0, pulseT:0, sx:x, sy:y, gx:gx, gy:gy });
+  bullets.push({ x:x, y:y, vx:0, vy:0, r:r, c:c, aim:false, pulse:true, pulsePhase:0, pulseT:0, sx:x, sy:y, gx:gx, gy:gy, pulseRange:0, pulseSpeed:190 });
 }
 function ringB(x, y, n, speed, off, r, c){
   for(var i = 0; i < n; i++){
@@ -277,8 +293,28 @@ function aimedB(x, y, speed, r, c, off){
   var a = Math.atan2(P.x - x, P.y - y) + (off || 0);
   spawnB(x, y, Math.sin(a) * speed, Math.cos(a) * speed, r, c, true);
 }
-function spawnLaser(ox, oy, a0, dir, sw, tF, dur, hw, c, warn){
-  lasers.push({ ox:ox, oy:oy, a0:a0, dir:dir, sw:sw, tF:tF, dur:dur, hw:hw, c:c, warn:warn || LASER_WARN });
+function spawnLaser(ox, oy, a0, dir, sw, tF, dur, hw, c, warn, lockBoss){
+  var laser = { ox:ox, oy:oy, a0:a0, dir:dir, sw:sw, tF:tF, dur:dur, hw:hw, c:c, warn:warn || LASER_WARN };
+  if(lockBoss){
+    laser.lockBoss = true;
+    bossLock = { x:ox, y:oy, until:tF + dur + 0.05 };
+    bossResumeFrom = null;
+  }
+  lasers.push(laser);
+}
+function timekeeperArcAngles(n){
+  var angles = [], arc = TAU - TIMEKEEPER_SAFE_GAP;
+  for(var i = 0; i < n; i++){
+    angles.push(TIMEKEEPER_SAFE_CENTER + TIMEKEEPER_SAFE_GAP / 2 + arc * i / (n - 1));
+  }
+  return angles;
+}
+function timekeeperEdgePoint(a){
+  var cx = W / 2, cy = H / 2, dx = Math.cos(a), dy = Math.sin(a);
+  var tx = dx === 0 ? Infinity : ((dx > 0 ? W - 8 : 8) - cx) / dx;
+  var ty = dy === 0 ? Infinity : ((dy > 0 ? H - 8 : 8) - cy) / dy;
+  var d = Math.min(tx, ty);
+  return { x:cx + dx * d, y:cy + dy * d };
 }
 function burst(x, y, n, color){
   for(var i = 0; i < n; i++){
@@ -380,12 +416,13 @@ var BOSSES = [
   ]},
   { name:'TIMEKEEPER', shape:0, color:COL.purple, cycle:24, fixedOrder:true, clock:true, segs:[
     { name:'12시 링', dur:6, fire:function(t, st, now){
+        var radius = Math.max(TIMEKEEPER_PATTERN_RADIUS, W * 0.25);
         if(st.t === undefined){ st.t = 0; st.n = 0; }
         while(st.t <= t){
-          for(var i = 0; i < 12; i++){
-            var a = -Math.PI / 2 + i * TAU / 12;
-            var dx = Math.cos(a), dy = Math.sin(a);
-            spawnB(boss.x + dx * 46, boss.y + dy * 46, dx * 145, dy * 145, 4.5, i % 2 ? COL.purple : '#ffffff');
+          var angles = timekeeperArcAngles(12);
+          for(var i = 0; i < angles.length; i++){
+            var a = angles[i], dx = Math.cos(a), dy = Math.sin(a);
+            spawnB(boss.x + dx * radius, boss.y + dy * radius, dx * 145, dy * 145, 4.5, i % 2 ? COL.purple : '#ffffff');
           }
           st.t += 1.5; st.n++;
         } } },
@@ -393,32 +430,30 @@ var BOSSES = [
         if(st.l === undefined) st.l = 0;
         if(!st.l && t >= 0.2){
           st.l = 1;
-          spawnLaser(boss.x, boss.y, Math.PI, 1, 0.72, now + TIMEKEEPER_WARN, 4.8, 7, COL.purple, TIMEKEEPER_WARN);
+          spawnLaser(boss.x, boss.y, Math.PI, 1, 0.12, now + TIMEKEEPER_WARN, 4.8, 7, COL.purple, TIMEKEEPER_WARN, true);
         } } },
     { name:'정지 씨앗', dur:6, fire:function(t, st, now){
+        var radius = Math.max(TIMEKEEPER_PATTERN_RADIUS, W * 0.25);
         if(st.t === undefined){ st.t = 0; st.n = 0; }
         while(st.t <= t){
-          for(var i = 0; i < 8; i++){
-            var a = i * TAU / 8 + st.n * 0.18;
-            var dx = Math.cos(a), dy = Math.sin(a);
-            spawnSeed(boss.x + dx * 72, boss.y + dy * 72, dx * 165, dy * 165, 5, i % 2 ? '#ffffff' : COL.purple);
+          var angles = timekeeperArcAngles(8);
+          for(var i = 0; i < angles.length; i++){
+            var a = angles[i], dx = Math.cos(a), dy = Math.sin(a);
+            spawnSeed(boss.x + dx * radius, boss.y + dy * radius, dx * 165, dy * 165, 5, i % 2 ? '#ffffff' : COL.purple);
           }
           st.t += 2; st.n++;
         } } },
     { name:'되감기 펄스', dur:6, fire:function(t, st, now){
+        var radius = Math.max(TIMEKEEPER_PULSE_RADIUS, W * 0.25);
         if(st.t === undefined){ st.t = 0; st.n = 0; }
         while(st.t <= t){
-          for(var side = 0; side < 4; side++){
-            for(var j = 0; j < 4; j++){
-              var x, y, gx, gy;
-              if(side === 0){ x = 24 + j * (W - 48) / 3; y = 8; gx = W / 2; gy = 20; }
-              else if(side === 1){ x = W - 8; y = 24 + j * (H - 48) / 3; gx = W - 20; gy = H / 2; }
-              else if(side === 2){ x = 24 + j * (W - 48) / 3; y = H - 8; gx = W / 2; gy = H - 20; }
-              else { x = 8; y = 24 + j * (H - 48) / 3; gx = 20; gy = H / 2; }
-              spawnPulse(x, y, gx, gy, 4.5, j % 2 ? COL.purple : '#ffffff');
-            }
+          var angles = timekeeperArcAngles(12);
+          for(var j = 0; j < 3; j++){
+            var a = angles[(st.n * 3 + j) % angles.length];
+            var edge = timekeeperEdgePoint(a), dx = Math.cos(a), dy = Math.sin(a);
+            spawnPulse(edge.x, edge.y, W / 2 + dx * radius, H / 2 + dy * radius, 4.5, j % 2 ? COL.purple : '#ffffff');
           }
-          st.t += 3; st.n++;
+          st.t += 1.5; st.n++;
         } } }
   ]}
 ];
@@ -451,9 +486,9 @@ function startBoss(i){
   BOSSES[i].lastCycle = -1;   // 새 전투는 항상 패턴 순서부터 섞는다
   curSeg = -1;
   patName = ''; patT = 0; flash = 0; shake = 0;
-  timeScale = TIME_SCALE_MAX;
-  timeScaleFrom = timeScale; timeScaleTo = timeScale; timeScaleT = 1;
-  movePulse = 0; playerMovePulse = 0;
+  resetMoveInput();
+  resetTimeScale(i === 3 ? TIME_SCALE_STOP : 1);
+  bossLock = null; bossResumeFrom = null;
   paused = false;
   // 재시작 순간에도 손가락을 누르고 있으면, 현재 손가락 위치로 앵커를 재조정한다(튐 방지)
   if(touching){ lastTX = lastPX; lastTY = lastPY; }
@@ -518,23 +553,48 @@ function runPatterns(){
 }
 
 /* ---------- 업데이트 ---------- */
+function timekeeperScaleTarget(){
+  return TIME_SCALE_START + (TIME_SCALE_MAX - TIME_SCALE_START) * clamp(fightT / CLEAR_TIME, 0, 1);
+}
+function syncTimeScaleTarget(){
+  if(bossIdx !== 3 || !timeScaleMoving) return;
+  timeScaleTo = timekeeperScaleTarget();
+  if(timeScaleT >= 1){
+    timeScale = timeScaleTo;
+  } else {
+    var t = timeScaleT, e = t * t * (3 - 2 * t);
+    timeScale = timeScaleFrom + (timeScaleTo - timeScaleFrom) * e;
+  }
+}
 function updateTimeScale(dt){
   movePulse = Math.max(0, movePulse - dt);
-  playerMovePulse = Math.max(0, playerMovePulse - dt);
   if(bossIdx !== 3){
-    timeScale = TIME_SCALE_MAX;
-    timeScaleFrom = timeScale; timeScaleTo = timeScale; timeScaleT = 1;
+    resetTimeScale(1);
     return;
   }
-  var target = touching && movePulse > 0
-    ? (fightT < TIMEKEEPER_WARMUP ? TIMEKEEPER_WARMUP_SCALE : TIME_SCALE_MAX)
-    : TIME_SCALE_MIN;
-  if(target !== timeScaleTo){
-    timeScaleFrom = timeScale; timeScaleTo = target; timeScaleT = 0;
+  moveSampleTime += dt;
+  if(moveDistance > 0){
+    fingerSpeed = moveDistance / Math.max(moveSampleTime, 0.0001);
+    moveDistance = 0; moveSampleTime = 0;
+  } else if(movePulse <= 0){
+    fingerSpeed = 0; moveSampleTime = 0;
   }
-  timeScaleT = Math.min(1, timeScaleT + dt / TIME_SCALE_TRANSITION);
-  var t = timeScaleT, e = t * t * (3 - 2 * t);
-  timeScale = timeScaleFrom + (timeScaleTo - timeScaleFrom) * e;
+  var moving = touching && movePulse > 0 && fingerSpeed >= TIME_SCALE_MOVE_SPEED;
+  if(moving !== timeScaleMoving){
+    timeScaleMoving = moving;
+    timeScaleFrom = timeScale;
+    timeScaleT = 0;
+  }
+  timeScaleTo = moving ? timekeeperScaleTarget() : TIME_SCALE_STOP;
+  if(timeScaleT < 1){
+    timeScaleT = Math.min(1, timeScaleT + dt / TIME_SCALE_TRANSITION);
+    var t = timeScaleT, e = t * t * (3 - 2 * t);
+    timeScale = timeScaleFrom + (timeScaleTo - timeScaleFrom) * e;
+    if(timeScaleT >= 1 - 1e-9){ timeScaleT = 1; timeScale = timeScaleTo; }
+  } else {
+    timeScale = timeScaleTo;
+  }
+  if(!moving && timeScaleT >= 1) timeScale = TIME_SCALE_STOP;
 }
 function moveBullets(dt){
   var m = 40;
@@ -542,10 +602,10 @@ function moveBullets(dt){
   var step = dt * scale;
   for(var i = bullets.length - 1; i >= 0; i--){
     var b = bullets[i];
+    if(step <= 0) continue;
     if(b.seed){
-      b.seedAge += dt;
-      if(playerMovePulse > 0 && ST === 'play') b.seedMoved = true;
-      if(b.seedAge >= 0.25 && b.seedMoved){
+      b.seedAge += step;
+      if(b.seedAge >= (b.seedFuse || TIMEKEEPER_SEED_FUSE)){
         b.seed = false; b.vx = b.seedVx; b.vy = b.seedVy;
         burst(b.x, b.y, 4, b.c);
       } else {
@@ -558,9 +618,19 @@ function moveBullets(dt){
       b.x = b.sx + (b.gx - b.sx) * pe;
       b.y = b.sy + (b.gy - b.sy) * pe;
       if(pt >= 1){
-        b.pulsePhase = 1;
+        b.pulsePhase = 1; b.pulseT = 0;
         var dx = W / 2 - b.x, dy = H / 2 - b.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
-        b.vx = dx / len * 190; b.vy = dy / len * 190;
+        b.vx = dx / len * b.pulseSpeed; b.vy = dy / len * b.pulseSpeed;
+        b.pulseRange = len;
+        burst(b.x, b.y, 3, b.c);
+      }
+      continue;
+    }
+    if(b.pulse && b.pulsePhase === 1){
+      b.pulseT += step;
+      b.x += b.vx * step; b.y += b.vy * step;
+      if(b.pulseRange > 0 && b.pulseT * b.pulseSpeed >= b.pulseRange){
+        bullets[i] = bullets[bullets.length - 1]; bullets.pop();
       }
       continue;
     }
@@ -575,7 +645,7 @@ function updateLasers(){
     var l = lasers[i];
     // 경고 중에는 origin이 보스를 따라가 "보스가 충전하는" 느낌을 주고,
     // 발사 순간에 고정한다(발사 후 보스가 따라오면 스윕이 화면 전체를 덮는 함정이 생김)
-    if(fightT < l.tF){ l.ox = boss.x; l.oy = boss.y; }
+    if(!l.lockBoss && fightT < l.tF){ l.ox = boss.x; l.oy = boss.y; }
     if(!l.fired && fightT >= l.tF){
       l.fired = true;               // 발사 순간 보스에서 섬광·파티클·효과음
       burst(l.ox, l.oy, 12, l.c);
@@ -627,8 +697,27 @@ function moveBoss(t){
     dx = Math.sin(t * 0.45) * W * 0.16;
     dy = Math.cos(t * 0.45) * H * 0.025;
   }
-  boss.x = W / 2 + dx * ramp;
-  boss.y = H * 0.16 + dy * ramp;
+  var targetX = W / 2 + dx * ramp, targetY = H * 0.16 + dy * ramp;
+  if(bossIdx === 3 && bossLock){
+    if(t <= bossLock.until){
+      boss.x = bossLock.x; boss.y = bossLock.y;
+      return;
+    }
+    bossResumeFrom = { x:boss.x, y:boss.y, t:t };
+    bossLock = null;
+  }
+  if(bossIdx === 3 && bossResumeFrom){
+    var rt = t - bossResumeFrom.t;
+    if(rt < 0.6){
+      var k = easeOut(clamp(rt / 0.6, 0, 1));
+      boss.x = bossResumeFrom.x + (targetX - bossResumeFrom.x) * k;
+      boss.y = bossResumeFrom.y + (targetY - bossResumeFrom.y) * k;
+      return;
+    }
+    bossResumeFrom = null;
+  }
+  boss.x = targetX;
+  boss.y = targetY;
 }
 
 function updateReset(dt){
@@ -652,38 +741,50 @@ function confirmReset(){
 function update(dt){
   updateReset(dt);
   if(paused) return;         // 일시정지 중에는 모든 시간·물리 정지
-  nowSec += dt; stateTime += dt;
+  if(ST === 'play') updateTimeScale(dt);
+  var worldDt = dt;
+  if(bossIdx === 3){
+    if(ST !== 'play') resetTimeScale(TIME_SCALE_STOP);
+    worldDt = ST === 'play' ? dt * timeScale : 0;
+  }
+  nowSec += worldDt; stateTime += dt;
   var i, s, p;
   for(i = 0; i < stars.length; i++){
-    s = stars[i]; s.y += s.v * dt;
-    if(s.y > H + 2){ s.y = -2; s.x = frac(s.x * 0.618034 + 0.313) * W; }
+    s = stars[i]; s.y += s.v * worldDt;
+    if(worldDt > 0 && s.y > H + 2){ s.y = -2; s.x = frac(s.x * 0.618034 + 0.313) * W; }
   }
+  var damping = worldDt > 0 ? (bossIdx === 3 ? Math.pow(0.985, worldDt / STEP) : 0.985) : 1;
   for(i = parts.length - 1; i >= 0; i--){
-    p = parts[i]; p.t -= dt;
-    if(p.t <= 0){ parts[i] = parts[parts.length - 1]; parts.pop(); }
-    else { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.985; p.vy *= 0.985; }
+    p = parts[i]; p.t -= worldDt;
+    if(worldDt > 0 && p.t <= 0){ parts[i] = parts[parts.length - 1]; parts.pop(); }
+    else {
+      p.x += p.vx * worldDt; p.y += p.vy * worldDt;
+      p.vx *= damping; p.vy *= damping;
+    }
   }
   if(flash > 0) flash = Math.max(0, flash - dt * 2.5);
   if(shake > 0) shake = Math.max(0, shake - dt * 2.5);
-  if(patT > 0) patT -= dt;
+  if(patT > 0) patT -= worldDt;
 
   if(ST === 'play'){
-    updateTimeScale(dt);
     if(introT < INTRO){
-      introT += dt;
+      introT += worldDt;
       boss.x = W / 2;
       boss.y = -70 + (H * 0.16 + 70) * easeOut(clamp(introT / INTRO, 0, 1));
       return;
     }
-    fightT += dt;
-    moveBoss(fightT);
-    runPatterns();
-    moveBullets(dt);
-    updateLasers();
+    fightT += worldDt;
+    syncTimeScaleTarget();
+    if(worldDt > 0){
+      moveBoss(fightT);
+      runPatterns();
+      moveBullets(dt);
+      updateLasers();
+    }
     if(fightT >= CLEAR_TIME){ bossCleared(); return; }  // 30초 생존이 먼저, 클리어 판정이 사망보다 우선
     if(checkHits()) return;
   } else if(ST === 'dead'){
-    moveBullets(dt);
+    if(worldDt > 0) moveBullets(dt);
     if(stateTime >= 0.5) startBoss(bossIdx);   // 0.5초 만에 즉시 재시작
   } else if(ST === 'clear'){
     if(stateTime >= 1.4){
@@ -741,9 +842,10 @@ function drawBullets(){
     ctx.drawImage(sp, b.x - h, b.y - h, h * 2, h * 2);
     if(b.seed || (b.pulse && b.pulsePhase === 0)){
       ctx.save();
-      ctx.globalAlpha = 0.45 + 0.25 * Math.sin(nowSec * 8 + i);
+      var charge = b.seed ? clamp(b.seedAge / (b.seedFuse || TIMEKEEPER_SEED_FUSE), 0, 1) : 0;
+      ctx.globalAlpha = b.seed ? 0.35 + charge * 0.55 : 0.45 + 0.25 * Math.sin(nowSec * 8 + i);
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 4, 0, TAU); ctx.stroke();
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 4 + (b.seed ? (1 - charge) * 8 : 0), 0, TAU); ctx.stroke();
       ctx.restore();
     }
   }
@@ -1085,7 +1187,7 @@ function successScreen(){
 function drawTimeScaleGauge(){
   if(bossIdx !== 3 || (ST !== 'play' && ST !== 'dead' && ST !== 'clear')) return;
   var x = 12, y = H * 0.34, h = H * 0.24, w = 5;
-  var ratio = clamp((timeScale - TIME_SCALE_MIN) / (TIME_SCALE_MAX - TIME_SCALE_MIN), 0, 1);
+  var ratio = clamp((timeScale - TIME_SCALE_STOP) / (TIME_SCALE_MAX - TIME_SCALE_STOP), 0, 1);
   ctx.fillStyle = 'rgba(20,28,52,0.8)'; ctx.fillRect(x, y, w, h);
   ctx.fillStyle = COL.purple; ctx.fillRect(x, y + h * (1 - ratio), w, h * ratio);
   ctx.strokeStyle = 'rgba(185,140,255,0.8)'; ctx.lineWidth = 1; ctx.strokeRect(x, y, w, h);
@@ -1093,10 +1195,12 @@ function drawTimeScaleGauge(){
   ctx.font = 'bold 11px sans-serif'; ctx.fillStyle = '#ffffff';
   ctx.fillText(timeScale.toFixed(1) + 'x', x + 10, y + 8);
   ctx.font = '9px sans-serif'; ctx.fillStyle = 'rgba(220,230,255,0.65)';
-  ctx.fillText('1.0x', x + 10, y + 24);
-  ctx.fillText('0.2x', x + 10, y + h);
-  if(fightT < TIMEKEEPER_WARMUP && ST === 'play'){
-    ctx.fillText('적응 ' + Math.ceil(TIMEKEEPER_WARMUP - fightT) + 's', x + 10, y + h + 16);
+  ctx.fillText(TIME_SCALE_MAX.toFixed(1) + 'x', x + 10, y + 24);
+  ctx.fillText('0x', x + 10, y + h);
+  if(!timeScaleMoving){
+    ctx.save(); ctx.globalAlpha = 0.35; ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 10px sans-serif'; ctx.fillText('TIME STOP', x + 10, y + h + 16);
+    ctx.restore();
   }
 }
 function drawResetNotice(){
@@ -1241,10 +1345,10 @@ function pDown(x, y, id){
     return;
   }
   if(inRect(pauseBtnRect(), x, y)){
-    paused = true; touching = false; activeId = -1; movePulse = 0; playerMovePulse = 0;
+    paused = true; touching = false; activeId = -1; resetMoveInput();
     beep(520, 0.05); return;
   }
-  if(!touching){ touching = true; activeId = id; lastTX = x; lastTY = y; }
+  if(!touching){ touching = true; activeId = id; lastTX = x; lastTY = y; resetMoveInput(); }
 }
 function pMove(x, y, id){
   lastPX = x; lastPY = y;
@@ -1257,32 +1361,35 @@ function pMove(x, y, id){
   if(paused || !touching || id !== activeId || ST !== 'play') return;
   var dx = x - lastTX, dy = y - lastTY;
   lastTX = x; lastTY = y;
-  if(dx !== 0 || dy !== 0) movePulse = 0.08;
-  var oldX = P.x, oldY = P.y;
+  var distance = Math.sqrt(dx * dx + dy * dy);
+  if(distance > 0){
+    if(movePulse <= 0){ moveSampleTime = 0; fingerSpeed = 0; }
+    moveDistance += distance;
+    movePulse = 0.08;
+  }
   P.x = clamp(P.x + dx, 14, W - 14);
   P.y = clamp(P.y + dy, H * 0.32, H - 16);
-  if(P.x !== oldX || P.y !== oldY) playerMovePulse = 0.12;
 }
 function pUp(id){
   if(ST === 'settings' && resetConfirmOpen && id === resetPointerId){
     resetHoldActive = false; resetHold = 0; resetPointerId = -1;
     return;
   }
-  if(id === activeId){ touching = false; activeId = -1; movePulse = 0; }
+  if(id === activeId){ touching = false; activeId = -1; resetMoveInput(); }
 }
 
 // 화면을 벗어나면 자동 일시정지
 function autoPause(){
   if(resetConfirmOpen){ resetHoldActive = false; resetHold = 0; resetPointerId = -1; }
   if(ST === 'play' && !paused){
-    paused = true; touching = false; activeId = -1; movePulse = 0; playerMovePulse = 0;
+    paused = true; touching = false; activeId = -1; resetMoveInput();
   }
 }
 document.addEventListener('visibilitychange', function(){ if(document.hidden) autoPause(); });
 window.addEventListener('blur', autoPause);
 window.addEventListener('keydown', function(e){
   if((e.key === 'p' || e.key === 'P' || e.key === 'Escape') && ST === 'play'){
-    paused = !paused; touching = false; activeId = -1; movePulse = 0; playerMovePulse = 0;
+    paused = !paused; touching = false; activeId = -1; resetMoveInput();
   }
 });
 
