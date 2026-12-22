@@ -574,9 +574,7 @@ function updateGravityPlayer(dt){
     }
     var cap = gravityCapPull(targetX, targetY); targetX = cap.x; targetY = cap.y;
   }
-  var blend = clamp(dt / GRAVITY_FORCE_TIME, 0, 1);
-  playerPullX += (targetX - playerPullX) * blend; playerPullY += (targetY - playerPullY) * blend;
-  var current = gravityCapPull(playerPullX, playerPullY); playerPullX = current.x; playerPullY = current.y;
+  var current = gravityCapPull(targetX, targetY); playerPullX = current.x; playerPullY = current.y;
   P.x = clamp(P.x + playerPullX * dt, 14, W - 14);
   P.y = clamp(P.y + playerPullY * dt, H * 0.32, H - 16);
 }
@@ -595,11 +593,8 @@ function gravityCapBullet(b){
   }
 }
 function gravityApplyField(b, dt, orbital){
-  if(b.curved && !orbital){
-    gravityAccelerate(b, boss.x - b.x, boss.y - b.y, b.curve, dt, false);
-  } else {
-    gravityAccelerate(b, boss.x - b.x, boss.y - b.y, GRAVITY_BULLET_ACCEL * gravityForce, dt, orbital);
-  }
+  var fieldAccel = b.curved && !orbital ? b.curve : GRAVITY_BULLET_ACCEL;
+  gravityAccelerate(b, boss.x - b.x, boss.y - b.y, fieldAccel * gravityForce, dt, orbital);
   for(var i = 0; i < gravityMiniHoles.length; i++){
     var h = gravityMiniHoles[i]; if(h.strength <= 0) continue;
     var dx = h.x - b.x, dy = h.y - b.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -667,7 +662,7 @@ function gravityCurvePoints(g){
   var b = { x:g.x, y:g.y, vx:g.vx, vy:g.vy, r:4.5, curve:g.curve, maxSpeed:260 }, points = [{ x:b.x, y:b.y }];
   var step = g.duration / 12 * gravityWarmupScale();
   for(var i = 0; i < 12; i++){
-    gravityAccelerate(b, boss.x - b.x, boss.y - b.y, b.curve, step, false); gravityCapBullet(b);
+    gravityAccelerate(b, boss.x - b.x, boss.y - b.y, b.curve * gravityForceTo, step, false); gravityCapBullet(b);
     b.x += b.vx * step; b.y += b.vy * step; points.push({ x:b.x, y:b.y });
     if(b.x - b.r < gravitySafeWidth()) break;
   }
@@ -714,6 +709,7 @@ function laserHit(l){
 }
 function checkHits(){
   if(noclip) return false;
+  if(bossIdx === 3 && P.x < gravitySafeWidth()) return false;
   var i, b, dx, dy, rr;
   for(i = 0; i < bullets.length; i++){
     b = bullets[i];
