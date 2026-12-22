@@ -64,6 +64,7 @@ var GRAVITY_HOLE_SPAWN_MIN = 1.4;
 var GRAVITY_HOLE_SPAWN_MAX = 2.0;
 var PLAYER_PULL_MAX = 60;
 var GRAVITY_BULLET_ACCEL = 55;
+var GRAVITY_AIMED_SCALE = 0.25;
 var GRAVITY_MINI_ACCEL = 90;
 var GRAVITY_MINI_LIFE = 2.0;
 
@@ -285,7 +286,10 @@ function aimedB(x, y, speed, r, c, off){
 function spawnLaser(ox, oy, a0, dir, sw, tF, dur, hw, c, warn){
   lasers.push({ ox:ox, oy:oy, a0:a0, dir:dir, sw:sw, tF:tF, dur:dur, hw:hw, c:c, warn:warn || LASER_WARN });
 }
-function gravityWarmupScale(){ return fightT < GRAVITY_WARMUP ? GRAVITY_WARMUP_SCALE : 1; }
+function gravityWarmupScale(){
+  var t = clamp(fightT / GRAVITY_WARMUP, 0, 1), e = t * t * (3 - 2 * t);
+  return GRAVITY_WARMUP_SCALE + (1 - GRAVITY_WARMUP_SCALE) * e;
+}
 function gravityRandomHoleCount(){
   return GRAVITY_HOLE_MIN + Math.floor(rand() * (GRAVITY_HOLE_MAX - GRAVITY_HOLE_MIN + 1));
 }
@@ -305,7 +309,7 @@ function gravityAimedFan(x, y, speed, count, spread, r, c){
   var base = Math.atan2(P.x - x, P.y - y);
   for(var i = 0; i < count; i++){
     var a = base + (i - (count - 1) / 2) * spread;
-    spawnGravityBullet(x, y, Math.sin(a) * speed, Math.cos(a) * speed, r, c, { maxSpeed:speed * 1.5 });
+    spawnGravityBullet(x, y, Math.sin(a) * speed, Math.cos(a) * speed, r, c, { maxSpeed:speed * 1.5, gravityScale:GRAVITY_AIMED_SCALE });
   }
 }
 function gravityRadialBurst(x, y, count, speed, offset, r, c){
@@ -561,7 +565,8 @@ function gravityCapBullet(b){
   if(speed > cap){ b.vx *= cap / speed; b.vy *= cap / speed; }
 }
 function gravityApplyField(b, dt){
-  gravityAccelerate(b, boss.x - b.x, boss.y - b.y, GRAVITY_BULLET_ACCEL * gravityForce, dt);
+  var gravityScale = b.gravityScale === undefined ? 1 : b.gravityScale;
+  gravityAccelerate(b, boss.x - b.x, boss.y - b.y, GRAVITY_BULLET_ACCEL * gravityForce * gravityScale, dt);
   for(var i = 0; i < gravityMiniHoles.length; i++){
     var h = gravityMiniHoles[i]; if(h.strength <= 0) continue;
     var dx = h.x - b.x, dy = h.y - b.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
