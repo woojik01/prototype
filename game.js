@@ -39,9 +39,9 @@
       2) 시침 레이저   : 0.8초 게임 시간 점선 경고 후 도는 레이저.
       3) 정지 씨앗     : 보이는 퓨즈 후 정해진 방향에 빈 구간을 두고 흩어진다.
       4) 되감기 펄스   : 정해진 순서로 모였다가 중앙을 향해 통로를 남기며 발사.
-      · 손가락 속도가 20px/s 이상일 때만 시간이 흐르고, 정지하면 0배로 멈춘다.
+      · 손가락 속도가 5px/s 이상일 때만 시간이 흐르고, 정지하면 0배로 멈춘다.
       · 이동 중 배율은 1.2배에서 30초 게임 시간에 걸쳐 2.5배까지 선형 증가.
-      · 모든 패턴은 화면 폭의 25% 이상인 안전한 아래쪽 부채꼴 통로를 남긴다.
+      · 모든 패턴은 전체 원형 배치를 유지하면서 탄 사이 넓은 통로를 남긴다.
 
 [기술 메모]
   · requestAnimationFrame + delta time, 물리는 1/120초 고정 스텝이라
@@ -63,10 +63,8 @@ var TIMEKEEPER_WARN = 0.8;
 var TIME_SCALE_STOP = 0;
 var TIME_SCALE_START = 1.2;
 var TIME_SCALE_MAX = 2.5;
-var TIME_SCALE_MOVE_SPEED = 20;
+var TIME_SCALE_MOVE_SPEED = 5;
 var TIME_SCALE_TRANSITION = 0.1;
-var TIMEKEEPER_SAFE_GAP = Math.PI * 0.83;
-var TIMEKEEPER_SAFE_CENTER = Math.PI / 2;
 var TIMEKEEPER_PATTERN_RADIUS = 72;
 var TIMEKEEPER_PULSE_RADIUS = 56;
 var TIMEKEEPER_SEED_FUSE = 0.8;
@@ -303,10 +301,8 @@ function spawnLaser(ox, oy, a0, dir, sw, tF, dur, hw, c, warn, lockBoss){
   lasers.push(laser);
 }
 function timekeeperArcAngles(n){
-  var angles = [], arc = TAU - TIMEKEEPER_SAFE_GAP;
-  for(var i = 0; i < n; i++){
-    angles.push(TIMEKEEPER_SAFE_CENTER + TIMEKEEPER_SAFE_GAP / 2 + arc * i / (n - 1));
-  }
+  var angles = [];
+  for(var i = 0; i < n; i++) angles.push(-Math.PI / 2 + i * TAU / n);
   return angles;
 }
 function timekeeperEdgePoint(a){
