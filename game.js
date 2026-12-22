@@ -34,14 +34,13 @@
       3) 고속 저격   : 매우 빠른 조준탄 + 링.
       4) 레이저 부채꼴: 부채꼴 경고 1.0초 후 3개의 레이저가 시차를 두고 쓸어간다.
                        (경고에 쓸고 지나갈 범위 표시 · 동시 발사 최대 2개)
-  · 4번 TIMEKEEPER (보라색 시계, 고정 24초 주기)
-      1) 12시 링       : 넓은 간격의 12개 탄이 동시에 퍼진다.
-      2) 시침 레이저   : 0.8초 게임 시간 점선 경고 후 도는 레이저.
-      3) 정지 씨앗     : 보이는 퓨즈 후 정해진 방향에 빈 구간을 두고 흩어진다.
-      4) 되감기 펄스   : 정해진 순서로 모였다가 중앙을 향해 통로를 남기며 발사.
-      · 손가락 속도가 5px/s 이상일 때만 시간이 흐르고, 정지하면 0배로 멈춘다.
-      · 이동 중 배율은 1.2배에서 30초 게임 시간에 걸쳐 2.5배까지 선형 증가.
-      · 모든 패턴은 전체 원형 배치를 유지하면서 탄 사이 넓은 통로를 남긴다.
+  · 4번 GRAVITY (주황색 빛 고리가 도는 블랙홀, 고정 24초 주기)
+      1) 끌어당김     : 보스가 플레이어를 당기며 탄 고리가 바깥으로 퍼진다.
+      2) 휘는 탄       : 0.8초 점선 경로 경고 후 보스 쪽으로 휘어 날아온다.
+      3) 중력 반전     : 1초 경고 후 플레이어를 밀어내고 탄이 바깥으로 퍼진다.
+      4) 미니 블랙홀    : 0.8초 위치 경고 후 2초 동안 주변을 당기는 작은 블랙홀.
+      · 중력은 플레이어와 탄에 작용하며 힘의 방향은 보스 주변 흐르는 점으로 표시.
+      · 왼쪽 화면 폭 25%는 모든 패턴에서 안전한 구역으로 유지.
 
 [기술 메모]
   · requestAnimationFrame + delta time, 물리는 1/120초 고정 스텝이라
@@ -59,17 +58,18 @@ var STEP = 1 / 120;        // 고정 물리 스텝
 var MAXB = 240;            // 탄 최대 개수(성능 상한)
 var LASER_WARN = 0.7;      // 레이저 발사 전 경고 시간(초)
 var NOVA_WARN = 1.0;       // NOVA 레이저 부채꼴 경고 시간(더 넉넉하게 부여)
-var TIMEKEEPER_WARN = 0.8;
-var TIME_SCALE_STOP = 0;
-var TIME_SCALE_START = 1.2;
-var TIME_SCALE_MAX = 2.5;
-var TIME_SCALE_MOVE_SPEED = 5;
-var TIME_SCALE_TRANSITION = 0.1;
-var TIMEKEEPER_PATTERN_RADIUS = 72;
-var TIMEKEEPER_PULSE_RADIUS = 56;
-var TIMEKEEPER_SEED_FUSE = 0.8;
+var GRAVITY_WARMUP = 15;
+var GRAVITY_WARMUP_SCALE = 0.55;
+var GRAVITY_WARN_TIME = 0.8;
+var GRAVITY_REVERSAL_WARN = 1.0;
+var GRAVITY_FORCE_TIME = 0.3;
+var GRAVITY_SAFE_WIDTH = 0.25;
+var PLAYER_PULL_MAX = 60;
+var GRAVITY_BULLET_ACCEL = 55;
+var GRAVITY_MINI_ACCEL = 90;
+var GRAVITY_MINI_LIFE = 2.0;
 
-var COL = { pink:'#ff5fa2', cyan:'#4fd8ff', yellow:'#ffe14f', purple:'#b98cff' };
+var COL = { pink:'#ff5fa2', cyan:'#4fd8ff', yellow:'#ffe14f', orange:'#ff9f43' };
 
 /* ---------- 난수 (패턴 순서 섞기·패턴 변형용, 시드 고정으로 재현 가능) ---------- */
 var rngState = 1;
@@ -215,20 +215,11 @@ var deadBossN = 1, deadTime = 0, newBest = false, deadPattern = '';
 var curSeg = -1, patName = '', patT = 0;
 var flash = 0, shake = 0;
 var noclip = false;        // 테스트용(게임플레이에 영향 없음)
-var timeScale = 0, timeScaleFrom = 0, timeScaleTo = 0, timeScaleT = 1;
-var timeScaleMoving = false;
-var fingerSpeed = 0, moveDistance = 0, moveSampleTime = 0;
-var movePulse = 0;
-var bossLock = null, bossResumeFrom = null;
+var gravityForce = 1, gravityForceFrom = 1, gravityForceTo = 1, gravityForceT = 1;
+var gravityFlow = 0, gravityWarning = 0, gravityWarningText = '', playerPullX = 0, playerPullY = 0;
+var gravityTelegraphs = [], gravityMiniHoles = [];
 var resetConfirmOpen = false, resetHold = 0, resetHoldActive = false;
 var resetPointerId = -1, resetNotice = 0;
-
-function resetMoveInput(){
-  movePulse = 0; moveDistance = 0; moveSampleTime = 0; fingerSpeed = 0;
-}
-function resetTimeScale(value){
-  timeScale = value; timeScaleFrom = value; timeScaleTo = value; timeScaleT = 1; timeScaleMoving = false;
-}
 
 var P = { x: 180, y: 550 };
 function resetPlayer(){ P.x = W / 2; P.y = H - 90; }
@@ -267,18 +258,22 @@ function saveBest(){
 /* ---------- 생성 헬퍼 ---------- */
 var noSpawn = false;   // 시간 점프 시 과거 보충 생성 억제(테스트/복구용, 일반 플레이에서는 항상 false)
 var jumped = false;
-function bulletLimit(){ return bossIdx === 3 ? 360 : MAXB; }
+function bulletLimit(){ return MAXB; }
 function spawnB(x, y, vx, vy, r, c, aim){
   if(noSpawn || bullets.length >= bulletLimit()) return;
   bullets.push({ x:x, y:y, vx:vx, vy:vy, r:r, c:c, aim:!!aim });
 }
-function spawnSeed(x, y, vx, vy, r, c){
+function spawnGravityBullet(x, y, vx, vy, r, c, extra){
   if(noSpawn || bullets.length >= bulletLimit()) return;
-  bullets.push({ x:x, y:y, vx:0, vy:0, r:r, c:c, aim:false, seed:true, seedVx:vx, seedVy:vy, seedAge:0, seedFuse:TIMEKEEPER_SEED_FUSE });
-}
-function spawnPulse(x, y, gx, gy, r, c){
-  if(noSpawn || bullets.length >= bulletLimit()) return;
-  bullets.push({ x:x, y:y, vx:0, vy:0, r:r, c:c, aim:false, pulse:true, pulsePhase:0, pulseT:0, sx:x, sy:y, gx:gx, gy:gy, pulseRange:0, pulseSpeed:190 });
+  r = r || 4;
+  x = Math.max(x, gravitySafeWidth() + r + 2);
+  var b = { x:x, y:y, vx:vx, vy:vy, r:r, c:c, aim:false, life:0, maxSpeed:240 };
+  if(extra){
+    for(var k in extra){
+      if(Object.prototype.hasOwnProperty.call(extra, k)) b[k] = extra[k];
+    }
+  }
+  bullets.push(b);
 }
 function ringB(x, y, n, speed, off, r, c){
   for(var i = 0; i < n; i++){
@@ -291,21 +286,12 @@ function aimedB(x, y, speed, r, c, off){
   var a = Math.atan2(P.x - x, P.y - y) + (off || 0);
   spawnB(x, y, Math.sin(a) * speed, Math.cos(a) * speed, r, c, true);
 }
-function spawnLaser(ox, oy, a0, dir, sw, tF, dur, hw, c, warn, lockBoss){
-  var laser = { ox:ox, oy:oy, a0:a0, dir:dir, sw:sw, tF:tF, dur:dur, hw:hw, c:c, warn:warn || LASER_WARN };
-  if(lockBoss){
-    laser.lockBoss = true;
-    bossLock = { x:ox, y:oy, until:tF + dur + 0.05 };
-    bossResumeFrom = null;
-  }
-  lasers.push(laser);
+function spawnLaser(ox, oy, a0, dir, sw, tF, dur, hw, c, warn){
+  lasers.push({ ox:ox, oy:oy, a0:a0, dir:dir, sw:sw, tF:tF, dur:dur, hw:hw, c:c, warn:warn || LASER_WARN });
 }
-function timekeeperArcAngles(n){
-  var angles = [];
-  for(var i = 0; i < n; i++) angles.push(-Math.PI / 2 + i * TAU / n);
-  return angles;
-}
-function timekeeperEdgePoint(a){
+function gravitySafeWidth(){ return W * GRAVITY_SAFE_WIDTH; }
+function gravityWarmupScale(){ return fightT < GRAVITY_WARMUP ? GRAVITY_WARMUP_SCALE : 1; }
+function gravityEdgePoint(a){
   var cx = W / 2, cy = H / 2, dx = Math.cos(a), dy = Math.sin(a);
   var tx = dx === 0 ? Infinity : ((dx > 0 ? W - 8 : 8) - cx) / dx;
   var ty = dy === 0 ? Infinity : ((dy > 0 ? H - 8 : 8) - cy) / dy;
@@ -410,46 +396,49 @@ var BOSSES = [
           st.t += 0.55; st.n++;
         } } }
   ]},
-  { name:'TIMEKEEPER', shape:0, color:COL.purple, cycle:24, fixedOrder:true, clock:true, segs:[
-    { name:'12시 링', dur:6, fire:function(t, st, now){
-        var radius = Math.max(TIMEKEEPER_PATTERN_RADIUS, W * 0.25);
-        if(st.t === undefined){ st.t = 0; st.n = 0; }
+  { name:'GRAVITY', shape:0, color:COL.orange, cycle:24, fixedOrder:true, blackHole:true, segs:[
+    { name:'끌어당김', dur:6, fire:function(t, st, now){
+        if(st.t === undefined){ st.t = 0; st.n = 0; setGravityTarget(1); }
         while(st.t <= t){
-          var angles = timekeeperArcAngles(12);
-          for(var i = 0; i < angles.length; i++){
-            var a = angles[i], dx = Math.cos(a), dy = Math.sin(a);
-            spawnB(boss.x + dx * radius, boss.y + dy * radius, dx * 145, dy * 145, 4.5, i % 2 ? COL.purple : '#ffffff');
-          }
-          st.t += 1.5; st.n++;
+          gravityTelegraphs.push({ type:'ring', x:boss.x, y:boss.y, r:Math.max(48, W * 0.20), angle:st.n * 0.35, t:0, duration:GRAVITY_WARN_TIME });
+          st.t += 2; st.n++;
         } } },
-    { name:'시침 레이저', dur:6, fire:function(t, st, now){
-        if(st.l === undefined) st.l = 0;
-        if(!st.l && t >= 0.2){
-          st.l = 1;
-          spawnLaser(boss.x, boss.y, Math.PI, 1, 0.12, now + TIMEKEEPER_WARN, 4.8, 7, COL.purple, TIMEKEEPER_WARN, true);
-        } } },
-    { name:'정지 씨앗', dur:6, fire:function(t, st, now){
-        var radius = Math.max(TIMEKEEPER_PATTERN_RADIUS, W * 0.25);
-        if(st.t === undefined){ st.t = 0; st.n = 0; }
+    { name:'휘는 탄', dur:6, fire:function(t, st, now){
+        if(st.t === undefined){ st.t = 0; st.n = 0; setGravityTarget(1); }
         while(st.t <= t){
-          var angles = timekeeperArcAngles(8);
-          for(var i = 0; i < angles.length; i++){
-            var a = angles[i], dx = Math.cos(a), dy = Math.sin(a);
-            spawnSeed(boss.x + dx * radius, boss.y + dy * radius, dx * 165, dy * 165, 5, i % 2 ? '#ffffff' : COL.purple);
+          for(var i = 0; i < 6; i++){
+            var a = -Math.PI / 2 + i * TAU / 6 + st.n * 0.2;
+            var edge = gravityEdgePoint(a), x = Math.max(edge.x, gravitySafeWidth() + 8), y = edge.y;
+            var dx = W / 2 - x, dy = H / 2 - y, len = Math.sqrt(dx * dx + dy * dy) || 1;
+            gravityTelegraphs.push({ type:'curve', x:x, y:y, vx:dx / len * 130 - dy / len * 65, vy:dy / len * 130 + dx / len * 65, curve:120, c:i % 2 ? COL.orange : '#ffffff', t:0, duration:GRAVITY_WARN_TIME });
           }
           st.t += 2; st.n++;
         } } },
-    { name:'되감기 펄스', dur:6, fire:function(t, st, now){
-        var radius = Math.max(TIMEKEEPER_PULSE_RADIUS, W * 0.25);
-        if(st.t === undefined){ st.t = 0; st.n = 0; }
-        while(st.t <= t){
-          var angles = timekeeperArcAngles(12);
-          for(var j = 0; j < 3; j++){
-            var a = angles[(st.n * 3 + j) % angles.length];
-            var edge = timekeeperEdgePoint(a), dx = Math.cos(a), dy = Math.sin(a);
-            spawnPulse(edge.x, edge.y, W / 2 + dx * radius, H / 2 + dy * radius, 4.5, j % 2 ? COL.purple : '#ffffff');
+    { name:'중력 반전', dur:6, fire:function(t, st, now){
+        if(st.init === undefined){ st.init = true; st.shotT = GRAVITY_REVERSAL_WARN; st.n = 0; setGravityTarget(1); }
+        if(t < GRAVITY_REVERSAL_WARN){
+          gravityWarning = 1 - t / GRAVITY_REVERSAL_WARN; gravityWarningText = '중력 반전';
+        } else {
+          gravityWarning = 0;
+          if(!st.reversed){ st.reversed = true; setGravityTarget(-1); }
+          while(st.shotT <= t){
+            for(var i = 0; i < 12; i++){
+              var a = -Math.PI / 2 + i * TAU / 12 + st.n * 0.13;
+              spawnGravityBullet(boss.x, boss.y, Math.cos(a) * 170, Math.sin(a) * 170, 4.5, i % 2 ? COL.orange : '#ffffff', { maxSpeed:170 });
+            }
+            st.shotT += 0.75; st.n++;
           }
-          st.t += 1.5; st.n++;
+        } } },
+    { name:'미니 블랙홀', dur:6, fire:function(t, st, now){
+        if(st.init === undefined){
+          st.init = true; st.returned = false; gravityMiniHoles.length = 0;
+          var spots = [{ x:W * 0.38, y:H * 0.34 }, { x:W * 0.68, y:H * 0.52 }, { x:W * 0.48, y:H * 0.72 }];
+          for(var i = 0; i < spots.length; i++) gravityMiniHoles.push({ x:spots[i].x, y:spots[i].y, delay:i * 0.5, age:0, strength:0, r:22 });
+        }
+        if(t < GRAVITY_WARN_TIME){ gravityWarning = 1 - t / GRAVITY_WARN_TIME; gravityWarningText = '중력 복귀'; }
+        else {
+          gravityWarning = 0;
+          if(!st.returned){ st.returned = true; setGravityTarget(1); }
         } } }
   ]}
 ];
@@ -476,15 +465,15 @@ function shuffleOrder(b){
 function startBoss(i){
   bossIdx = i;
   bullets.length = 0; lasers.length = 0; parts.length = 0;
+  gravityTelegraphs.length = 0; gravityMiniHoles.length = 0;
   resetPlayer();
   fightT = 0; introT = 0;
   resetSegs(BOSSES[i]);
   BOSSES[i].lastCycle = -1;   // 새 전투는 항상 패턴 순서부터 섞는다
   curSeg = -1;
   patName = ''; patT = 0; flash = 0; shake = 0;
-  resetMoveInput();
-  resetTimeScale(i === 3 ? TIME_SCALE_STOP : 1);
-  bossLock = null; bossResumeFrom = null;
+  gravityForce = 1; gravityForceFrom = 1; gravityForceTo = 1; gravityForceT = 1;
+  gravityFlow = 0; gravityWarning = 0; gravityWarningText = ''; playerPullX = 0; playerPullY = 0;
   paused = false;
   // 재시작 순간에도 손가락을 누르고 있으면, 현재 손가락 위치로 앵커를 재조정한다(튐 방지)
   if(touching){ lastTX = lastPX; lastTY = lastPY; }
@@ -492,6 +481,7 @@ function startBoss(i){
 }
 function die(){
   ST = 'dead'; stateTime = 0;
+  if(bossIdx === 3){ gravityTelegraphs.length = 0; gravityMiniHoles.length = 0; gravityWarning = 0; gravityWarningText = ''; }
   flash = 1; shake = 1;
   deadBossN = bossIdx + 1; deadTime = fightT; deadPattern = patName;
   burst(P.x, P.y, 42, BOSSES[bossIdx].color);
@@ -506,6 +496,7 @@ function die(){
 function bossCleared(){
   ST = 'clear'; stateTime = 0; flash = 0.6;
   bullets.length = 0; lasers.length = 0;
+  if(bossIdx === 3){ gravityTelegraphs.length = 0; gravityMiniHoles.length = 0; gravityWarning = 0; gravityWarningText = ''; }
   burst(boss.x, boss.y, 36, BOSSES[bossIdx].color);
   beep(660, 0.12, 'square', 0.05); beep(990, 0.18, 'square', 0.04);
   best.clear = Math.max(best.clear, bossIdx + 1);
@@ -518,6 +509,7 @@ function bossCleared(){
 
 /* ---------- 패턴 구동 ---------- */
 function runPatterns(){
+  if(bossIdx === 3){ gravityWarning = 0; gravityWarningText = ''; }
   var b = BOSSES[bossIdx];
   var cycleIdx = Math.floor(fightT / b.cycle);
   if(cycleIdx !== b.lastCycle){
@@ -536,6 +528,7 @@ function runPatterns(){
   var seg = b.segs[segIdx];
   if(segIdx !== curSeg){
     curSeg = segIdx;
+    if(bossIdx === 3) gravityTelegraphs.length = 0;
     resetSegs(b);
     patName = seg.name; patT = 2.0;
     // 시간 점프 직후 세그먼트 중간에 들어왔다면, 지나간 분량의 생성은 억제
@@ -549,99 +542,157 @@ function runPatterns(){
 }
 
 /* ---------- 업데이트 ---------- */
-function timekeeperScaleTarget(){
-  return TIME_SCALE_START + (TIME_SCALE_MAX - TIME_SCALE_START) * clamp(fightT / CLEAR_TIME, 0, 1);
+function setGravityTarget(value){
+  if(gravityForceTo === value) return;
+  gravityForceFrom = gravityForce; gravityForceTo = value; gravityForceT = 0;
 }
-function syncTimeScaleTarget(){
-  if(bossIdx !== 3 || !timeScaleMoving) return;
-  timeScaleTo = timekeeperScaleTarget();
-  if(timeScaleT >= 1){
-    timeScale = timeScaleTo;
-  } else {
-    var t = timeScaleT, e = t * t * (3 - 2 * t);
-    timeScale = timeScaleFrom + (timeScaleTo - timeScaleFrom) * e;
+function updateGravityForce(dt){
+  if(gravityForceT < 1){
+    gravityForceT = Math.min(1, gravityForceT + dt / GRAVITY_FORCE_TIME);
+    var t = gravityForceT, e = t * t * (3 - 2 * t);
+    gravityForce = gravityForceFrom + (gravityForceTo - gravityForceFrom) * e;
+    if(gravityForceT >= 1 - 1e-9){ gravityForceT = 1; gravityForce = gravityForceTo; }
+  } else gravityForce = gravityForceTo;
+  gravityFlow += gravityForce * dt;
+}
+function gravityCapPull(x, y){
+  var mag = Math.sqrt(x * x + y * y);
+  if(mag > PLAYER_PULL_MAX) return { x:x / mag * PLAYER_PULL_MAX, y:y / mag * PLAYER_PULL_MAX };
+  return { x:x, y:y };
+}
+function updateGravityPlayer(dt){
+  var targetX = 0, targetY = 0;
+  if(P.x >= gravitySafeWidth()){
+    var dx = boss.x - P.x, dy = boss.y - P.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
+    targetX = dx / len * PLAYER_PULL_MAX * gravityForce;
+    targetY = dy / len * PLAYER_PULL_MAX * gravityForce;
+    for(var i = 0; i < gravityMiniHoles.length; i++){
+      var h = gravityMiniHoles[i]; if(h.strength <= 0) continue;
+      var hx = h.x - P.x, hy = h.y - P.y, hd = Math.sqrt(hx * hx + hy * hy) || 1;
+      var falloff = clamp(1 - hd / 240, 0, 1), force = PLAYER_PULL_MAX * 0.45 * h.strength * falloff;
+      targetX += hx / hd * force; targetY += hy / hd * force;
+    }
+    var cap = gravityCapPull(targetX, targetY); targetX = cap.x; targetY = cap.y;
+  }
+  var blend = clamp(dt / GRAVITY_FORCE_TIME, 0, 1);
+  playerPullX += (targetX - playerPullX) * blend; playerPullY += (targetY - playerPullY) * blend;
+  var current = gravityCapPull(playerPullX, playerPullY); playerPullX = current.x; playerPullY = current.y;
+  P.x = clamp(P.x + playerPullX * dt, 14, W - 14);
+  P.y = clamp(P.y + playerPullY * dt, H * 0.32, H - 16);
+}
+function gravityAccelerate(b, dx, dy, accel, dt, orbital){
+  var len = Math.sqrt(dx * dx + dy * dy); if(len < 0.001 || accel === 0) return;
+  var ax = dx / len * accel * dt, ay = dy / len * accel * dt;
+  if(orbital){ b.pushX = (b.pushX || 0) + ax; b.pushY = (b.pushY || 0) + ay; }
+  else { b.vx += ax; b.vy += ay; }
+}
+function gravityCapBullet(b){
+  var cap = b.maxSpeed || 240, speed = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+  if(speed > cap){ b.vx *= cap / speed; b.vy *= cap / speed; }
+  if(b.orbit){
+    var push = Math.sqrt((b.pushX || 0) * (b.pushX || 0) + (b.pushY || 0) * (b.pushY || 0));
+    if(push > 90){ b.pushX *= 90 / push; b.pushY *= 90 / push; }
   }
 }
-function updateTimeScale(dt){
-  movePulse = Math.max(0, movePulse - dt);
-  if(bossIdx !== 3){
-    resetTimeScale(1);
-    return;
-  }
-  moveSampleTime += dt;
-  if(moveDistance > 0){
-    fingerSpeed = moveDistance / Math.max(moveSampleTime, 0.0001);
-    moveDistance = 0; moveSampleTime = 0;
-  } else if(movePulse <= 0){
-    fingerSpeed = 0; moveSampleTime = 0;
-  }
-  var moving = touching && movePulse > 0 && fingerSpeed >= TIME_SCALE_MOVE_SPEED;
-  if(moving !== timeScaleMoving){
-    timeScaleMoving = moving;
-    timeScaleFrom = timeScale;
-    timeScaleT = 0;
-  }
-  timeScaleTo = moving ? timekeeperScaleTarget() : TIME_SCALE_STOP;
-  if(timeScaleT < 1){
-    timeScaleT = Math.min(1, timeScaleT + dt / TIME_SCALE_TRANSITION);
-    var t = timeScaleT, e = t * t * (3 - 2 * t);
-    timeScale = timeScaleFrom + (timeScaleTo - timeScaleFrom) * e;
-    if(timeScaleT >= 1 - 1e-9){ timeScaleT = 1; timeScale = timeScaleTo; }
+function gravityApplyField(b, dt, orbital){
+  if(b.curved && !orbital){
+    gravityAccelerate(b, boss.x - b.x, boss.y - b.y, b.curve, dt, false);
   } else {
-    timeScale = timeScaleTo;
+    gravityAccelerate(b, boss.x - b.x, boss.y - b.y, GRAVITY_BULLET_ACCEL * gravityForce, dt, orbital);
   }
-  if(!moving && timeScaleT >= 1) timeScale = TIME_SCALE_STOP;
+  for(var i = 0; i < gravityMiniHoles.length; i++){
+    var h = gravityMiniHoles[i]; if(h.strength <= 0) continue;
+    var dx = h.x - b.x, dy = h.y - b.y, dist = Math.sqrt(dx * dx + dy * dy) || 1;
+    var falloff = clamp(1 - dist / 240, 0, 1);
+    gravityAccelerate(b, dx, dy, GRAVITY_MINI_ACCEL * h.strength * falloff, dt, orbital);
+  }
+  gravityCapBullet(b);
+}
+function gravityBulletGone(b){
+  return b.x < -40 || b.x > W + 40 || b.y < -40 || b.y > H + 40 ||
+    b.x - b.r < gravitySafeWidth() || b.life > (b.orbit ? 8 : 5);
+}
+function updateGravityBullet(b, dt){
+  b.life += dt;
+  var bd = dt * gravityWarmupScale();
+  if(b.orbit){
+    b.angle += b.angularSpeed * bd; b.radius += b.radialSpeed * bd;
+    gravityApplyField(b, bd, true);
+    b.offsetX = (b.offsetX || 0) + (b.pushX || 0) * bd;
+    b.offsetY = (b.offsetY || 0) + (b.pushY || 0) * bd;
+    b.x = b.cx + Math.cos(b.angle) * b.radius + b.offsetX;
+    b.y = b.cy + Math.sin(b.angle) * b.radius + b.offsetY;
+  } else {
+    gravityApplyField(b, bd, false);
+    b.x += b.vx * bd; b.y += b.vy * bd;
+  }
 }
 function moveBullets(dt){
   var m = 40;
-  var scale = bossIdx === 3 ? timeScale : 1;
-  var step = dt * scale;
   for(var i = bullets.length - 1; i >= 0; i--){
     var b = bullets[i];
-    if(step <= 0) continue;
-    if(b.seed){
-      b.seedAge += step;
-      if(b.seedAge >= (b.seedFuse || TIMEKEEPER_SEED_FUSE)){
-        b.seed = false; b.vx = b.seedVx; b.vy = b.seedVy;
-        burst(b.x, b.y, 4, b.c);
-      } else {
-        continue;
-      }
-    }
-    if(b.pulse && b.pulsePhase === 0){
-      b.pulseT += step;
-      var pt = clamp(b.pulseT / 0.8, 0, 1), pe = easeOut(pt);
-      b.x = b.sx + (b.gx - b.sx) * pe;
-      b.y = b.sy + (b.gy - b.sy) * pe;
-      if(pt >= 1){
-        b.pulsePhase = 1; b.pulseT = 0;
-        var dx = W / 2 - b.x, dy = H / 2 - b.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
-        b.vx = dx / len * b.pulseSpeed; b.vy = dy / len * b.pulseSpeed;
-        b.pulseRange = len;
-        burst(b.x, b.y, 3, b.c);
-      }
+    if(bossIdx === 3){
+      updateGravityBullet(b, dt);
+      if(gravityBulletGone(b)){ bullets[i] = bullets[bullets.length - 1]; bullets.pop(); }
       continue;
     }
-    if(b.pulse && b.pulsePhase === 1){
-      b.pulseT += step;
-      b.x += b.vx * step; b.y += b.vy * step;
-      if(b.pulseRange > 0 && b.pulseT * b.pulseSpeed >= b.pulseRange){
-        bullets[i] = bullets[bullets.length - 1]; bullets.pop();
-      }
-      continue;
-    }
-    b.x += b.vx * step; b.y += b.vy * step;
+    b.x += b.vx * dt; b.y += b.vy * dt;
     if(b.x < -m || b.x > W + m || b.y < -m || b.y > H + m){
       bullets[i] = bullets[bullets.length - 1]; bullets.pop();
     }
   }
 }
+function spawnGravityRing(g){
+  for(var i = 0; i < 12; i++){
+    var a = g.angle + i * TAU / 12, dx = Math.cos(a), dy = Math.sin(a);
+    spawnGravityBullet(g.x + dx * g.r, g.y + dy * g.r, -dy * 105 + dx * 24, dx * 105 + dy * 24, 4.5, i % 2 ? COL.orange : '#ffffff', {
+      orbit:true, cx:g.x, cy:g.y, angle:a, radius:g.r, angularSpeed:0.75, radialSpeed:24,
+      pushX:0, pushY:0, offsetX:0, offsetY:0, maxSpeed:260
+    });
+  }
+}
+function spawnGravityCurve(g){
+  spawnGravityBullet(g.x, g.y, g.vx, g.vy, 4.5, g.c, { curve:g.curve, curved:true, maxSpeed:260 });
+}
+function updateGravityTelegraphs(dt){
+  for(var i = gravityTelegraphs.length - 1; i >= 0; i--){
+    var g = gravityTelegraphs[i]; g.t += dt;
+    if(g.t >= g.duration){
+      if(g.type === 'ring') spawnGravityRing(g); else spawnGravityCurve(g);
+      gravityTelegraphs.splice(i, 1);
+    }
+  }
+}
+function gravityCurvePoints(g){
+  var b = { x:g.x, y:g.y, vx:g.vx, vy:g.vy, r:4.5, curve:g.curve, maxSpeed:260 }, points = [{ x:b.x, y:b.y }];
+  var step = g.duration / 12 * gravityWarmupScale();
+  for(var i = 0; i < 12; i++){
+    gravityAccelerate(b, boss.x - b.x, boss.y - b.y, b.curve, step, false); gravityCapBullet(b);
+    b.x += b.vx * step; b.y += b.vy * step; points.push({ x:b.x, y:b.y });
+    if(b.x - b.r < gravitySafeWidth()) break;
+  }
+  return points;
+}
+function updateGravityMiniHoles(dt){
+  for(var i = gravityMiniHoles.length - 1; i >= 0; i--){
+    var h = gravityMiniHoles[i]; h.age += dt;
+    var local = h.age - h.delay;
+    if(local < 0){ h.strength = 0; continue; }
+    if(local < GRAVITY_WARN_TIME){ h.strength = 0; }
+    else if(local < GRAVITY_WARN_TIME + GRAVITY_MINI_LIFE){
+      h.strength = clamp((local - GRAVITY_WARN_TIME) / GRAVITY_FORCE_TIME, 0, 1);
+    } else if(local < GRAVITY_WARN_TIME + GRAVITY_MINI_LIFE + GRAVITY_FORCE_TIME){
+      h.strength = 1 - (local - GRAVITY_WARN_TIME - GRAVITY_MINI_LIFE) / GRAVITY_FORCE_TIME;
+    } else { h.strength = 0; gravityMiniHoles.splice(i, 1); }
+  }
+}
+
 function updateLasers(){
   for(var i = lasers.length - 1; i >= 0; i--){
     var l = lasers[i];
     // 경고 중에는 origin이 보스를 따라가 "보스가 충전하는" 느낌을 주고,
     // 발사 순간에 고정한다(발사 후 보스가 따라오면 스윕이 화면 전체를 덮는 함정이 생김)
-    if(!l.lockBoss && fightT < l.tF){ l.ox = boss.x; l.oy = boss.y; }
+    if(fightT < l.tF){ l.ox = boss.x; l.oy = boss.y; }
     if(!l.fired && fightT >= l.tF){
       l.fired = true;               // 발사 순간 보스에서 섬광·파티클·효과음
       burst(l.ox, l.oy, 12, l.c);
@@ -678,6 +729,7 @@ function checkHits(){
 
 /* ---------- 보스 움직임 (보스마다 다른 궤적) ---------- */
 function moveBoss(t){
+  if(bossIdx === 3){ boss.x = W / 2; boss.y = H * 0.16; return; }
   var ramp = clamp(t / 1.2, 0, 1);   // 등장 직후 부드럽게 이동을 시작
   var dx = 0, dy = 0;
   if(bossIdx === 0){        // PRISM: 원형 궤도
@@ -689,31 +741,9 @@ function moveBoss(t){
   } else if(bossIdx === 2){ // NOVA: 빠른 불규칙 기동
     dx = Math.sin(t * 1.3) * Math.cos(t * 0.41) * W * 0.30;
     dy = Math.sin(t * 1.9) * H * 0.06;
-  } else {                  // TIMEKEEPER: 시계추 궤도
-    dx = Math.sin(t * 0.45) * W * 0.16;
-    dy = Math.cos(t * 0.45) * H * 0.025;
   }
-  var targetX = W / 2 + dx * ramp, targetY = H * 0.16 + dy * ramp;
-  if(bossIdx === 3 && bossLock){
-    if(t <= bossLock.until){
-      boss.x = bossLock.x; boss.y = bossLock.y;
-      return;
-    }
-    bossResumeFrom = { x:boss.x, y:boss.y, t:t };
-    bossLock = null;
-  }
-  if(bossIdx === 3 && bossResumeFrom){
-    var rt = t - bossResumeFrom.t;
-    if(rt < 0.6){
-      var k = easeOut(clamp(rt / 0.6, 0, 1));
-      boss.x = bossResumeFrom.x + (targetX - bossResumeFrom.x) * k;
-      boss.y = bossResumeFrom.y + (targetY - bossResumeFrom.y) * k;
-      return;
-    }
-    bossResumeFrom = null;
-  }
-  boss.x = targetX;
-  boss.y = targetY;
+  boss.x = W / 2 + dx * ramp;
+  boss.y = H * 0.16 + dy * ramp;
 }
 
 function updateReset(dt){
@@ -737,50 +767,43 @@ function confirmReset(){
 function update(dt){
   updateReset(dt);
   if(paused) return;         // 일시정지 중에는 모든 시간·물리 정지
-  if(ST === 'play') updateTimeScale(dt);
-  var worldDt = dt;
-  if(bossIdx === 3){
-    if(ST !== 'play') resetTimeScale(TIME_SCALE_STOP);
-    worldDt = ST === 'play' ? dt * timeScale : 0;
-  }
-  nowSec += worldDt; stateTime += dt;
+  nowSec += dt; stateTime += dt;
   var i, s, p;
   for(i = 0; i < stars.length; i++){
-    s = stars[i]; s.y += s.v * worldDt;
-    if(worldDt > 0 && s.y > H + 2){ s.y = -2; s.x = frac(s.x * 0.618034 + 0.313) * W; }
+    s = stars[i]; s.y += s.v * dt;
+    if(s.y > H + 2){ s.y = -2; s.x = frac(s.x * 0.618034 + 0.313) * W; }
   }
-  var damping = worldDt > 0 ? (bossIdx === 3 ? Math.pow(0.985, worldDt / STEP) : 0.985) : 1;
   for(i = parts.length - 1; i >= 0; i--){
-    p = parts[i]; p.t -= worldDt;
-    if(worldDt > 0 && p.t <= 0){ parts[i] = parts[parts.length - 1]; parts.pop(); }
-    else {
-      p.x += p.vx * worldDt; p.y += p.vy * worldDt;
-      p.vx *= damping; p.vy *= damping;
-    }
+    p = parts[i]; p.t -= dt;
+    if(p.t <= 0){ parts[i] = parts[parts.length - 1]; parts.pop(); }
+    else { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.985; p.vy *= 0.985; }
   }
   if(flash > 0) flash = Math.max(0, flash - dt * 2.5);
   if(shake > 0) shake = Math.max(0, shake - dt * 2.5);
-  if(patT > 0) patT -= worldDt;
+  if(patT > 0) patT -= dt;
 
   if(ST === 'play'){
     if(introT < INTRO){
-      introT += worldDt;
+      introT += dt;
       boss.x = W / 2;
       boss.y = -70 + (H * 0.16 + 70) * easeOut(clamp(introT / INTRO, 0, 1));
       return;
     }
-    fightT += worldDt;
-    syncTimeScaleTarget();
-    if(worldDt > 0){
-      moveBoss(fightT);
-      runPatterns();
-      moveBullets(dt);
-      updateLasers();
+    fightT += dt;
+    moveBoss(fightT);
+    runPatterns();
+    if(bossIdx === 3){
+      updateGravityForce(dt);
+      updateGravityPlayer(dt);
+      updateGravityTelegraphs(dt);
+      updateGravityMiniHoles(dt);
     }
+    moveBullets(dt);
+    updateLasers();
     if(fightT >= CLEAR_TIME){ bossCleared(); return; }  // 30초 생존이 먼저, 클리어 판정이 사망보다 우선
     if(checkHits()) return;
   } else if(ST === 'dead'){
-    if(worldDt > 0) moveBullets(dt);
+    moveBullets(dt);
     if(stateTime >= 0.5) startBoss(bossIdx);   // 0.5초 만에 즉시 재시작
   } else if(ST === 'clear'){
     if(stateTime >= 1.4){
@@ -799,31 +822,87 @@ function polyPath(r, n){
     if(i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
 }
-function drawClockFace(r, rotation){
-  ctx.save();
-  var alpha = ctx.globalAlpha;
-  ctx.rotate(rotation);
-  ctx.strokeStyle = COL.purple; ctx.fillStyle = COL.purple; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
-  ctx.globalAlpha = alpha * 0.12; ctx.fill();
-  ctx.globalAlpha = alpha;
-  for(var i = 0; i < 12; i++){
-    var a = -Math.PI / 2 + i * TAU / 12;
-    var inner = i % 3 === 0 ? r * 0.72 : r * 0.82;
-    ctx.strokeStyle = i % 3 === 0 ? '#ffffff' : COL.purple;
-    ctx.lineWidth = i % 3 === 0 ? 2 : 1;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
-    ctx.lineTo(Math.cos(a) * r * 0.94, Math.sin(a) * r * 0.94);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(-Math.PI / 2) * r * 0.55, Math.sin(-Math.PI / 2) * r * 0.55); ctx.stroke();
-  ctx.strokeStyle = COL.purple; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(0) * r * 0.38, Math.sin(0) * r * 0.38); ctx.stroke();
-  ctx.beginPath(); ctx.arc(0, 0, 3, 0, TAU); ctx.fillStyle = '#ffffff'; ctx.fill();
+function drawGravityIcon(r){
+  ctx.save(); ctx.shadowColor = COL.orange; ctx.shadowBlur = 18;
+  ctx.fillStyle = '#05050a'; ctx.beginPath(); ctx.arc(0, 0, r * 0.72, 0, TAU); ctx.fill();
+  ctx.strokeStyle = COL.orange; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(0, 0, r + 4, nowSec * 0.8, nowSec * 0.8 + Math.PI * 1.35); ctx.stroke();
   ctx.restore();
 }
+function drawGravityField(){
+  if(bossIdx !== 3) return;
+  ctx.save(); ctx.translate(boss.x, boss.y);
+  for(var i = 0; i < 18; i++){
+    var phase = frac(gravityFlow * 0.35 + i / 18), radius = 86 - 48 * phase;
+    var a = i * TAU / 18 + nowSec * 0.15, x = Math.cos(a) * radius, y = Math.sin(a) * radius;
+    ctx.globalAlpha = Math.sin(phase * Math.PI) * (0.25 + 0.65 * Math.min(1, Math.abs(gravityForce)));
+    ctx.fillStyle = i % 3 === 0 ? '#ffffff' : COL.orange;
+    ctx.beginPath(); ctx.arc(x, y, 1.5, 0, TAU); ctx.fill();
+    ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 4 * Math.sign(gravityForce), y + Math.sin(a) * 4 * Math.sign(gravityForce)); ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawGravitySafeLane(){
+  var w = gravitySafeWidth();
+  ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.025)'; ctx.fillRect(0, 0, w, H);
+  ctx.strokeStyle = 'rgba(255,159,67,0.28)'; ctx.lineWidth = 1; ctx.setLineDash([4, 8]);
+  ctx.beginPath(); ctx.moveTo(w, 0); ctx.lineTo(w, H); ctx.stroke(); ctx.setLineDash([]);
+  ctx.globalAlpha = 0.35; ctx.fillStyle = '#ffffff'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('SAFE', w / 2, H * 0.5); ctx.restore();
+}
+function drawGravityTelegraphs(){
+  for(var i = 0; i < gravityTelegraphs.length; i++){
+    var g = gravityTelegraphs[i], progress = clamp(g.t / g.duration, 0, 1);
+    ctx.save(); ctx.globalAlpha = 0.25 + 0.65 * progress; ctx.strokeStyle = g.type === 'ring' ? COL.orange : '#ffffff'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 6]);
+    if(g.type === 'ring'){
+      ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, TAU); ctx.stroke();
+      for(var j = 0; j < 12; j++){
+        var a = g.angle + j * TAU / 12, dx = Math.cos(a), dy = Math.sin(a);
+        ctx.beginPath(); ctx.moveTo(g.x + dx * g.r, g.y + dy * g.r); ctx.lineTo(g.x + dx * (g.r + 32), g.y + dy * (g.r + 32)); ctx.stroke();
+      }
+    } else {
+      var points = gravityCurvePoints(g); ctx.beginPath(); ctx.moveTo(points[0].x, points[0].y);
+      for(var k = 1; k < points.length; k++) ctx.lineTo(points[k].x, points[k].y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+function drawGravityMiniHoles(){
+  for(var i = 0; i < gravityMiniHoles.length; i++){
+    var h = gravityMiniHoles[i], local = h.age - h.delay; if(local < 0) continue;
+    ctx.save(); ctx.translate(h.x, h.y);
+    if(local < GRAVITY_WARN_TIME){
+      var p = local / GRAVITY_WARN_TIME; ctx.globalAlpha = 0.35 + 0.55 * p;
+      ctx.strokeStyle = COL.orange; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.arc(0, 0, h.r + 10 * (1 - p), 0, TAU); ctx.stroke();
+    } else {
+      var alpha = clamp(h.strength, 0, 1); ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#05050a'; ctx.beginPath(); ctx.arc(0, 0, h.r * 0.68, 0, TAU); ctx.fill();
+      ctx.strokeStyle = COL.orange; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, h.r, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(0, 0, h.r + 4, nowSec, nowSec + Math.PI * 1.2); ctx.stroke();
+      for(var j = 0; j < 8; j++){
+        var phase = frac(nowSec * 0.5 + j / 8), radius = h.r + 25 - 20 * phase, a = j * TAU / 8 + nowSec * 0.2;
+        ctx.globalAlpha = alpha * Math.sin(phase * Math.PI); ctx.fillStyle = j % 2 ? COL.orange : '#ffffff';
+        ctx.beginPath(); ctx.arc(Math.cos(a) * radius, Math.sin(a) * radius, 1.3, 0, TAU); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+}
+function drawGravityWarning(){
+  if(bossIdx !== 3 || ST !== 'play') return;
+  var edge = Math.max(gravityWarning, gravityForce < 0 ? 0.18 : 0);
+  if(edge > 0){
+    ctx.save(); ctx.globalAlpha = edge * 0.35; ctx.fillStyle = COL.orange;
+    ctx.fillRect(0, 0, W, 8); ctx.fillRect(0, H - 8, W, 8); ctx.fillRect(0, 0, 8, H); ctx.fillRect(W - 8, 0, 8, H); ctx.restore();
+  }
+  if(gravityWarning > 0){
+    ctx.save(); ctx.globalAlpha = gravityWarning; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = 'bold 20px sans-serif'; ctx.fillStyle = '#ffffff'; ctx.fillText(gravityWarningText || '중력 반전', W / 2, H * 0.30); ctx.restore();
+  }
+}
+
 function drawStars(){
   for(var i = 0; i < stars.length; i++){
     var s = stars[i];
@@ -836,14 +915,6 @@ function drawBullets(){
   for(var i = 0; i < bullets.length; i++){
     var b = bullets[i], sp = sprite(b.c, b.r), h = sp.width / (2 * 2);
     ctx.drawImage(sp, b.x - h, b.y - h, h * 2, h * 2);
-    if(b.seed || (b.pulse && b.pulsePhase === 0)){
-      ctx.save();
-      var charge = b.seed ? clamp(b.seedAge / (b.seedFuse || TIMEKEEPER_SEED_FUSE), 0, 1) : 0;
-      ctx.globalAlpha = b.seed ? 0.35 + charge * 0.55 : 0.45 + 0.25 * Math.sin(nowSec * 8 + i);
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 4 + (b.seed ? (1 - charge) * 8 : 0), 0, TAU); ctx.stroke();
-      ctx.restore();
-    }
   }
 }
 function drawLasers(){
@@ -894,8 +965,8 @@ function drawBoss(){
   ctx.save();
   ctx.translate(boss.x, boss.y);
   ctx.shadowColor = b.color; ctx.shadowBlur = 24;
-  if(b.clock){
-    drawClockFace(r, nowSec * 0.6);
+  if(b.blackHole){
+    drawGravityIcon(r);
   } else {
     ctx.rotate(nowSec * 0.6);
     ctx.strokeStyle = b.color; ctx.lineWidth = 3;
@@ -1008,7 +1079,7 @@ function selectScreen(){
     ctx.save();
     ctx.translate(r.x + 34, r.y + r.h / 2);
     ctx.strokeStyle = BOSSES[i].color; ctx.lineWidth = 2;
-    if(BOSSES[i].clock) drawClockFace(16, nowSec * 0.6);
+    if(BOSSES[i].blackHole) drawGravityIcon(16);
     else { ctx.beginPath(); polyPath(16, BOSSES[i].shape); ctx.closePath(); ctx.stroke(); }
     ctx.restore();
     ctx.textAlign = 'left';
@@ -1037,7 +1108,7 @@ function drawResetDialog(){
   var d = resetDialogRects(), p = d.panel;
   ctx.fillStyle = 'rgba(4,7,18,0.78)'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = 'rgba(20,28,52,0.98)'; ctx.fillRect(p.x, p.y, p.w, p.h);
-  ctx.strokeStyle = COL.purple; ctx.lineWidth = 2; ctx.strokeRect(p.x, p.y, p.w, p.h);
+  ctx.strokeStyle = 'rgba(200,215,255,0.35)'; ctx.lineWidth = 2; ctx.strokeRect(p.x, p.y, p.w, p.h);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = 'bold 20px sans-serif'; ctx.fillStyle = '#ffffff';
   ctx.fillText('초기화 확인', W / 2, p.y + 26);
@@ -1110,7 +1181,7 @@ function titleScreen(){
     ['1 PRISM', '링 버스트 · 조준 3연발 · 비', COL.pink],
     ['2 SIREN', '회전 나선 · 스윕 레이저 · 링+저격', COL.cyan],
     ['3 NOVA',  '3연 나선 · 탄막 벽 · 저격 · 레이저 부채꼴', COL.yellow],
-    ['4 TIMEKEEPER', '12시 링 · 시침 레이저 · 정지 씨앗 · 되감기 펄스', COL.purple]
+    ['4 GRAVITY', '끌어당김 · 휘는 탄 · 중력 반전 · 미니 블랙홀', COL.orange]
   ];
   for(var i = 0; i < lines.length; i++){
     ctx.textAlign = 'left';
@@ -1180,25 +1251,6 @@ function successScreen(){
     ctx.fillText('터치하여 보스 선택으로', W / 2, H * 0.72);
   }
 }
-function drawTimeScaleGauge(){
-  if(bossIdx !== 3 || (ST !== 'play' && ST !== 'dead' && ST !== 'clear')) return;
-  var x = 12, y = H * 0.34, h = H * 0.24, w = 5;
-  var ratio = clamp((timeScale - TIME_SCALE_STOP) / (TIME_SCALE_MAX - TIME_SCALE_STOP), 0, 1);
-  ctx.fillStyle = 'rgba(20,28,52,0.8)'; ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = COL.purple; ctx.fillRect(x, y + h * (1 - ratio), w, h * ratio);
-  ctx.strokeStyle = 'rgba(185,140,255,0.8)'; ctx.lineWidth = 1; ctx.strokeRect(x, y, w, h);
-  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.font = 'bold 11px sans-serif'; ctx.fillStyle = '#ffffff';
-  ctx.fillText(timeScale.toFixed(1) + 'x', x + 10, y + 8);
-  ctx.font = '9px sans-serif'; ctx.fillStyle = 'rgba(220,230,255,0.65)';
-  ctx.fillText(TIME_SCALE_MAX.toFixed(1) + 'x', x + 10, y + 24);
-  ctx.fillText('0x', x + 10, y + h);
-  if(!timeScaleMoving){
-    ctx.save(); ctx.globalAlpha = 0.35; ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 10px sans-serif'; ctx.fillText('TIME STOP', x + 10, y + h + 16);
-    ctx.restore();
-  }
-}
 function drawResetNotice(){
   if(resetNotice <= 0) return;
   ctx.save();
@@ -1248,7 +1300,6 @@ function drawHUD(){
     drawPauseBtn();
     if(paused) pauseOverlay();
   }
-  drawTimeScaleGauge();
   drawResetNotice();
 }
 
@@ -1259,10 +1310,16 @@ function render(){
   ctx.fillRect(-12, -12, W + 24, H + 24);
   drawStars();
   var inFight = ST === 'play' || ST === 'dead' || ST === 'clear';
-  if(inFight){ drawLasers(); drawBullets(); drawBoss(); }   // 메뉴 화면에는 전투 요소를 그리지 않음
+  if(inFight && bossIdx === 3) drawGravitySafeLane();
+  if(inFight){
+    if(bossIdx === 3){ drawGravityField(); drawGravityTelegraphs(); }
+    drawLasers(); drawBullets(); drawBoss();
+    if(bossIdx === 3) drawGravityMiniHoles();
+  }   // 메뉴 화면에는 전투 요소를 그리지 않음
   if(ST === 'play') drawPlayer();
   drawParts();
   drawHUD();
+  if(bossIdx === 3) drawGravityWarning();
   ctx.restore();
   if(flash > 0){
     ctx.fillStyle = 'rgba(255,255,255,' + (flash * 0.85).toFixed(3) + ')';
@@ -1341,10 +1398,10 @@ function pDown(x, y, id){
     return;
   }
   if(inRect(pauseBtnRect(), x, y)){
-    paused = true; touching = false; activeId = -1; resetMoveInput();
+    paused = true; touching = false; activeId = -1;
     beep(520, 0.05); return;
   }
-  if(!touching){ touching = true; activeId = id; lastTX = x; lastTY = y; resetMoveInput(); }
+  if(!touching){ touching = true; activeId = id; lastTX = x; lastTY = y; }
 }
 function pMove(x, y, id){
   lastPX = x; lastPY = y;
@@ -1357,12 +1414,6 @@ function pMove(x, y, id){
   if(paused || !touching || id !== activeId || ST !== 'play') return;
   var dx = x - lastTX, dy = y - lastTY;
   lastTX = x; lastTY = y;
-  var distance = Math.sqrt(dx * dx + dy * dy);
-  if(distance > 0){
-    if(movePulse <= 0){ moveSampleTime = 0; fingerSpeed = 0; }
-    moveDistance += distance;
-    movePulse = 0.08;
-  }
   P.x = clamp(P.x + dx, 14, W - 14);
   P.y = clamp(P.y + dy, H * 0.32, H - 16);
 }
@@ -1371,21 +1422,21 @@ function pUp(id){
     resetHoldActive = false; resetHold = 0; resetPointerId = -1;
     return;
   }
-  if(id === activeId){ touching = false; activeId = -1; resetMoveInput(); }
+  if(id === activeId){ touching = false; activeId = -1; }
 }
 
 // 화면을 벗어나면 자동 일시정지
 function autoPause(){
   if(resetConfirmOpen){ resetHoldActive = false; resetHold = 0; resetPointerId = -1; }
   if(ST === 'play' && !paused){
-    paused = true; touching = false; activeId = -1; resetMoveInput();
+    paused = true; touching = false; activeId = -1;
   }
 }
 document.addEventListener('visibilitychange', function(){ if(document.hidden) autoPause(); });
 window.addEventListener('blur', autoPause);
 window.addEventListener('keydown', function(e){
   if((e.key === 'p' || e.key === 'P' || e.key === 'Escape') && ST === 'play'){
-    paused = !paused; touching = false; activeId = -1; resetMoveInput();
+    paused = !paused; touching = false; activeId = -1;
   }
 });
 
