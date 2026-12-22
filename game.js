@@ -35,7 +35,7 @@
       4) 레이저 부채꼴: 부채꼴 경고 1.0초 후 3개의 레이저가 시차를 두고 쓸어간다.
                        (경고에 쓸고 지나갈 범위 표시 · 동시 발사 최대 2개)
   · 4번 GRAVITY (주황색 빛 고리가 도는 블랙홀, 고정 24초 주기)
-      · 모든 패턴은 무작위 블랙홀을 만든 후 연속 탄막을 발사하는 블랙홀 탄막.
+      · 모든 패턴은 무작위 블랙홀을 순차 생성하며 연속 탄막을 발사하는 블랙홀 탄막.
       · 중력은 항상 안쪽으로 당기며 플레이어와 탄에 작용한다.
 
 [기술 메모]
@@ -60,6 +60,8 @@ var GRAVITY_WARN_TIME = 0.8;
 var GRAVITY_FORCE_TIME = 0.3;
 var GRAVITY_HOLE_MIN = 2;
 var GRAVITY_HOLE_MAX = 3;
+var GRAVITY_HOLE_SPAWN_MIN = 1.4;
+var GRAVITY_HOLE_SPAWN_MAX = 2.0;
 var PLAYER_PULL_MAX = 60;
 var GRAVITY_BULLET_ACCEL = 55;
 var GRAVITY_MINI_ACCEL = 90;
@@ -294,10 +296,9 @@ function gravityAddMiniHole(x, y, delay){
   });
 }
 function gravityRandomMiniHoles(){
-  gravityMiniHoles.length = 0;
   var count = gravityRandomHoleCount();
   for(var i = 0; i < count; i++){
-    gravityAddMiniHole(W * (0.16 + rand() * 0.68), H * (0.30 + rand() * 0.45), i * 0.15);
+    gravityAddMiniHole(W * (0.16 + rand() * 0.68), H * (0.28 + rand() * 0.40), i * 0.18);
   }
 }
 function gravityAimedFan(x, y, speed, count, spread, r, c){
@@ -315,8 +316,12 @@ function gravityRadialBurst(x, y, count, speed, offset, r, c){
 }
 function gravityBlackHoleBarrage(t, st, now){
   if(st.init === undefined){
-    st.init = true; st.shotT = GRAVITY_WARN_TIME; st.n = 0;
+    st.init = true; st.shotT = GRAVITY_WARN_TIME; st.n = 0; st.holeT = 0;
+    gravityMiniHoles.length = 0;
+  }
+  while(st.holeT <= t){
     gravityRandomMiniHoles();
+    st.holeT += GRAVITY_HOLE_SPAWN_MIN + rand() * (GRAVITY_HOLE_SPAWN_MAX - GRAVITY_HOLE_SPAWN_MIN);
   }
   while(st.shotT <= t){
     gravityRadialBurst(boss.x, boss.y, 10, 155 + (st.n % 3) * 15, st.n * 0.37, 4.5, st.n % 2 ? COL.orange : '#ffffff');
