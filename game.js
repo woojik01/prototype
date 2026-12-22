@@ -35,12 +35,10 @@
       4) 레이저 부채꼴: 부채꼴 경고 1.0초 후 3개의 레이저가 시차를 두고 쓸어간다.
                        (경고에 쓸고 지나갈 범위 표시 · 동시 발사 최대 2개)
   · 4번 GRAVITY (주황색 빛 고리가 도는 블랙홀, 고정 24초 주기)
-      1) 끌어당김     : 보스가 플레이어를 당기며 탄 고리가 바깥으로 퍼진다.
-      2) 휘는 탄       : 0.8초 점선 경로 경고 후 보스 쪽으로 휘어 날아온다.
-      3) 중력 반전     : 1초 경고 후 플레이어를 밀어내고 탄이 바깥으로 퍼진다.
-      4) 미니 블랙홀    : 0.8초 위치 경고 후 2초 동안 주변을 당기는 작은 블랙홀.
-      · 중력은 플레이어와 탄에 작용하며 힘의 방향은 보스 주변 흐르는 점으로 표시.
-      · 왼쪽 화면 폭 25%는 모든 패턴에서 안전한 구역으로 유지.
+      1) 미니 블랙홀    : 플레이어 주변에 무작위 개수의 미니 블랙홀을 만들고 조준 탄막을 발사.
+      2) 휘는 탄       : 0.8초 점선 경로 경고 후 점점 더 날카롭게 휘는 탄막.
+      3) 블랙홀 탄막    : 무작위 위치에 블랙홀을 만든 후 연속 탄막 발사.
+      · 중력은 항상 안쪽으로 당기며 플레이어와 탄에 작용한다.
 
 [기술 메모]
   · requestAnimationFrame + delta time, 물리는 1/120초 고정 스텝이라
@@ -61,9 +59,9 @@ var NOVA_WARN = 1.0;       // NOVA 레이저 부채꼴 경고 시간(더 넉넉�
 var GRAVITY_WARMUP = 15;
 var GRAVITY_WARMUP_SCALE = 0.55;
 var GRAVITY_WARN_TIME = 0.8;
-var GRAVITY_REVERSAL_WARN = 1.0;
 var GRAVITY_FORCE_TIME = 0.3;
-var GRAVITY_SAFE_WIDTH = 0.25;
+var GRAVITY_HOLE_MIN = 2;
+var GRAVITY_HOLE_MAX = 3;
 var PLAYER_PULL_MAX = 60;
 var GRAVITY_BULLET_ACCEL = 55;
 var GRAVITY_MINI_ACCEL = 90;
@@ -215,8 +213,7 @@ var deadBossN = 1, deadTime = 0, newBest = false, deadPattern = '';
 var curSeg = -1, patName = '', patT = 0;
 var flash = 0, shake = 0;
 var noclip = false;        // 테스트용(게임플레이에 영향 없음)
-var gravityForce = 1, gravityForceFrom = 1, gravityForceTo = 1, gravityForceT = 1;
-var gravityFlow = 0, gravityWarning = 0, gravityWarningText = '', playerPullX = 0, playerPullY = 0;
+var gravityForce = 1, gravityFlow = 0, playerPullX = 0, playerPullY = 0;
 var gravityTelegraphs = [], gravityMiniHoles = [];
 var resetConfirmOpen = false, resetHold = 0, resetHoldActive = false;
 var resetPointerId = -1, resetNotice = 0;
@@ -266,7 +263,6 @@ function spawnB(x, y, vx, vy, r, c, aim){
 function spawnGravityBullet(x, y, vx, vy, r, c, extra){
   if(noSpawn || bullets.length >= bulletLimit()) return;
   r = r || 4;
-  x = Math.max(x, gravitySafeWidth() + r + 2);
   var b = { x:x, y:y, vx:vx, vy:vy, r:r, c:c, aim:false, life:0, maxSpeed:240 };
   if(extra){
     for(var k in extra){
@@ -289,7 +285,6 @@ function aimedB(x, y, speed, r, c, off){
 function spawnLaser(ox, oy, a0, dir, sw, tF, dur, hw, c, warn){
   lasers.push({ ox:ox, oy:oy, a0:a0, dir:dir, sw:sw, tF:tF, dur:dur, hw:hw, c:c, warn:warn || LASER_WARN });
 }
-function gravitySafeWidth(){ return W * GRAVITY_SAFE_WIDTH; }
 function gravityWarmupScale(){ return fightT < GRAVITY_WARMUP ? GRAVITY_WARMUP_SCALE : 1; }
 function gravityEdgePoint(a){
   var cx = W / 2, cy = H / 2, dx = Math.cos(a), dy = Math.sin(a);
@@ -297,6 +292,43 @@ function gravityEdgePoint(a){
   var ty = dy === 0 ? Infinity : ((dy > 0 ? H - 8 : 8) - cy) / dy;
   var d = Math.min(tx, ty);
   return { x:cx + dx * d, y:cy + dy * d };
+}
+function gravityRandomHoleCount(){
+  return GRAVITY_HOLE_MIN + Math.floor(rand() * (GRAVITY_HOLE_MAX - GRAVITY_HOLE_MIN + 1));
+}
+function gravityAddMiniHole(x, y, delay){
+  gravityMiniHoles.push({
+    x:clamp(x, 24, W - 24), y:clamp(y, H * 0.28, H - 32),
+    delay:delay || 0, age:0, strength:0, r:22
+  });
+}
+function gravityPlayerMiniHoles(){
+  gravityMiniHoles.length = 0;
+  var count = gravityRandomHoleCount();
+  for(var i = 0; i < count; i++){
+    var a = rand() * TAU, d = 35 + rand() * 75;
+    gravityAddMiniHole(P.x + Math.cos(a) * d, P.y + Math.sin(a) * d, i * 0.12);
+  }
+}
+function gravityRandomMiniHoles(){
+  gravityMiniHoles.length = 0;
+  var count = gravityRandomHoleCount();
+  for(var i = 0; i < count; i++){
+    gravityAddMiniHole(W * (0.16 + rand() * 0.68), H * (0.30 + rand() * 0.45), i * 0.15);
+  }
+}
+function gravityAimedFan(x, y, speed, count, spread, r, c){
+  var base = Math.atan2(P.x - x, P.y - y);
+  for(var i = 0; i < count; i++){
+    var a = base + (i - (count - 1) / 2) * spread;
+    spawnGravityBullet(x, y, Math.sin(a) * speed, Math.cos(a) * speed, r, c, { maxSpeed:speed * 1.5 });
+  }
+}
+function gravityRadialBurst(x, y, count, speed, offset, r, c){
+  for(var i = 0; i < count; i++){
+    var a = offset + i * TAU / count;
+    spawnGravityBullet(x, y, Math.cos(a) * speed, Math.sin(a) * speed, r, c, { maxSpeed:speed * 1.5 });
+  }
 }
 function burst(x, y, n, color){
   for(var i = 0; i < n; i++){
@@ -397,48 +429,36 @@ var BOSSES = [
         } } }
   ]},
   { name:'GRAVITY', shape:0, color:COL.orange, cycle:24, fixedOrder:true, blackHole:true, segs:[
-    { name:'끌어당김', dur:6, fire:function(t, st, now){
-        if(st.t === undefined){ st.t = 0; st.n = 0; setGravityTarget(1); }
-        while(st.t <= t){
-          gravityTelegraphs.push({ type:'ring', x:boss.x, y:boss.y, r:Math.max(48, W * 0.20), angle:st.n * 0.35, t:0, duration:GRAVITY_WARN_TIME });
-          st.t += 2; st.n++;
-        } } },
-    { name:'휘는 탄', dur:6, fire:function(t, st, now){
-        if(st.t === undefined){ st.t = 0; st.n = 0; setGravityTarget(1); }
-        while(st.t <= t){
-          for(var i = 0; i < 6; i++){
-            var a = -Math.PI / 2 + i * TAU / 6 + st.n * 0.2;
-            var edge = gravityEdgePoint(a), x = Math.max(edge.x, gravitySafeWidth() + 8), y = edge.y;
-            var dx = W / 2 - x, dy = H / 2 - y, len = Math.sqrt(dx * dx + dy * dy) || 1;
-            gravityTelegraphs.push({ type:'curve', x:x, y:y, vx:dx / len * 130 - dy / len * 65, vy:dy / len * 130 + dx / len * 65, curve:120, c:i % 2 ? COL.orange : '#ffffff', t:0, duration:GRAVITY_WARN_TIME });
-          }
-          st.t += 2; st.n++;
-        } } },
-    { name:'중력 반전', dur:6, fire:function(t, st, now){
-        if(st.init === undefined){ st.init = true; st.shotT = GRAVITY_REVERSAL_WARN; st.n = 0; setGravityTarget(1); }
-        if(t < GRAVITY_REVERSAL_WARN){
-          gravityWarning = 1 - t / GRAVITY_REVERSAL_WARN; gravityWarningText = '중력 반전';
-        } else {
-          gravityWarning = 0;
-          if(!st.reversed){ st.reversed = true; setGravityTarget(-1); }
-          while(st.shotT <= t){
-            for(var i = 0; i < 12; i++){
-              var a = -Math.PI / 2 + i * TAU / 12 + st.n * 0.13;
-              spawnGravityBullet(boss.x, boss.y, Math.cos(a) * 170, Math.sin(a) * 170, 4.5, i % 2 ? COL.orange : '#ffffff', { maxSpeed:170 });
-            }
-            st.shotT += 0.75; st.n++;
-          }
-        } } },
-    { name:'미니 블랙홀', dur:6, fire:function(t, st, now){
+    { name:'미니 블랙홀', dur:8, fire:function(t, st, now){
         if(st.init === undefined){
-          st.init = true; st.returned = false; gravityMiniHoles.length = 0;
-          var spots = [{ x:W * 0.38, y:H * 0.34 }, { x:W * 0.68, y:H * 0.52 }, { x:W * 0.48, y:H * 0.72 }];
-          for(var i = 0; i < spots.length; i++) gravityMiniHoles.push({ x:spots[i].x, y:spots[i].y, delay:i * 0.5, age:0, strength:0, r:22 });
+          st.init = true; st.shotT = GRAVITY_WARN_TIME; st.n = 0;
+          gravityPlayerMiniHoles();
         }
-        if(t < GRAVITY_WARN_TIME){ gravityWarning = 1 - t / GRAVITY_WARN_TIME; gravityWarningText = '중력 복귀'; }
-        else {
-          gravityWarning = 0;
-          if(!st.returned){ st.returned = true; setGravityTarget(1); }
+        while(st.shotT <= t){
+          gravityAimedFan(boss.x, boss.y, 170, 5, 0.16, 4.5, st.n % 2 ? COL.orange : '#ffffff');
+          st.shotT += 1.1; st.n++;
+        } } },
+    { name:'휘는 탄', dur:8, fire:function(t, st, now){
+        if(st.t === undefined){ st.t = 0; st.n = 0; }
+        while(st.t <= t){
+          var curve = 65 + st.n * 35;
+          for(var i = 0; i < 8; i++){
+            var a = -Math.PI / 2 + i * TAU / 8 + st.n * 0.17;
+            var edge = gravityEdgePoint(a), x = edge.x, y = edge.y;
+            var dx = W / 2 - x, dy = H / 2 - y, len = Math.sqrt(dx * dx + dy * dy) || 1;
+            gravityTelegraphs.push({ type:'curve', x:x, y:y, vx:dx / len * 130 - dy / len * 65, vy:dy / len * 130 + dx / len * 65, curve:curve, c:i % 2 ? COL.orange : '#ffffff', t:0, duration:GRAVITY_WARN_TIME });
+          }
+          st.t += 1.4; st.n++;
+        } } },
+    { name:'블랙홀 탄막', dur:8, fire:function(t, st, now){
+        if(st.init === undefined){
+          st.init = true; st.shotT = GRAVITY_WARN_TIME; st.n = 0;
+          gravityRandomMiniHoles();
+        }
+        while(st.shotT <= t){
+          gravityRadialBurst(boss.x, boss.y, 10, 155 + (st.n % 3) * 15, st.n * 0.37, 4.5, st.n % 2 ? COL.orange : '#ffffff');
+          if(st.n % 2 === 0) gravityAimedFan(boss.x, boss.y, 190, 5, 0.13, 4.5, '#ffffff');
+          st.shotT += 0.42; st.n++;
         } } }
   ]}
 ];
@@ -472,8 +492,7 @@ function startBoss(i){
   BOSSES[i].lastCycle = -1;   // 새 전투는 항상 패턴 순서부터 섞는다
   curSeg = -1;
   patName = ''; patT = 0; flash = 0; shake = 0;
-  gravityForce = 1; gravityForceFrom = 1; gravityForceTo = 1; gravityForceT = 1;
-  gravityFlow = 0; gravityWarning = 0; gravityWarningText = ''; playerPullX = 0; playerPullY = 0;
+  gravityForce = 1; gravityFlow = 0; playerPullX = 0; playerPullY = 0;
   paused = false;
   // 재시작 순간에도 손가락을 누르고 있으면, 현재 손가락 위치로 앵커를 재조정한다(튐 방지)
   if(touching){ lastTX = lastPX; lastTY = lastPY; }
@@ -481,7 +500,7 @@ function startBoss(i){
 }
 function die(){
   ST = 'dead'; stateTime = 0;
-  if(bossIdx === 3){ gravityTelegraphs.length = 0; gravityMiniHoles.length = 0; gravityWarning = 0; gravityWarningText = ''; }
+  if(bossIdx === 3){ gravityTelegraphs.length = 0; gravityMiniHoles.length = 0; }
   flash = 1; shake = 1;
   deadBossN = bossIdx + 1; deadTime = fightT; deadPattern = patName;
   burst(P.x, P.y, 42, BOSSES[bossIdx].color);
@@ -496,7 +515,7 @@ function die(){
 function bossCleared(){
   ST = 'clear'; stateTime = 0; flash = 0.6;
   bullets.length = 0; lasers.length = 0;
-  if(bossIdx === 3){ gravityTelegraphs.length = 0; gravityMiniHoles.length = 0; gravityWarning = 0; gravityWarningText = ''; }
+  if(bossIdx === 3){ gravityTelegraphs.length = 0; gravityMiniHoles.length = 0; }
   burst(boss.x, boss.y, 36, BOSSES[bossIdx].color);
   beep(660, 0.12, 'square', 0.05); beep(990, 0.18, 'square', 0.04);
   best.clear = Math.max(best.clear, bossIdx + 1);
@@ -509,7 +528,6 @@ function bossCleared(){
 
 /* ---------- 패턴 구동 ---------- */
 function runPatterns(){
-  if(bossIdx === 3){ gravityWarning = 0; gravityWarningText = ''; }
   var b = BOSSES[bossIdx];
   var cycleIdx = Math.floor(fightT / b.cycle);
   if(cycleIdx !== b.lastCycle){
@@ -542,17 +560,7 @@ function runPatterns(){
 }
 
 /* ---------- 업데이트 ---------- */
-function setGravityTarget(value){
-  if(gravityForceTo === value) return;
-  gravityForceFrom = gravityForce; gravityForceTo = value; gravityForceT = 0;
-}
 function updateGravityForce(dt){
-  if(gravityForceT < 1){
-    gravityForceT = Math.min(1, gravityForceT + dt / GRAVITY_FORCE_TIME);
-    var t = gravityForceT, e = t * t * (3 - 2 * t);
-    gravityForce = gravityForceFrom + (gravityForceTo - gravityForceFrom) * e;
-    if(gravityForceT >= 1 - 1e-9){ gravityForceT = 1; gravityForce = gravityForceTo; }
-  } else gravityForce = gravityForceTo;
   gravityFlow += gravityForce * dt;
 }
 function gravityCapPull(x, y){
@@ -561,18 +569,14 @@ function gravityCapPull(x, y){
   return { x:x, y:y };
 }
 function updateGravityPlayer(dt){
-  var targetX = 0, targetY = 0;
-  if(P.x >= gravitySafeWidth()){
-    var dx = boss.x - P.x, dy = boss.y - P.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
-    targetX = dx / len * PLAYER_PULL_MAX * gravityForce;
-    targetY = dy / len * PLAYER_PULL_MAX * gravityForce;
-    for(var i = 0; i < gravityMiniHoles.length; i++){
-      var h = gravityMiniHoles[i]; if(h.strength <= 0) continue;
-      var hx = h.x - P.x, hy = h.y - P.y, hd = Math.sqrt(hx * hx + hy * hy) || 1;
-      var falloff = clamp(1 - hd / 240, 0, 1), force = PLAYER_PULL_MAX * 0.45 * h.strength * falloff;
-      targetX += hx / hd * force; targetY += hy / hd * force;
-    }
-    var cap = gravityCapPull(targetX, targetY); targetX = cap.x; targetY = cap.y;
+  var dx = boss.x - P.x, dy = boss.y - P.y, len = Math.sqrt(dx * dx + dy * dy) || 1;
+  var targetX = dx / len * PLAYER_PULL_MAX * gravityForce;
+  var targetY = dy / len * PLAYER_PULL_MAX * gravityForce;
+  for(var i = 0; i < gravityMiniHoles.length; i++){
+    var h = gravityMiniHoles[i]; if(h.strength <= 0) continue;
+    var hx = h.x - P.x, hy = h.y - P.y, hd = Math.sqrt(hx * hx + hy * hy) || 1;
+    var falloff = clamp(1 - hd / 240, 0, 1), force = PLAYER_PULL_MAX * 0.45 * h.strength * falloff;
+    targetX += hx / hd * force; targetY += hy / hd * force;
   }
   var current = gravityCapPull(targetX, targetY); playerPullX = current.x; playerPullY = current.y;
   P.x = clamp(P.x + playerPullX * dt, 14, W - 14);
@@ -605,7 +609,7 @@ function gravityApplyField(b, dt, orbital){
 }
 function gravityBulletGone(b){
   return b.x < -40 || b.x > W + 40 || b.y < -40 || b.y > H + 40 ||
-    b.x - b.r < gravitySafeWidth() || b.life > (b.orbit ? 8 : 5);
+    b.life > (b.orbit ? 8 : 5);
 }
 function updateGravityBullet(b, dt){
   b.life += dt;
@@ -662,9 +666,8 @@ function gravityCurvePoints(g){
   var b = { x:g.x, y:g.y, vx:g.vx, vy:g.vy, r:4.5, curve:g.curve, maxSpeed:260 }, points = [{ x:b.x, y:b.y }];
   var step = g.duration / 12 * gravityWarmupScale();
   for(var i = 0; i < 12; i++){
-    gravityAccelerate(b, boss.x - b.x, boss.y - b.y, b.curve * gravityForceTo, step, false); gravityCapBullet(b);
+    gravityAccelerate(b, boss.x - b.x, boss.y - b.y, b.curve * gravityForce, step, false); gravityCapBullet(b);
     b.x += b.vx * step; b.y += b.vy * step; points.push({ x:b.x, y:b.y });
-    if(b.x - b.r < gravitySafeWidth()) break;
   }
   return points;
 }
@@ -709,7 +712,6 @@ function laserHit(l){
 }
 function checkHits(){
   if(noclip) return false;
-  if(bossIdx === 3 && P.x < gravitySafeWidth()) return false;
   var i, b, dx, dy, rr;
   for(i = 0; i < bullets.length; i++){
     b = bullets[i];
@@ -831,21 +833,13 @@ function drawGravityField(){
   for(var i = 0; i < 18; i++){
     var phase = frac(gravityFlow * 0.35 + i / 18), radius = 86 - 48 * phase;
     var a = i * TAU / 18 + nowSec * 0.15, x = Math.cos(a) * radius, y = Math.sin(a) * radius;
-    ctx.globalAlpha = Math.sin(phase * Math.PI) * (0.25 + 0.65 * Math.min(1, Math.abs(gravityForce)));
+    ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.9;
     ctx.fillStyle = i % 3 === 0 ? '#ffffff' : COL.orange;
     ctx.beginPath(); ctx.arc(x, y, 1.5, 0, TAU); ctx.fill();
     ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * 4 * Math.sign(gravityForce), y + Math.sin(a) * 4 * Math.sign(gravityForce)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(a) * 4, y - Math.sin(a) * 4); ctx.stroke();
   }
   ctx.restore();
-}
-function drawGravitySafeLane(){
-  var w = gravitySafeWidth();
-  ctx.save(); ctx.fillStyle = 'rgba(255,255,255,0.025)'; ctx.fillRect(0, 0, w, H);
-  ctx.strokeStyle = 'rgba(255,159,67,0.28)'; ctx.lineWidth = 1; ctx.setLineDash([4, 8]);
-  ctx.beginPath(); ctx.moveTo(w, 0); ctx.lineTo(w, H); ctx.stroke(); ctx.setLineDash([]);
-  ctx.globalAlpha = 0.35; ctx.fillStyle = '#ffffff'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText('SAFE', w / 2, H * 0.5); ctx.restore();
 }
 function drawGravityTelegraphs(){
   for(var i = 0; i < gravityTelegraphs.length; i++){
@@ -886,19 +880,6 @@ function drawGravityMiniHoles(){
     ctx.restore();
   }
 }
-function drawGravityWarning(){
-  if(bossIdx !== 3 || ST !== 'play') return;
-  var edge = Math.max(gravityWarning, gravityForce < 0 ? 0.18 : 0);
-  if(edge > 0){
-    ctx.save(); ctx.globalAlpha = edge * 0.35; ctx.fillStyle = COL.orange;
-    ctx.fillRect(0, 0, W, 8); ctx.fillRect(0, H - 8, W, 8); ctx.fillRect(0, 0, 8, H); ctx.fillRect(W - 8, 0, 8, H); ctx.restore();
-  }
-  if(gravityWarning > 0){
-    ctx.save(); ctx.globalAlpha = gravityWarning; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = 'bold 20px sans-serif'; ctx.fillStyle = '#ffffff'; ctx.fillText(gravityWarningText || '중력 반전', W / 2, H * 0.30); ctx.restore();
-  }
-}
-
 function drawStars(){
   for(var i = 0; i < stars.length; i++){
     var s = stars[i];
@@ -1177,7 +1158,7 @@ function titleScreen(){
     ['1 PRISM', '링 버스트 · 조준 3연발 · 비', COL.pink],
     ['2 SIREN', '회전 나선 · 스윕 레이저 · 링+저격', COL.cyan],
     ['3 NOVA',  '3연 나선 · 탄막 벽 · 저격 · 레이저 부채꼴', COL.yellow],
-    ['4 GRAVITY', '끌어당김 · 휘는 탄 · 중력 반전 · 미니 블랙홀', COL.orange]
+    ['4 GRAVITY', '미니 블랙홀 · 휘는 탄 · 블랙홀 탄막', COL.orange]
   ];
   for(var i = 0; i < lines.length; i++){
     ctx.textAlign = 'left';
@@ -1306,7 +1287,6 @@ function render(){
   ctx.fillRect(-12, -12, W + 24, H + 24);
   drawStars();
   var inFight = ST === 'play' || ST === 'dead' || ST === 'clear';
-  if(inFight && bossIdx === 3) drawGravitySafeLane();
   if(inFight){
     if(bossIdx === 3){ drawGravityField(); drawGravityTelegraphs(); }
     drawLasers(); drawBullets(); drawBoss();
@@ -1315,7 +1295,6 @@ function render(){
   if(ST === 'play') drawPlayer();
   drawParts();
   drawHUD();
-  if(bossIdx === 3) drawGravityWarning();
   ctx.restore();
   if(flash > 0){
     ctx.fillStyle = 'rgba(255,255,255,' + (flash * 0.85).toFixed(3) + ')';
