@@ -250,11 +250,14 @@ func _draw() -> void:
 		poly = _terrain_poly
 	else:
 		# 모프 중: 미리 계산한 지점에 원호 처짐을 보간해 적용.
+		var bottom := POLY_BOTTOM
 		for pnt in _terrain_points:
-			ground_points.append(Vector2(pnt.x, pnt.y + arc_drop(pnt.x) * curve_amount))
+			var gy: float = pnt.y + arc_drop(pnt.x) * curve_amount
+			ground_points.append(Vector2(pnt.x, gy))
+			bottom = maxf(bottom, gy + TERRAIN_STEP)
 		poly = ground_points.duplicate()
-		poly.append(Vector2(map_width + Tuning.DRAW_MARGIN, POLY_BOTTOM))
-		poly.append(Vector2(-Tuning.DRAW_MARGIN, POLY_BOTTOM))
+		poly.append(Vector2(map_width + Tuning.DRAW_MARGIN, bottom))
+		poly.append(Vector2(-Tuning.DRAW_MARGIN, bottom))
 	draw_colored_polygon(poly, data.surface_color.darkened(0.35))
 	draw_polyline(ground_points, data.surface_color2, 4.0)
 	_draw_features()
@@ -272,7 +275,7 @@ func _draw_features() -> void:
 	for f in data.features:
 		var fx: float = data.feature_x(f["angle"])
 		for off in [-map_width, 0.0, map_width]:
-			var x := fx + off
+			var x: float = fx + off
 			if x < -Tuning.DRAW_MARGIN or x > map_width + Tuning.DRAW_MARGIN:
 				continue
 			_draw_feature_detail(f, x)
