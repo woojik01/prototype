@@ -1,0 +1,5 @@
+# Godot editor and import cache
+.godot/
+
+# Build artifacts (release zips are attached to GitHub Releases, not committed)
+*.zip

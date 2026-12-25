@@ -1,0 +1,23 @@
+; Engine configuration file.
+; M1 우주 항해와 착륙 판정 프로토타입
+
+config_version=5
+
+[application]
+
+config/name="M1 우주 항해 프로토타입"
+run/main_scene="res://scenes/space_scene.tscn"
+config/features=PackedStringArray("4.2", "GL Compatibility")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.005, 0.008, 0.02, 1)
