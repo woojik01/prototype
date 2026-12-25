@@ -10,7 +10,7 @@ const SPEED := 150.0
 const JUMP_VELOCITY := -340.0
 const FOOT_OFFSET := 26.0
 const EDGE_MARGIN := 20.0
-const FLOOR_SNAP_LENGTH := 32.0     # 경사에 붙어 내려가는 스냅 거리
+const FLOOR_SNAP_LENGTH := 48.0     # 경사에 붙어 내려가는 스냅 거리
 const AIR_POSE_DELAY := 0.12        # 공중 자세로 전환되기까지의 낙하 시간
 const WALK_PHASE_PER_PX := 0.075    # 이동 거리당 걷기 위상 진행
 
@@ -47,6 +47,7 @@ func is_airborne_pose() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	var previous_position := position
 	var was_on_floor := on_floor
 	velocity.x = move_axis * SPEED
 	if not on_floor:
@@ -80,8 +81,9 @@ func _physics_process(delta: float) -> void:
 	if absf(move_axis) > 0.01:
 		_facing = -1 if move_axis < 0.0 else 1
 	# 걷기 위상은 실제 이동 거리 기반: 경사에서도 속도가 유지되면 다리가 계속 움직인다.
-	if on_floor and absf(velocity.x) > 1.0:
-		_walk_phase += absf(velocity.x) * delta * WALK_PHASE_PER_PX
+	var travelled := previous_position.distance_to(position)
+	if on_floor and travelled > 0.001 and absf(move_axis) > 0.01:
+		_walk_phase += travelled * WALK_PHASE_PER_PX
 	elif on_floor:
 		_walk_phase = 0.0
 	scale.x = _facing

@@ -1,11 +1,5 @@
 extends Node2D
 
-## 횡스크롤 상세 행성 맵.
-## 행성 둘레를 펼친 맵이며, 지형 높이와 특징 배치는 우주의 축소판과 같은
-## PlanetData(높이 샘플 256개, 특징 각도)에서 온다.
-## 착륙: 원호(축소판 곡선) -> 평지로 모프하며 갈라 끼운다. 단색 페이드 없음.
-## 이륙: 그 역재생. 평지가 다시 곡선으로 휘며 우주 화면으로 복귀한다.
-
 const INTERACT_RANGE := 110.0
 const TERRAIN_STEP := 14.0
 const POLY_BOTTOM := 1500.0
@@ -17,6 +11,7 @@ enum Phase {
 	CHANGING,
 }
 
+@onready var starfield: Control = $StarfieldLayer/Starfield
 @onready var sky: Control = $SkyLayer/Sky
 @onready var ship: Ship = $Ship
 @onready var astronaut: Astronaut = $Astronaut
@@ -26,24 +21,37 @@ enum Phase {
 var data: PlanetData
 var map_width := 1000.0
 var landing_x := 0.0
-var curve_amount := 1.0   # 1 = 행성 원호(착륙 직후), 0 = 평평한 상세 맵
+var curve_amount := 1.0
 
 var _phase := Phase.SETTLE
 var _settle_t := 0.0
 var _takeoff_t := 0.0
+var _landing_angle := 0.0
 var _terrain_points := PackedVector2Array()
+var _terrain_curve_points := PackedVector2Array()
 var _terrain_poly := PackedVector2Array()
+var _terrain_curve_poly := PackedVector2Array()
+var _morph_ground_points: Array = []
+var _morph_polys: Array = []
+var _flat_bottom := POLY_BOTTOM
+var _curve_bottom := POLY_BOTTOM
+var _settle_camera_start := Vector2.ZERO
+var _starfield_start := Vector2.ZERO
+var _takeoff_camera_start := Vector2.ZERO
+var _takeoff_ship_start := Vector2.ZERO
+var _takeoff_ship_rot := 0.0
 
 var _prompt: Label
 
 
 func _ready() -> void:
 	data = GameState.planets[GameState.current_planet]
+	_landing_angle = fposmod(GameState.handoff_angle, TAU)
 	map_width = data.map_width()
-	# 착륙한 각도가 상세 맵의 시작 x좌표가 된다.
-	landing_x = fposmod(GameState.handoff_angle, TAU) / TAU * map_width
+	landing_x = data.feature_x(_landing_angle)
 	curve_amount = 1.0
 	sky.setup(data)
+	starfield.focus = GameState.handoff_starfield_focus
 	astronaut.ground_query = Callable(self, "terrain_height_at")
 	astronaut.gravity = Tuning.BASE_GRAVITY * data.gravity_scale
 	astronaut.min_x = 0.0
@@ -56,33 +64,65 @@ func _ready() -> void:
 	camera.limit_right = 1000000
 	camera.limit_top = -2000
 	camera.limit_bottom = 800
-	camera.position = Vector2(landing_x, Tuning.BASE_GROUND_Y)
+	camera.position = Vector2(landing_x, terrain_draw_y(landing_x)) + GameState.handoff_camera_offset
 	camera.zoom = Vector2.ONE * GameState.handoff_zoom
 	camera.rotation = 0.0
-	sky.scroll_x = camera.position.x
+	_settle_camera_start = camera.position
+	_starfield_start = starfield.focus
+	_update_sky()
 	queue_redraw()
 
 
-## 지형 폴리곤은 미리 계산해 둔다. 매 프레임 다시 생성하지 않는다.
 func _build_terrain_points() -> void:
 	_terrain_points = PackedVector2Array()
-	_terrain_poly = PackedVector2Array()
-	var x := -Tuning.DRAW_MARGIN
+	_terrain_curve_points = PackedVector2Array()
+	var max_flat := -INF
+	var max_curve := -INF
+	var x: float = -Tuning.DRAW_MARGIN
 	while x <= map_width + Tuning.DRAW_MARGIN:
-		var y := flat_height_at(x)
+		var y: float = flat_height_at(x)
+		var curved_y: float = natural_height_at(x) + arc_drop(x)
 		_terrain_points.append(Vector2(x, y))
-		_terrain_poly.append(Vector2(x, y))
+		_terrain_curve_points.append(Vector2(x, curved_y))
+		max_flat = maxf(max_flat, y)
+		max_curve = maxf(max_curve, curved_y)
 		x += TERRAIN_STEP
-	_terrain_poly.append(Vector2(map_width + Tuning.DRAW_MARGIN, POLY_BOTTOM))
-	_terrain_poly.append(Vector2(-Tuning.DRAW_MARGIN, POLY_BOTTOM))
+	_flat_bottom = maxf(POLY_BOTTOM, max_flat + TERRAIN_STEP)
+	_curve_bottom = maxf(POLY_BOTTOM, max_curve + TERRAIN_STEP)
+	_terrain_poly = _terrain_points.duplicate()
+	_terrain_poly.append(Vector2(map_width + Tuning.DRAW_MARGIN, _flat_bottom))
+	_terrain_poly.append(Vector2(-Tuning.DRAW_MARGIN, _flat_bottom))
+	_terrain_curve_poly = _terrain_curve_points.duplicate()
+	_terrain_curve_poly.append(Vector2(map_width + Tuning.DRAW_MARGIN, _curve_bottom))
+	_terrain_curve_poly.append(Vector2(-Tuning.DRAW_MARGIN, _curve_bottom))
+	_build_morph_cache()
 
 
-## 둘레 방향으로 이어지는 지형: x를 행성 각도로 되돌려 샘플링하므로
-## 왼쪽 끝과 오른쪽 끝 높이가 정확히 같다.
-func flat_height_at(x: float) -> float:
+func _build_morph_cache() -> void:
+	_morph_ground_points.clear()
+	_morph_polys.clear()
+	for step in Tuning.MORPH_STEPS + 1:
+		var amount := float(step) / float(Tuning.MORPH_STEPS)
+		var points := PackedVector2Array()
+		for i in _terrain_points.size():
+			points.append(_terrain_points[i].lerp(_terrain_curve_points[i], amount))
+		var bottom := lerpf(_flat_bottom, _curve_bottom, amount)
+		var polygon := points.duplicate()
+		polygon.append(Vector2(map_width + Tuning.DRAW_MARGIN, bottom))
+		polygon.append(Vector2(-Tuning.DRAW_MARGIN, bottom))
+		_morph_ground_points.append(points)
+		_morph_polys.append(polygon)
+
+
+func natural_height_at(x: float) -> float:
 	var wx := fposmod(x, map_width)
-	var s := data.sample_height_at(wx / map_width * TAU)
-	var natural := Tuning.BASE_GROUND_Y - (s - 0.5) * 2.0 * Tuning.HEIGHT_AMPLITUDE
+	var sample := data.sample_height_at(wx / map_width * TAU)
+	var landing_sample := data.sample_height_at(_landing_angle)
+	return Tuning.BASE_GROUND_Y + (landing_sample - sample) * 2.0 * Tuning.HEIGHT_AMPLITUDE
+
+
+func flat_height_at(x: float) -> float:
+	var natural := natural_height_at(x)
 	var d := absf(wrapped_delta(x, landing_x))
 	if d < Tuning.LANDING_PAD_HALF:
 		return Tuning.BASE_GROUND_Y
@@ -97,30 +137,29 @@ func wrapped_delta(x: float, center: float) -> float:
 	return fposmod(x - center + half, map_width) - half
 
 
-## 원호 -> 평지 모프에 쓰는 처짐. 접촉 지점 근처에서는 축소판 곡선과 같은 휨.
 func arc_drop(x: float) -> float:
-	var dx := x - landing_x
-	return dx * dx / (2.0 * maxf(data.radius, 1.0))
+	var dx := wrapped_delta(x, landing_x)
+	var radius := maxf(data.radius * Tuning.DETAIL_SCALE, 1.0)
+	return dx * dx / (2.0 * radius)
 
 
 func terrain_draw_y(x: float) -> float:
-	return flat_height_at(x) + arc_drop(x) * curve_amount
+	var base_height := lerpf(flat_height_at(x), natural_height_at(x), curve_amount)
+	return base_height + arc_drop(x) * curve_amount
 
 
-## 우주비행사가 쓰는 지형 높이 (탐험 중에는 항상 평지 모프가 끝난 상태).
 func terrain_height_at(x: float) -> float:
 	return flat_height_at(x)
 
 
 func _place_actors() -> void:
-	var ground := terrain_height_at(landing_x)
+	var ground := terrain_draw_y(landing_x)
 	var tilt := 0.0
 	match GameState.last_landing_result:
 		Planet.LandingResult.ROUGH:
 			tilt = deg_to_rad(8.0)
 		Planet.LandingResult.COLLISION:
 			tilt = deg_to_rad(18.0)
-	# 꼬리와 착륙 장비가 땅에 닿고 기수가 위를 향한 착륙 자세.
 	ship.position = Vector2(landing_x, ground - Tuning.SHIP_TAIL_DROP)
 	ship.rotation = -PI * 0.5 + tilt
 	ship.heading = ship.rotation
@@ -128,7 +167,7 @@ func _place_actors() -> void:
 	ship.fuel = GameState.fuel
 	ship.hull = GameState.hull
 	var astro_x := landing_x + 60.0
-	astronaut.position = Vector2(astro_x, terrain_height_at(astro_x) - Astronaut.FOOT_OFFSET)
+	astronaut.position = Vector2(astro_x, terrain_draw_y(astro_x) - Astronaut.FOOT_OFFSET)
 	astronaut.velocity = Vector2.ZERO
 	astronaut.on_floor = true
 	astronaut.flip_facing(-1)
@@ -142,7 +181,7 @@ func _process(delta: float) -> void:
 			camera.position = camera.position.lerp(_explore_camera_target(), 1.0 - exp(-5.0 * delta))
 		Phase.TAKEOFF:
 			_update_takeoff(delta)
-	sky.scroll_x = camera.position.x
+	_update_sky()
 	queue_redraw()
 
 
@@ -154,12 +193,21 @@ func _update_settle(delta: float) -> void:
 	_settle_t += delta
 	var t := clampf(_settle_t / Tuning.SETTLE_DURATION, 0.0, 1.0)
 	var e := smoothstep(0.0, 1.0, t)
-	camera.zoom = Vector2.ONE * lerpf(GameState.handoff_zoom, 1.0, e)
-	# 원호 구간에서 평평한 지형 구간으로 보간: 행성 곡선이 땅으로 펴진다.
 	curve_amount = 1.0 - e
-	camera.position = camera.position.lerp(_explore_camera_target(), 1.0 - exp(-3.0 * delta))
+	camera.zoom = Vector2.ONE * lerpf(GameState.handoff_zoom, 1.0, e)
+	camera.position = _settle_camera_start.lerp(_explore_camera_target(), e)
+	starfield.focus = _starfield_start.lerp(camera.position, e)
+	sky.atmosphere_strength = lerpf(0.12, 0.85, e)
+	sky.silhouette_strength = lerpf(0.0, 0.6, e)
+	_ground_actors_during_morph()
 	if t >= 1.0:
 		_finish_settle()
+
+
+func _ground_actors_during_morph() -> void:
+	ship.position.y = terrain_draw_y(ship.position.x) - Tuning.SHIP_TAIL_DROP
+	astronaut.position.y = terrain_draw_y(astronaut.position.x) - Astronaut.FOOT_OFFSET
+	astronaut.on_floor = true
 
 
 func _finish_settle() -> void:
@@ -168,6 +216,11 @@ func _finish_settle() -> void:
 	_phase = Phase.EXPLORE
 	curve_amount = 0.0
 	camera.zoom = Vector2.ONE
+	camera.position = _explore_camera_target()
+	sky.atmosphere_strength = 0.85
+	sky.silhouette_strength = 0.6
+	starfield.focus = camera.position
+	_ground_actors_during_morph()
 
 
 func _physics_process(_delta: float) -> void:
@@ -199,6 +252,9 @@ func try_takeoff() -> void:
 		return
 	_phase = Phase.TAKEOFF
 	_takeoff_t = 0.0
+	_takeoff_camera_start = camera.position
+	_takeoff_ship_start = ship.position
+	_takeoff_ship_rot = ship.rotation
 	_prompt.visible = false
 	ship.thrusting = true
 
@@ -206,21 +262,47 @@ func try_takeoff() -> void:
 func _update_takeoff(delta: float) -> void:
 	_takeoff_t += delta
 	var t := clampf(_takeoff_t / Tuning.TAKEOFF_DURATION, 0.0, 1.0)
-	astronaut.modulate.a = clampf(1.0 - _takeoff_t / 0.4, 0.0, 1.0)
-	ship.position.y -= (60.0 + _takeoff_t * 120.0) * delta
-	ship.rotation = lerp_angle(ship.rotation, -PI * 0.5, 1.0 - exp(-3.0 * delta))
+	var e := smoothstep(0.0, 1.0, t)
+	curve_amount = e
+	var end_ground := flat_height_at(landing_x)
+	var end_contact := Vector2(landing_x, end_ground)
+	var end_camera := end_contact + GameState.handoff_camera_offset
+	var end_ship := Vector2(landing_x, end_ground - Tuning.TAKEOFF_SHIP_OFFSET)
+	camera.position = _takeoff_camera_start.lerp(end_camera, e)
+	camera.zoom = Vector2.ONE * lerpf(1.0, GameState.handoff_zoom, e)
+	ship.position = _takeoff_ship_start.lerp(end_ship, e)
+	ship.rotation = lerp_angle(_takeoff_ship_rot, -PI * 0.5, e)
+	ship.heading = ship.rotation
 	ship.advance_visual(delta)
-	# 이륙 역재생: 평지가 다시 곡선으로 휘고 카메라가 줌인한다.
-	curve_amount = smoothstep(0.0, 1.0, t)
-	camera.zoom = camera.zoom.lerp(Vector2.ONE * Tuning.HANDOFF_ZOOM, 1.0 - exp(-2.2 * delta))
-	camera.position = camera.position.lerp(ship.position, 1.0 - exp(-4.0 * delta))
+	astronaut.modulate.a = clampf(1.0 - _takeoff_t / 0.4, 0.0, 1.0)
+	sky.atmosphere_strength = lerpf(0.85, 0.12, e)
+	sky.silhouette_strength = lerpf(0.6, 0.0, e)
+	starfield.focus = camera.position
 	if t >= 1.0:
-		_phase = Phase.CHANGING
-		GameState.returning_to_space = true
-		GameState.return_planet_index = GameState.current_planet
-		GameState.return_angle = fposmod(ship.position.x, map_width) / map_width * TAU
-		GameState.handoff_zoom = camera.zoom.x
-		GameState.request_space_scene()
+		_finish_takeoff()
+
+
+func _finish_takeoff() -> void:
+	if _phase != Phase.TAKEOFF:
+		return
+	_phase = Phase.CHANGING
+	curve_amount = 1.0
+	GameState.returning_to_space = true
+	GameState.return_planet_index = GameState.current_planet
+	GameState.return_angle = _landing_angle
+	GameState.handoff_camera_offset = camera.position - Vector2(landing_x, flat_height_at(landing_x))
+	GameState.handoff_starfield_focus = starfield.focus
+	GameState.handoff_zoom = camera.zoom.x
+	GameState.request_space_scene()
+
+
+func _update_sky() -> void:
+	sky.scroll_x = camera.position.x
+	var viewport_height: float = get_viewport_rect().size.y
+	var ground_screen := (terrain_draw_y(camera.position.x) - camera.position.y) * camera.zoom.y + viewport_height * 0.5
+	sky.horizon_y = clampf(ground_screen, -viewport_height, viewport_height * 2.0)
+	if _phase == Phase.EXPLORE:
+		starfield.focus = camera.position
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -245,82 +327,146 @@ func _draw() -> void:
 	var ground_points := PackedVector2Array()
 	var poly := PackedVector2Array()
 	if curve_amount <= 0.001:
-		# 탐험 중: 미리 계산한 폴리곤을 그대로 사용.
 		ground_points = _terrain_points
 		poly = _terrain_poly
+	elif curve_amount >= 0.999:
+		ground_points = _terrain_curve_points
+		poly = _terrain_curve_poly
 	else:
-		# 모프 중: 미리 계산한 지점에 원호 처짐을 보간해 적용.
-		var bottom := POLY_BOTTOM
-		for pnt in _terrain_points:
-			var gy: float = pnt.y + arc_drop(pnt.x) * curve_amount
-			ground_points.append(Vector2(pnt.x, gy))
-			bottom = maxf(bottom, gy + TERRAIN_STEP)
-		poly = ground_points.duplicate()
-		poly.append(Vector2(map_width + Tuning.DRAW_MARGIN, bottom))
-		poly.append(Vector2(-Tuning.DRAW_MARGIN, bottom))
-	draw_colored_polygon(poly, data.surface_color.darkened(0.35))
+		var morph_index := clampi(roundi(curve_amount * Tuning.MORPH_STEPS), 0, Tuning.MORPH_STEPS)
+		ground_points = _morph_ground_points[morph_index]
+		poly = _morph_polys[morph_index]
+	draw_colored_polygon(poly, data.ground_color())
 	draw_polyline(ground_points, data.surface_color2, 4.0)
+	_draw_blots()
+	_draw_landmarks()
 	_draw_features()
-	if GameState.last_landing_result == Planet.LandingResult.COLLISION:
-		var crater_x := landing_x + 130.0
-		draw_set_transform(Vector2(crater_x, terrain_draw_y(crater_x)), 0.0, Vector2(1.0, 0.35))
-		draw_circle(Vector2.ZERO, 46.0, Color(0.05, 0.04, 0.03, 0.8))
-		draw_arc(Vector2.ZERO, 46.0, PI, TAU, 24, data.surface_color2, 3.0)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## 특징과 결정은 축소판에서 보이던 각도 위치와 대응하는 x좌표에 배치된다.
-## 가장자리 지형과 특징은 둘레처럼 이어지도록 반대편 복제도 그린다.
-func _draw_features() -> void:
-	for f in data.features:
-		var fx: float = data.feature_x(f["angle"])
+func _draw_blots() -> void:
+	for blot in data.blots:
+		var fx: float = data.feature_x(float(blot["angle"]))
+		var blot_size: float = float(blot["size"]) * data.radius * Tuning.DETAIL_SCALE
+		var aspect: float = float(blot.get("aspect", 1.8))
+		var radius_x: float = blot_size * aspect
+		var radius_y: float = maxf(4.0, blot_size * 0.12)
+		var blot_color: Color = blot.get("color", data.surface_spot_color)
+		var alpha: float = float(blot.get("alpha", 0.6)) * lerpf(0.65, 1.0, curve_amount)
 		for off in [-map_width, 0.0, map_width]:
 			var x: float = fx + off
 			if x < -Tuning.DRAW_MARGIN or x > map_width + Tuning.DRAW_MARGIN:
 				continue
-			_draw_feature_detail(f, x)
+			draw_set_transform(Vector2(x, terrain_draw_y(x) + radius_y), 0.0, Vector2(radius_x, radius_y))
+			draw_circle(Vector2.ZERO, 1.0, Color(blot_color, alpha))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-func _draw_feature_detail(f: Dictionary, x: float) -> void:
-	var s: float = f["size"]
+func _draw_landmarks() -> void:
+	for landmark in data.landmarks:
+		var fx: float = data.feature_x(float(landmark["angle"]))
+		for off in [-map_width, 0.0, map_width]:
+			var x: float = fx + off
+			if x < -Tuning.DRAW_MARGIN or x > map_width + Tuning.DRAW_MARGIN:
+				continue
+			_draw_landmark_detail(landmark, x)
+
+
+func _draw_features() -> void:
+	for feature in data.features:
+		var fx: float = data.feature_x(float(feature["angle"]))
+		for off in [-map_width, 0.0, map_width]:
+			var x: float = fx + off
+			if x < -Tuning.DRAW_MARGIN or x > map_width + Tuning.DRAW_MARGIN:
+				continue
+			_draw_feature_detail(feature, x)
+
+
+func _draw_feature_detail(feature: Dictionary, x: float) -> void:
+	var feature_size: float = feature["size"]
 	var base := Vector2(x, terrain_draw_y(x))
-	draw_set_transform(base, 0.0, Vector2(s, s))
+	draw_set_transform(base, 0.0, Vector2(feature_size, feature_size))
 	var accent := data.accent_color
-	var dark := data.surface_color.darkened(0.55)
-	match f["kind"]:
+	var dark := data.surface_color.darkened(0.45)
+	match String(feature["kind"]):
 		PlanetData.FEATURE_CRYSTAL:
-			draw_circle(Vector2(3, 0), 14.0, Color(accent, 0.18))
+			draw_circle(Vector2(3, 0), 10.0, Color(accent, 0.12))
 			draw_colored_polygon(PackedVector2Array([
-				Vector2(-9, 0), Vector2(-5, -15), Vector2(-1, 0),
+				Vector2(-7, 0), Vector2(-3, -12), Vector2(0, 0),
 			]), accent.darkened(0.15))
 			draw_colored_polygon(PackedVector2Array([
-				Vector2(-2, 0), Vector2(3, -24), Vector2(8, 0),
-			]), accent)
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(7, 0), Vector2(11, -13), Vector2(15, 0),
-			]), accent.lightened(0.25))
-		PlanetData.FEATURE_ICE_SPIRE:
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(-6, 0), Vector2(0, -34), Vector2(6, 0),
-			]), accent.lightened(0.35))
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(4, 0), Vector2(9, -22), Vector2(14, 0),
+				Vector2(-1, 0), Vector2(3, -18), Vector2(7, 0),
 			]), accent)
 		PlanetData.FEATURE_ROCK:
 			draw_colored_polygon(PackedVector2Array([
-				Vector2(-12, 0), Vector2(-8, -9), Vector2(1, -13),
-				Vector2(10, -6), Vector2(13, 0),
+				Vector2(-10, 0), Vector2(-6, -7), Vector2(1, -10),
+				Vector2(9, -5), Vector2(11, 0),
 			]), dark)
-		PlanetData.FEATURE_CRATER:
-			draw_set_transform(base, 0.0, Vector2(s, s * 0.4))
-			draw_circle(Vector2.ZERO, 13.0, Color(0.08, 0.06, 0.05, 0.65))
-			draw_arc(Vector2.ZERO, 13.0, PI, TAU, 20, data.surface_color2, 2.5)
-			draw_set_transform(base, 0.0, Vector2(s, s))
 		PlanetData.FEATURE_VENT:
 			draw_colored_polygon(PackedVector2Array([
-				Vector2(-10, 0), Vector2(-4, -7), Vector2(4, -7), Vector2(10, 0),
+				Vector2(-8, 0), Vector2(-3, -5), Vector2(3, -5), Vector2(8, 0),
 			]), dark)
-			draw_circle(Vector2(0, -6), 3.2, Color(0.9, 0.4, 0.2, 0.85))
+			draw_circle(Vector2(0, -5), 2.5, Color(data.atmosphere_color, 0.7))
+		PlanetData.FEATURE_CRATER:
+			draw_arc(Vector2(0, 2), 12.0, PI, TAU, 20, Color(data.surface_color2, 0.65), 2.0)
+			draw_arc(Vector2(0, 5), 7.0, 0.0, PI, 16, Color(dark, 0.35), 1.5)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_landmark_detail(landmark: Dictionary, x: float) -> void:
+	var landmark_size: float = landmark["size"]
+	var landmark_kind: String = landmark["kind"]
+	var base := Vector2(x, terrain_draw_y(x))
+	draw_set_transform(base, 0.0, Vector2(landmark_size, landmark_size))
+	var dark := data.surface_color.darkened(0.38)
+	var light := data.surface_color2
+	match landmark_kind:
+		"ice_cliff":
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-20, 0), Vector2(-14, -38), Vector2(-2, -58),
+				Vector2(15, -34), Vector2(22, 0),
+			]), data.surface_color.darkened(0.14))
+			draw_polyline(PackedVector2Array([
+				Vector2(-13, -37), Vector2(-2, -56), Vector2(14, -33),
+			]), light, 2.0)
+		"ice_cluster":
+			for offset in [-15.0, 0.0, 15.0]:
+				var height: float = 38.0 + (15.0 - absf(offset)) * 0.8
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(offset - 6, 0), Vector2(offset, -height), Vector2(offset + 6, 0),
+				]), data.accent_color)
+		"frozen_crater", "crater_rim":
+			draw_arc(Vector2(0, 3), 29.0, PI, TAU, 28, Color(light, 0.8), 3.0)
+			draw_arc(Vector2(0, 7), 19.0, 0.0, PI, 24, Color(dark, 0.35), 2.0)
+		"vent":
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-13, 0), Vector2(-6, -9), Vector2(6, -9), Vector2(13, 0),
+			]), dark)
+			draw_circle(Vector2(0, -17), 7.0, Color(data.atmosphere_color, 0.28))
+			draw_circle(Vector2(3, -31), 5.0, Color(data.atmosphere_color, 0.2))
+			draw_circle(Vector2(0, -8), 3.0, Color(light, 0.8))
+		"crystal_forest":
+			for offset in [-16.0, 0.0, 16.0]:
+				var height: float = 28.0 + (16.0 - absf(offset)) * 0.7
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(offset - 5, 0), Vector2(offset, -height), Vector2(offset + 5, 0),
+				]), data.accent_color)
+		"gas_pool":
+			draw_set_transform(base + Vector2(0, 5 * landmark_size), 0.0, Vector2(1.8 * landmark_size, 0.35 * landmark_size))
+			draw_circle(Vector2.ZERO, 19.0, Color(data.surface_spot_color, 0.6))
+			draw_arc(Vector2.ZERO, 19.0, PI, TAU, 24, Color(light, 0.65), 2.0)
+		"rock_spire":
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-17, 0), Vector2(-10, -25), Vector2(-2, -52),
+				Vector2(8, -30), Vector2(18, 0),
+			]), dark)
+			draw_polyline(PackedVector2Array([
+				Vector2(-9, -24), Vector2(-2, -50), Vector2(7, -29),
+			]), data.surface_color.lightened(0.18), 2.0)
+		"lava_fissure":
+			draw_polyline(PackedVector2Array([
+				Vector2(-30, 2), Vector2(-18, -3), Vector2(-6, 3),
+				Vector2(7, -4), Vector2(20, 2), Vector2(30, -2),
+			]), Color(data.accent_color, 0.9), 3.0)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 

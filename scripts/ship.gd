@@ -153,14 +153,3 @@ func _draw() -> void:
 	draw_circle(Vector2(14, 0), 6.5, COCKPIT_COLOR)
 	draw_circle(Vector2(16, -2), 2.2, Color(0.75, 0.9, 1.0))
 	draw_rect(Rect2(-28, -6, 5, 12), GEAR_COLOR)
-	# 속도 방향 화살표: 기수 방향과 속도 방향이 다를 때 헷갈리지 않게 표시.
-	if control_enabled and velocity.length() > Tuning.SPEED_ARROW_MIN:
-		var va := velocity.angle()
-		var misaligned := absf(wrapf(va - heading, -PI, PI)) > Tuning.SPEED_ARROW_MISALIGN
-		var col := Color(1.0, 0.85, 0.25, 0.95) if misaligned else Color(1.0, 1.0, 1.0, 0.5)
-		draw_set_transform(Vector2.ZERO, va, Vector2.ONE)
-		draw_line(Vector2(28, 0), Vector2(38, 0), col, 2.5)
-		draw_colored_polygon(PackedVector2Array([
-			Vector2(46, 0), Vector2(37, -5), Vector2(37, 5),
-		]), col)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

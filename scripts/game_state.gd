@@ -15,8 +15,10 @@ var last_landing_result := -1
 var returning_to_space := false
 var return_planet_index := 0
 var return_angle := 0.0        # 이륙한 행성 각도 (우주 복귀 위치)
-var handoff_zoom := 1.0        # 장면 전환 순간 카메라 줌 (크기 연속성)
-var handoff_angle := 0.0       # 착륙한 행성 각도 (상세 맵 시작 x)
+var handoff_zoom := 1.0
+var handoff_angle := 0.0
+var handoff_camera_offset := Vector2.ZERO
+var handoff_starfield_focus := Vector2.ZERO
 var planets: Array = []
 
 var auto_change_scenes := true
@@ -40,6 +42,10 @@ func reset_progress() -> void:
 	return_angle = 0.0
 	handoff_zoom = 1.0
 	handoff_angle = 0.0
+	handoff_camera_offset = Vector2.ZERO
+	handoff_starfield_focus = Vector2.ZERO
+	for planet_data in planets:
+		planet_data.reset_craters()
 
 
 func request_planet_scene() -> void:
