@@ -1,8 +1,11 @@
 extends Control
 
+## 가상 조이스틱. 노브가 베이스 밖으로 나가지 않는다.
+## 입력 데드존은 Tuning.INPUT_DEADZONE을 따른다.
+
 const BASE_RADIUS := 70.0
 const KNOB_RADIUS := 30.0
-const DEADZONE := 0.12
+const DEADZONE := 0.15
 
 var direction := Vector2.ZERO
 

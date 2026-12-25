@@ -14,6 +14,9 @@ var current_planet := 0
 var last_landing_result := -1
 var returning_to_space := false
 var return_planet_index := 0
+var return_angle := 0.0        # 이륙한 행성 각도 (우주 복귀 위치)
+var handoff_zoom := 1.0        # 장면 전환 순간 카메라 줌 (크기 연속성)
+var handoff_angle := 0.0       # 착륙한 행성 각도 (상세 맵 시작 x)
 var planets: Array = []
 
 var auto_change_scenes := true
@@ -23,7 +26,7 @@ func _ready() -> void:
 	_setup_input_actions()
 	planets.clear()
 	for d in PlanetDataScript.DEFAULTS:
-		planets.append(PlanetDataScript.new(d.name, d.kind, d.surface, d.surface2, d.atmo, d.sky_top, d.sky_bottom, d.radius, d.gravity, d.seed, d.pos))
+		planets.append(PlanetDataScript.new(d))
 	scene_change_requested.connect(_on_scene_change_requested)
 
 
@@ -34,6 +37,9 @@ func reset_progress() -> void:
 	last_landing_result = -1
 	returning_to_space = false
 	return_planet_index = 0
+	return_angle = 0.0
+	handoff_zoom = 1.0
+	handoff_angle = 0.0
 
 
 func request_planet_scene() -> void:
@@ -61,12 +67,13 @@ func _setup_input_actions() -> void:
 	_add_key_action("move_down", [KEY_S, KEY_DOWN])
 	_add_key_action("jump", [KEY_SPACE, KEY_W])
 	_add_key_action("interact", [KEY_E])
+	_add_key_action("brake", [KEY_SPACE, KEY_SHIFT])
 
 
 func _add_key_action(action: StringName, keys: Array) -> void:
 	if InputMap.has_action(action):
 		InputMap.erase_action(action)
-	InputMap.add_action(action, 0.2)
+	InputMap.add_action(action, Tuning.INPUT_DEADZONE)
 	for key in keys:
 		var event := InputEventKey.new()
 		event.physical_keycode = key
