@@ -16,8 +16,6 @@ var display_name: String
 var kind: int
 var surface_color: Color
 var surface_color2: Color
-var surface_spot_color: Color
-var silhouette_color: Color
 var accent_color: Color
 var atmosphere_color: Color
 var sky_top_color: Color
@@ -29,23 +27,15 @@ var space_position: Vector2
 var height_samples := PackedFloat32Array()
 var features: Array = []
 var landmarks: Array = []
-var blots: Array = []
-var craters: Array = []
-var _base_height_samples := PackedFloat32Array()
+var textures: Array = []
 
 const DEFAULTS := [
 	{
 		"name": "케르반", "kind": Kind.ICE,
 		"surface": Color(0.55, 0.8, 0.85), "surface2": Color(0.9, 0.97, 1.0),
-		"spot": Color(0.9, 0.97, 1.0), "silhouette": Color(0.28, 0.48, 0.58),
 		"accent": Color(0.75, 0.95, 1.0), "atmo": Color(0.6, 0.9, 1.0),
 		"sky_top": Color(0.015, 0.025, 0.06), "sky_bottom": Color(0.3, 0.55, 0.68),
 		"radius": 70.0, "gravity": 0.8, "seed": 11, "pos": Vector2(520, 340),
-		"blots": [
-			{"angle": 0.35, "size": 0.24, "aspect": 2.2, "alpha": 0.72, "color": Color(0.9, 0.97, 1.0)},
-			{"angle": 2.55, "size": 0.18, "aspect": 1.8, "alpha": 0.65, "color": Color(0.75, 0.9, 1.0)},
-			{"angle": 4.75, "size": 0.28, "aspect": 2.5, "alpha": 0.6, "color": Color(0.9, 0.97, 1.0)},
-		],
 		"landmarks": [
 			{"angle": 0.15, "kind": "ice_cliff", "size": 1.2},
 			{"angle": 1.85, "kind": "ice_cluster", "size": 1.1},
@@ -56,15 +46,9 @@ const DEFAULTS := [
 	{
 		"name": "메티아", "kind": Kind.METHANE,
 		"surface": Color(0.38, 0.68, 0.52), "surface2": Color(0.65, 0.85, 0.45),
-		"spot": Color(0.65, 0.85, 0.45), "silhouette": Color(0.18, 0.38, 0.3),
 		"accent": Color(0.7, 1.0, 0.72), "atmo": Color(0.45, 0.85, 0.6),
 		"sky_top": Color(0.01, 0.03, 0.04), "sky_bottom": Color(0.25, 0.5, 0.36),
 		"radius": 95.0, "gravity": 0.65, "seed": 23, "pos": Vector2(1500, 640),
-		"blots": [
-			{"angle": 0.9, "size": 0.22, "aspect": 2.4, "alpha": 0.62, "color": Color(0.65, 0.85, 0.45)},
-			{"angle": 2.9, "size": 0.26, "aspect": 2.0, "alpha": 0.58, "color": Color(0.35, 0.65, 0.42)},
-			{"angle": 5.1, "size": 0.2, "aspect": 2.8, "alpha": 0.62, "color": Color(0.65, 0.85, 0.45)},
-		],
 		"landmarks": [
 			{"angle": 0.65, "kind": "vent", "size": 1.2},
 			{"angle": 2.2, "kind": "crystal_forest", "size": 1.1},
@@ -75,15 +59,9 @@ const DEFAULTS := [
 	{
 		"name": "로카", "kind": Kind.ROCKY,
 		"surface": Color(0.65, 0.4, 0.25), "surface2": Color(0.45, 0.28, 0.16),
-		"spot": Color(0.45, 0.28, 0.16), "silhouette": Color(0.32, 0.2, 0.16),
 		"accent": Color(1.0, 0.78, 0.5), "atmo": Color(1.0, 0.6, 0.35),
 		"sky_top": Color(0.03, 0.015, 0.02), "sky_bottom": Color(0.55, 0.3, 0.2),
 		"radius": 120.0, "gravity": 1.1, "seed": 37, "pos": Vector2(2350, 260),
-		"blots": [
-			{"angle": 0.5, "size": 0.25, "aspect": 2.1, "alpha": 0.62, "color": Color(0.28, 0.22, 0.2)},
-			{"angle": 2.7, "size": 0.28, "aspect": 2.5, "alpha": 0.58, "color": Color(0.8, 0.35, 0.18)},
-			{"angle": 4.9, "size": 0.22, "aspect": 1.9, "alpha": 0.62, "color": Color(0.28, 0.22, 0.2)},
-		],
 		"landmarks": [
 			{"angle": 0.35, "kind": "crater_rim", "size": 1.25},
 			{"angle": 2.05, "kind": "rock_spire", "size": 1.15},
@@ -99,8 +77,6 @@ func _init(def: Dictionary = {}) -> void:
 	kind = int(def.get("kind", Kind.ROCKY))
 	surface_color = def.get("surface", Color(0.5, 0.5, 0.5))
 	surface_color2 = def.get("surface2", Color(0.8, 0.8, 0.8))
-	surface_spot_color = def.get("spot", surface_color2)
-	silhouette_color = def.get("silhouette", surface_color.darkened(0.42))
 	accent_color = def.get("accent", Color(1.0, 1.0, 1.0))
 	atmosphere_color = def.get("atmo", Color(0.7, 0.8, 1.0))
 	sky_top_color = def.get("sky_top", Color(0.01, 0.02, 0.05))
@@ -110,20 +86,12 @@ func _init(def: Dictionary = {}) -> void:
 	terrain_seed = int(def.get("seed", 1))
 	space_position = def.get("pos", Vector2.ZERO)
 	var initial_landmarks: Array = def.get("landmarks", [])
-	var initial_blots: Array = def.get("blots", [])
 	landmarks = initial_landmarks.duplicate(true)
-	blots = initial_blots.duplicate(true)
 	if landmarks.is_empty():
 		_set_default_landmarks()
-	if blots.is_empty():
-		_set_default_blots()
 	_generate_height_samples()
 	_generate_features()
-	_base_height_samples = height_samples.duplicate()
-
-
-func map_width() -> float:
-	return radius * TAU * Tuning.DETAIL_SCALE
+	_generate_textures()
 
 
 func sample_height_at(angle: float) -> float:
@@ -135,28 +103,12 @@ func sample_height_at(angle: float) -> float:
 	return lerpf(height_samples[i], height_samples[j], t - floor(t))
 
 
-func feature_x(angle: float) -> float:
-	return fposmod(angle, TAU) / TAU * map_width()
+func height_at(angle: float) -> float:
+	return (sample_height_at(angle) - 0.5) * 2.0 * Tuning.HEIGHT_AMPLITUDE
 
 
 func angle_delta(angle: float, center: float) -> float:
 	return fposmod(angle - center + PI, TAU) - PI
-
-
-func ground_color() -> Color:
-	return surface_color.darkened(0.06)
-
-
-func add_crater(angle: float, size: float = 1.0) -> void:
-	craters.append({"angle": fposmod(angle, TAU), "size": size})
-	_add_crater_profile(angle, 0.16 * size, 0.2 + size * 0.025)
-	_limit_height_slopes()
-
-
-func reset_craters() -> void:
-	craters.clear()
-	if not _base_height_samples.is_empty():
-		height_samples = _base_height_samples.duplicate()
 
 
 func _set_default_landmarks() -> void:
@@ -178,25 +130,6 @@ func _set_default_landmarks() -> void:
 				{"angle": 0.35, "kind": "crater_rim", "size": 1.25},
 				{"angle": 2.05, "kind": "rock_spire", "size": 1.15},
 				{"angle": 3.75, "kind": "lava_fissure", "size": 1.2},
-			]
-
-
-func _set_default_blots() -> void:
-	match kind:
-		Kind.ICE:
-			blots = [
-				{"angle": 0.35, "size": 0.24, "aspect": 2.2, "alpha": 0.72, "color": surface_spot_color},
-				{"angle": 3.8, "size": 0.2, "aspect": 2.0, "alpha": 0.62, "color": surface_spot_color},
-			]
-		Kind.METHANE:
-			blots = [
-				{"angle": 0.9, "size": 0.22, "aspect": 2.4, "alpha": 0.62, "color": surface_spot_color},
-				{"angle": 3.8, "size": 0.26, "aspect": 2.0, "alpha": 0.58, "color": surface_color.darkened(0.18)},
-			]
-		_:
-			blots = [
-				{"angle": 0.5, "size": 0.25, "aspect": 2.1, "alpha": 0.62, "color": surface_color.darkened(0.5)},
-				{"angle": 2.7, "size": 0.28, "aspect": 2.5, "alpha": 0.58, "color": accent_color.darkened(0.35)},
 			]
 
 
@@ -312,4 +245,24 @@ func _generate_features() -> void:
 			"angle": fposmod(0.7 + float(i) * PI, TAU),
 			"kind": FEATURE_CRYSTAL,
 			"size": rng.randf_range(0.65, 0.9),
+		})
+
+
+func _generate_textures() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain_seed * 11 + 5
+	textures.clear()
+	var pool: Array = []
+	match kind:
+		Kind.ICE:
+			pool = ["ice_crack", "ice_shard", "ice_crack"]
+		Kind.METHANE:
+			pool = ["bubble", "vent_pattern", "bubble"]
+		_:
+			pool = ["rock", "dust", "rock"]
+	for i in 18:
+		textures.append({
+			"angle": fposmod(TAU * (float(i) + rng.randf_range(-0.3, 0.3)) / 18.0, TAU),
+			"kind": pool[i % pool.size()],
+			"size": rng.randf_range(0.55, 1.0),
 		})

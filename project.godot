@@ -1,5 +1,5 @@
 ; Engine configuration file.
-; EDGEWARD - M2.6 행성 시각 연속성과 기수 기반 조작
+; EDGEWARD - M2.7 행성 원주 탐험과 카메라 전용 이착륙
 
 config_version=5
 

@@ -1,7 +1,6 @@
 extends Node2D
 
 const ImpactEffect = preload("res://scripts/impact_effect.gd")
-
 const SHIP_START := Vector2(200, 360)
 const RETURN_GRACE := 2.0
 
@@ -29,27 +28,33 @@ var _transition_t := 0.0
 var _transition_planet: Planet
 var _transition_result := Planet.LandingResult.SAFE
 var _transition_approach := 0.0
-var _contact_point := Vector2.ZERO
-var _contact_normal := Vector2.ZERO
-var _contact_local := Vector2.ZERO
+var _ship_angle := 0.0
+var _focus_angle := 0.0
+var _focus_point := Vector2.ZERO
+var _ship_contact := Vector2.ZERO
+var _start_contact_screen := Vector2.ZERO
 var _start_zoom := 1.0
+var _target_zoom := 1.0
+var _start_cam_rot := 0.0
+var _target_cam_rot := 0.0
+var _start_ship_pos := Vector2.ZERO
+var _end_ship_pos := Vector2.ZERO
 var _start_ship_rot := 0.0
 var _target_ship_rot := 0.0
-var _target_planet_rot := 0.0
-var _start_ship_local := Vector2.ZERO
-var _settle_ship_local := Vector2.ZERO
-var _camera_offset := Vector2.ZERO
+var _start_render_zoom := 1.0
+var _end_render_zoom := 1.0
+var _start_landmark_scale := 1.0
+var _end_landmark_scale := 1.0
 var _impact_effect: Node2D
 
 var _return_t := 0.0
 var _return_planet: Planet
-var _return_contact_local := Vector2.ZERO
-var _return_start_ship_local := Vector2.ZERO
-var _return_end_ship_local := Vector2.ZERO
-var _return_start_ship_rot := 0.0
-var _return_end_ship_rot := 0.0
-var _return_planet_rot := 0.0
-var _return_camera_offset := Vector2.ZERO
+var _return_angle := 0.0
+var _return_contact_screen := Vector2.ZERO
+var _return_start_camera := Vector2.ZERO
+var _return_start_camera_rot := 0.0
+var _return_start_ship := Vector2.ZERO
+var _return_end_ship := Vector2.ZERO
 var _return_starfield_start := Vector2.ZERO
 
 var _result_root: Control
@@ -60,6 +65,9 @@ var _result_detail: Label
 func _ready() -> void:
 	_build_planets()
 	hud.bind(ship, _planets, camera)
+	hud.show_navigation = true
+	hud.visible = true
+	hud.modulate.a = 1.0
 	_build_result_screen()
 	_build_brake_button()
 	_result_root.visible = false
@@ -167,34 +175,42 @@ func _start_transition(planet: Planet, result: Planet.LandingResult, approach: f
 	_transition_planet = planet
 	_transition_result = result
 	_transition_approach = approach
-	_contact_normal = (ship.position - planet.position).normalized()
-	_contact_point = planet.position + _contact_normal * planet.surface_radius_at(_contact_normal.angle())
-	_contact_local = planet.to_local(_contact_point)
+	_ship_angle = fposmod((ship.position - planet.position).angle(), TAU)
+	_focus_angle = fposmod(_ship_angle + Tuning.ASTRO_TANGENT_OFFSET / Tuning.PLANET_SURFACE_RADIUS, TAU)
+	_focus_point = planet.position + Vector2.from_angle(_focus_angle) * planet.surface_radius_at(_focus_angle)
+	_ship_contact = planet.position + Vector2.from_angle(_ship_angle) * planet.surface_radius_at(_ship_angle)
 	_start_zoom = camera.zoom.x
+	_target_zoom = Tuning.PLANET_SURFACE_RADIUS / maxf(planet.data.radius, 1.0)
+	_start_cam_rot = camera.rotation
+	_target_cam_rot = _focus_angle + PI * 0.5
+	camera.force_update_scroll()
+	_start_contact_screen = get_viewport().get_canvas_transform() * _focus_point - get_viewport().get_visible_rect().size * 0.5
+	_start_ship_pos = ship.position
+	_end_ship_pos = _ship_contact + Vector2.from_angle(_ship_angle) * (Tuning.SHIP_TAIL_DROP / _target_zoom)
 	_start_ship_rot = ship.rotation
-	_start_ship_local = planet.to_local(ship.position)
-	_camera_offset = camera.position - _contact_point
-	_target_planet_rot = -PI * 0.5 - _contact_normal.angle()
 	var tilt := 0.0
 	match result:
 		Planet.LandingResult.ROUGH:
 			tilt = deg_to_rad(8.0)
 		Planet.LandingResult.COLLISION:
 			tilt = deg_to_rad(18.0)
-	_target_ship_rot = -PI * 0.5 + tilt
-	_settle_ship_local = _contact_local + _contact_normal * (Tuning.SHIP_TAIL_DROP / Tuning.DETAIL_SCALE)
-	if result == Planet.LandingResult.COLLISION:
-		planet.add_crater(_contact_local)
-		_contact_point = planet.position + _contact_normal * planet.surface_radius_at(_contact_normal.angle())
-		_contact_local = planet.to_local(_contact_point)
-		_camera_offset = camera.position - _contact_point
-		_settle_ship_local = _contact_local + _contact_normal * (Tuning.SHIP_TAIL_DROP / Tuning.DETAIL_SCALE)
+	_target_ship_rot = _ship_angle + tilt
+	_start_render_zoom = planet.render_zoom
+	_end_render_zoom = _target_zoom
+	_start_landmark_scale = planet.landmark_scale
+	_end_landmark_scale = 2.5 / _target_zoom
+	for other in _planets:
+		if other != planet:
+			other.render_zoom = 1.0
+			other.landmark_scale = 1.0
+			other.queue_redraw()
+	hud.show_navigation = false
 	_spawn_impact_effect(planet, approach)
 
 
 func _spawn_impact_effect(planet: Planet, approach: float) -> void:
 	var effect := ImpactEffect.new()
-	effect.position = _contact_point
+	effect.position = _ship_contact
 	planet_root.add_child(effect)
 	_impact_effect = effect
 	var t := clampf((approach - Tuning.SAFE_MAX) / (Tuning.COLLISION_MAX - Tuning.SAFE_MAX), 0.15, 1.0)
@@ -207,36 +223,65 @@ func _update_transition(delta: float) -> void:
 	_transition_t += delta
 	var t := clampf(_transition_t / Tuning.TRANSITION_DURATION, 0.0, 1.0)
 	var e := smoothstep(0.0, 1.0, t)
-	_transition_planet.scale = Vector2.ONE * lerpf(1.0, Tuning.DETAIL_SCALE, e)
-	_transition_planet.rotation = lerp_angle(0.0, _target_planet_rot, e)
-	var current_contact: Vector2 = _transition_planet.to_global(_contact_local)
-	camera.position = current_contact + _camera_offset
-	camera.zoom = Vector2.ONE * _start_zoom
-	camera.rotation = 0.0
-	ship.position = _transition_planet.to_global(_start_ship_local.lerp(_settle_ship_local, e))
+	var zoom_value := lerpf(_start_zoom, _target_zoom, e)
+	var camera_rotation := lerp_angle(_start_cam_rot, _target_cam_rot, e)
+	_set_transition_camera(zoom_value, camera_rotation)
+	ship.position = _start_ship_pos.lerp(_end_ship_pos, e)
 	ship.rotation = lerp_angle(_start_ship_rot, _target_ship_rot, smoothstep(0.0, 0.8, t))
 	ship.heading = ship.rotation
+	ship.scale = Vector2.ONE / zoom_value
+	ship.thrusting = t > 0.12 and t < 0.92
+	ship.advance_visual(delta)
+	_transition_planet.render_zoom = lerpf(_start_render_zoom, _end_render_zoom, e)
+	_transition_planet.landmark_scale = lerpf(_start_landmark_scale, _end_landmark_scale, e)
+	_transition_planet.queue_redraw()
 	if is_instance_valid(_impact_effect):
-		_impact_effect.global_position = current_contact
+		_impact_effect.global_position = _ship_contact
+		_impact_effect.scale = Vector2.ONE / zoom_value
+	if _transition_result != Planet.LandingResult.SAFE:
+		var shake := clampf((_transition_approach - Tuning.SAFE_MAX) / Tuning.COLLISION_MAX, 0.0, 1.0) * 5.0 * (1.0 - e)
+		camera.position += Vector2(sin(_transition_t * 73.0), cos(_transition_t * 61.0)) * shake
+	hud.modulate.a = 1.0 - clampf(t * 4.0, 0.0, 1.0)
 	if t >= 1.0:
 		_finish_transition()
+
+
+func _set_transition_camera(zoom_value: float, camera_rotation: float) -> void:
+	camera.zoom = Vector2.ONE * zoom_value
+	camera.rotation = camera_rotation
+	camera.position = _focus_point
+	camera.force_update_scroll()
+	_anchor_contact(_focus_point, _start_contact_screen)
+
+
+func _anchor_contact(point: Vector2, desired_screen: Vector2) -> void:
+	var canvas := get_viewport().get_canvas_transform()
+	var center := get_viewport().get_visible_rect().size * 0.5
+	var current_screen := canvas * point - center
+	var basis := Transform2D(canvas.x, canvas.y, Vector2.ZERO)
+	camera.position += basis.affine_inverse() * (current_screen - desired_screen)
+	camera.force_update_scroll()
 
 
 func _finish_transition() -> void:
 	if _phase != Phase.TRANSITION:
 		return
 	_phase = Phase.CHANGING
-	_transition_planet.scale = Vector2.ONE * Tuning.DETAIL_SCALE
-	_transition_planet.rotation = _target_planet_rot
-	var final_contact: Vector2 = _transition_planet.to_global(_contact_local)
-	camera.position = final_contact + _camera_offset
-	ship.position = _transition_planet.to_global(_settle_ship_local)
+	_set_transition_camera(_target_zoom, _target_cam_rot)
+	ship.position = _end_ship_pos
 	ship.rotation = _target_ship_rot
 	ship.heading = ship.rotation
+	ship.scale = Vector2.ONE / _target_zoom
+	ship.thrusting = false
+	_transition_planet.render_zoom = _end_render_zoom
+	_transition_planet.landmark_scale = _end_landmark_scale
+	_transition_planet.queue_redraw()
+	hud.visible = false
 	starfield.focus = camera.position
-	GameState.handoff_zoom = camera.zoom.x
-	GameState.handoff_angle = _contact_normal.angle()
-	GameState.handoff_camera_offset = _camera_offset
+	GameState.handoff_zoom = 1.0
+	GameState.handoff_angle = _focus_angle
+	GameState.handoff_ship_angle = _ship_angle
+	GameState.handoff_contact_screen = _start_contact_screen
 	GameState.handoff_starfield_focus = starfield.focus
 	GameState.request_planet_scene()
 
@@ -245,28 +290,34 @@ func _start_return_transition() -> void:
 	_phase = Phase.RETURN_TRANSITION
 	_return_t = 0.0
 	_return_planet = _planets[GameState.return_planet_index]
-	var angle := fposmod(GameState.return_angle, TAU)
-	var normal := Vector2.from_angle(angle)
-	_return_planet.scale = Vector2.ONE * Tuning.DETAIL_SCALE
-	_return_planet.rotation = -PI * 0.5 - angle
-	_return_planet_rot = _return_planet.rotation
-	_return_contact_local = normal * _return_planet.surface_radius_at(angle)
-	var contact: Vector2 = _return_planet.to_global(_return_contact_local)
-	camera.position = contact + GameState.handoff_camera_offset
-	camera.zoom = Vector2.ONE * GameState.handoff_zoom
-	camera.rotation = 0.0
-	ship.reset(contact + Vector2(0, -Tuning.TAKEOFF_SHIP_OFFSET))
-	ship.rotation = -PI * 0.5
+	_return_angle = fposmod(GameState.return_angle, TAU)
+	_return_contact_screen = GameState.handoff_contact_screen
+	var direction := Vector2.from_angle(_return_angle)
+	var contact: Vector2 = _return_planet.position + direction * _return_planet.surface_radius_at(_return_angle)
+	_return_start_camera_rot = _return_angle + PI * 0.5
+	camera.zoom = Vector2.ONE
+	camera.rotation = _return_start_camera_rot
+	camera.position = contact
+	camera.force_update_scroll()
+	_anchor_contact(contact, _return_contact_screen)
+	_return_start_camera = camera.position
+	ship.reset(contact + direction * Tuning.TAKEOFF_SHIP_OFFSET)
+	ship.rotation = _return_angle
 	ship.heading = ship.rotation
+	ship.scale = Vector2.ONE
 	ship.velocity = Vector2.ZERO
 	ship.control_enabled = false
-	_return_start_ship_local = _return_planet.to_local(ship.position)
-	_return_end_ship_local = _return_contact_local + normal * Tuning.TAKEOFF_SHIP_OFFSET
-	_return_start_ship_rot = -PI * 0.5
-	_return_end_ship_rot = angle
-	_return_camera_offset = GameState.handoff_camera_offset
+	_return_start_ship = ship.position
+	_return_end_ship = contact + direction * (Ship.SHIP_RADIUS + 40.0)
 	_return_starfield_start = GameState.handoff_starfield_focus
 	starfield.focus = _return_starfield_start
+	var space_zoom := Tuning.PLANET_SURFACE_RADIUS / maxf(_return_planet.data.radius, 1.0)
+	_return_planet.render_zoom = space_zoom
+	_return_planet.landmark_scale = 2.5 / space_zoom
+	_return_planet.queue_redraw()
+	hud.visible = true
+	hud.modulate.a = 0.0
+	hud.show_navigation = false
 	_landing_grace = RETURN_GRACE
 
 
@@ -274,16 +325,15 @@ func _update_return_transition(delta: float) -> void:
 	_return_t += delta
 	var t := clampf(_return_t / Tuning.TRANSITION_DURATION, 0.0, 1.0)
 	var e := smoothstep(0.0, 1.0, t)
-	_return_planet.scale = Vector2.ONE * lerpf(Tuning.DETAIL_SCALE, 1.0, e)
-	_return_planet.rotation = lerp_angle(_return_planet_rot, 0.0, e)
-	var current_contact: Vector2 = _return_planet.to_global(_return_contact_local)
-	ship.position = _return_planet.to_global(_return_start_ship_local.lerp(_return_end_ship_local, e))
-	ship.rotation = lerp_angle(_return_start_ship_rot, _return_end_ship_rot, e)
+	camera.zoom = Vector2.ONE
+	camera.rotation = lerp_angle(_return_start_camera_rot, 0.0, e)
+	camera.position = _return_start_camera.lerp(_return_end_ship, e)
+	ship.position = _return_start_ship.lerp(_return_end_ship, e)
+	ship.rotation = _return_angle
 	ship.heading = ship.rotation
-	camera.position = current_contact + _return_camera_offset
-	camera.zoom = Vector2.ONE * GameState.handoff_zoom
-	camera.rotation = 0.0
+	ship.scale = Vector2.ONE
 	starfield.focus = _return_starfield_start.lerp(camera.position, e)
+	hud.modulate.a = e
 	if t >= 1.0:
 		_finish_return_transition()
 
@@ -292,17 +342,21 @@ func _finish_return_transition() -> void:
 	if _phase != Phase.RETURN_TRANSITION:
 		return
 	_phase = Phase.PLAYING
-	_return_planet.scale = Vector2.ONE
-	_return_planet.rotation = 0.0
-	ship.position = _return_planet.to_global(_return_end_ship_local)
-	ship.rotation = _return_end_ship_rot
+	camera.zoom = Vector2.ONE
+	camera.rotation = 0.0
+	camera.position = _return_end_ship
+	ship.position = _return_end_ship
+	ship.rotation = _return_angle
 	ship.heading = ship.rotation
-	ship.velocity = Vector2.from_angle(_return_end_ship_rot) * 90.0
+	ship.velocity = Vector2.from_angle(_return_angle) * 90.0
 	ship.control_enabled = true
 	ship.thrusting = false
 	ship.braking = false
 	_landing_grace = RETURN_GRACE
 	GameState.returning_to_space = false
+	hud.show_navigation = true
+	hud.modulate.a = 1.0
+	hud.visible = true
 	starfield.focus = camera.position
 
 
@@ -338,6 +392,9 @@ func restart() -> void:
 	camera.rotation = 0.0
 	camera.position = ship.position
 	starfield.focus = camera.position
+	hud.show_navigation = true
+	hud.modulate.a = 1.0
+	hud.visible = true
 	_result_root.visible = false
 
 

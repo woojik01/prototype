@@ -17,7 +17,8 @@ var return_planet_index := 0
 var return_angle := 0.0        # 이륙한 행성 각도 (우주 복귀 위치)
 var handoff_zoom := 1.0
 var handoff_angle := 0.0
-var handoff_camera_offset := Vector2.ZERO
+var handoff_ship_angle := 0.0
+var handoff_contact_screen := Vector2(0.0, 129.6)
 var handoff_starfield_focus := Vector2.ZERO
 var planets: Array = []
 
@@ -42,10 +43,9 @@ func reset_progress() -> void:
 	return_angle = 0.0
 	handoff_zoom = 1.0
 	handoff_angle = 0.0
-	handoff_camera_offset = Vector2.ZERO
+	handoff_ship_angle = 0.0
+	handoff_contact_screen = Vector2(0.0, 129.6)
 	handoff_starfield_focus = Vector2.ZERO
-	for planet_data in planets:
-		planet_data.reset_craters()
 
 
 func request_planet_scene() -> void:

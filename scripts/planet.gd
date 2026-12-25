@@ -10,10 +10,11 @@ enum LandingResult {
 
 var data: PlanetData
 var landed := false
+var render_zoom := 1.0
+var landmark_scale := 1.0
 
 var _outline := PackedVector2Array()
 var _outline_closed := PackedVector2Array()
-var _blots: Array = []
 var _lod := -1
 
 
@@ -22,8 +23,9 @@ func setup(planet_data: PlanetData) -> void:
 	position = planet_data.space_position
 	scale = Vector2.ONE
 	rotation = 0.0
+	render_zoom = 1.0
+	landmark_scale = 1.0
 	_build_outline()
-	_build_blots()
 	_lod = -1
 	queue_redraw()
 
@@ -32,9 +34,10 @@ func reset() -> void:
 	landed = false
 	scale = Vector2.ONE
 	rotation = 0.0
+	render_zoom = 1.0
+	landmark_scale = 1.0
 	if data != null:
 		_build_outline()
-		_build_blots()
 	_lod = -1
 	queue_redraw()
 
@@ -42,8 +45,8 @@ func reset() -> void:
 func surface_radius_at(angle: float) -> float:
 	if data == null:
 		return 100.0
-	var variation := (data.sample_height_at(angle) - 0.5) * 2.0 * Tuning.SPACE_HEIGHT_AMPLITUDE
-	return maxf(data.radius * 0.55, data.radius + variation)
+	var variation := data.height_at(angle) * data.radius / Tuning.PLANET_SURFACE_RADIUS
+	return maxf(data.radius * 0.9, data.radius + variation)
 
 
 func gravity_radius() -> float:
@@ -103,57 +106,13 @@ func landing_damage(approach: float) -> float:
 	return roundf(dmg)
 
 
-func add_crater(local_pos: Vector2) -> void:
-	if data == null:
-		return
-	data.add_crater(local_pos.angle())
-	_build_outline()
-	_build_blots()
-	_lod = -1
-	queue_redraw()
-
-
-func crater_count() -> int:
-	if data == null:
-		return 0
-	return data.craters.size()
-
-
 func _build_outline() -> void:
 	_outline = PackedVector2Array()
-	var segments := 128
-	for i in segments:
-		var angle := TAU * float(i) / float(segments)
+	for i in Tuning.SAMPLE_COUNT:
+		var angle := TAU * float(i) / float(Tuning.SAMPLE_COUNT)
 		_outline.append(Vector2.from_angle(angle) * surface_radius_at(angle))
 	_outline_closed = _outline.duplicate()
 	_outline_closed.append(_outline[0])
-
-
-func _build_blots() -> void:
-	_blots.clear()
-	if data == null:
-		return
-	for blot in data.blots:
-		var angle: float = blot["angle"]
-		var blot_size: float = blot["size"]
-		var aspect: float = blot.get("aspect", 1.8)
-		var direction := Vector2.from_angle(angle)
-		var tangent := Vector2.from_angle(angle + PI * 0.5)
-		var tangent_radius := maxf(3.0, data.radius * blot_size * aspect)
-		var radial_radius := maxf(2.0, data.radius * blot_size * 0.45)
-		var center := direction * maxf(surface_radius_at(angle) - radial_radius - 1.0, data.radius * 0.25)
-		var polygon := PackedVector2Array()
-		for i in 24:
-			var a := TAU * float(i) / 24.0
-			polygon.append(center + tangent * cos(a) * tangent_radius + direction * sin(a) * radial_radius)
-		var clipped: Array = Geometry2D.clip_polygons(polygon, _outline)
-		if clipped.is_empty():
-			continue
-		_blots.append({
-			"polygons": clipped,
-			"color": blot.get("color", data.surface_spot_color),
-			"alpha": float(blot.get("alpha", 0.6)),
-		})
 
 
 func _process(_delta: float) -> void:
@@ -167,8 +126,7 @@ func _compute_lod() -> int:
 	var cam := get_viewport().get_camera_2d()
 	if cam == null or data == null:
 		return 0
-	var effective_radius := data.radius * maxf(scale.x, 1.0)
-	var rel := cam.position.distance_to(global_position) / maxf(effective_radius, 1.0)
+	var rel := cam.position.distance_to(global_position) / maxf(data.radius, 1.0)
 	if rel > 8.0:
 		return 0
 	if rel > 3.5:
@@ -184,15 +142,9 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, r * 1.18, Color(data.atmosphere_color, 0.18))
 	draw_colored_polygon(_outline, data.surface_color)
 	if _lod >= 1:
-		for blot in _blots:
-			for polygon in blot["polygons"]:
-				draw_colored_polygon(polygon, Color(blot["color"], blot["alpha"]))
 		for landmark in data.landmarks:
 			_draw_landmark(landmark)
-	if _lod >= 2:
-		for feature in data.features:
-			_draw_feature(feature)
-	draw_polyline(_outline_closed, data.atmosphere_color.lightened(0.2), 2.0)
+	draw_polyline(_outline_closed, data.surface_color2, 3.0 / maxf(render_zoom, 0.001))
 
 
 func _draw_landmark(landmark: Dictionary) -> void:
@@ -201,7 +153,7 @@ func _draw_landmark(landmark: Dictionary) -> void:
 	var landmark_kind: String = landmark["kind"]
 	var direction := Vector2.from_angle(angle)
 	var base := direction * surface_radius_at(angle)
-	draw_set_transform(base, angle, Vector2.ONE)
+	draw_set_transform(base, angle, Vector2(landmark_scale, landmark_scale))
 	var dark := data.surface_color.darkened(0.38)
 	var light := data.surface_color2
 	match landmark_kind:
@@ -214,7 +166,7 @@ func _draw_landmark(landmark: Dictionary) -> void:
 			draw_polyline(PackedVector2Array([
 				Vector2(-4, -12 * landmark_size), Vector2(12 * landmark_size, -8 * landmark_size),
 				Vector2(20 * landmark_size, 0),
-			]), light, 1.5)
+			]), light, 1.5 / maxf(render_zoom, 0.001))
 		"ice_cluster":
 			for offset in [-9.0, 0.0, 9.0]:
 				var tangent: float = offset * landmark_size
@@ -223,12 +175,12 @@ func _draw_landmark(landmark: Dictionary) -> void:
 					Vector2(-2, tangent - 4), Vector2(height, tangent), Vector2(-2, tangent + 4),
 				]), data.accent_color)
 		"frozen_crater", "crater_rim":
-			draw_set_transform(base - direction * 3.0, angle + PI * 0.5, Vector2(1.0, 0.45))
-			draw_circle(Vector2.ZERO, 10.0 * landmark_size, Color(dark, 0.42))
-			draw_arc(Vector2.ZERO, 10.0 * landmark_size, PI, TAU, 20, Color(light, 0.75), 1.5)
+			draw_set_transform(base - direction * 3.0, angle + PI * 0.5, Vector2(landmark_scale, landmark_scale * 0.45))
+			draw_arc(Vector2.ZERO, 10.0 * landmark_size, PI, TAU, 20, Color(dark, 0.65), 1.5 / maxf(render_zoom, 0.001))
+			draw_arc(Vector2.ZERO, 7.0 * landmark_size, 0.0, PI, 16, Color(light, 0.65), 1.0 / maxf(render_zoom, 0.001))
 		"vent":
 			draw_circle(Vector2(2, 0), 3.5 * landmark_size, dark)
-			draw_line(Vector2(4, 0), Vector2(15 * landmark_size, 0), Color(data.atmosphere_color, 0.8), 2.0)
+			draw_line(Vector2(4, 0), Vector2(15 * landmark_size, 0), Color(data.atmosphere_color, 0.8), 2.0 / maxf(render_zoom, 0.001))
 			draw_circle(Vector2(15 * landmark_size, 0), 2.0 * landmark_size, Color(light, 0.8))
 		"crystal_forest":
 			for offset in [-7.0, 0.0, 7.0]:
@@ -237,9 +189,9 @@ func _draw_landmark(landmark: Dictionary) -> void:
 					Vector2(-2, tangent - 3), Vector2(13 * landmark_size, tangent), Vector2(-2, tangent + 3),
 				]), data.accent_color)
 		"gas_pool":
-			draw_set_transform(base - direction * 4.0, angle + PI * 0.5, Vector2(1.0, 0.4))
-			draw_circle(Vector2.ZERO, 11.0 * landmark_size, Color(data.surface_spot_color, 0.55))
-			draw_arc(Vector2.ZERO, 11.0 * landmark_size, PI, TAU, 20, Color(light, 0.65), 1.5)
+			draw_circle(Vector2(-5, 0), 2.5 * landmark_size, Color(data.surface_color2, 0.55))
+			draw_circle(Vector2(2, -3), 1.8 * landmark_size, Color(data.atmosphere_color, 0.45))
+			draw_circle(Vector2(6, 2), 1.4 * landmark_size, Color(data.surface_color2, 0.5))
 		"rock_spire":
 			draw_colored_polygon(PackedVector2Array([
 				Vector2(-5, -9 * landmark_size), Vector2(8 * landmark_size, -5 * landmark_size),
@@ -250,28 +202,5 @@ func _draw_landmark(landmark: Dictionary) -> void:
 			draw_polyline(PackedVector2Array([
 				Vector2(-3, -10 * landmark_size), Vector2(3, -4 * landmark_size),
 				Vector2(-1, 2 * landmark_size), Vector2(4, 10 * landmark_size),
-			]), Color(data.accent_color, 0.9), 2.5)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-
-func _draw_feature(feature: Dictionary) -> void:
-	var angle: float = feature["angle"]
-	var feature_size: float = feature["size"]
-	var feature_kind: String = feature["kind"]
-	var direction := Vector2.from_angle(angle)
-	var base := direction * surface_radius_at(angle)
-	draw_set_transform(base, angle, Vector2.ONE)
-	var dark := data.surface_color.darkened(0.42)
-	match feature_kind:
-		PlanetData.FEATURE_CRYSTAL:
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(-1, -3 * feature_size), Vector2(8 * feature_size, 0), Vector2(-1, 3 * feature_size),
-			]), Color(data.accent_color, 0.75))
-		PlanetData.FEATURE_ROCK:
-			draw_circle(Vector2(1, 0), 3.0 * feature_size, Color(dark, 0.75))
-		PlanetData.FEATURE_VENT:
-			draw_circle(Vector2.ZERO, 2.5 * feature_size, Color(dark, 0.8))
-			draw_circle(Vector2(3 * feature_size, 0), 1.3 * feature_size, Color(data.atmosphere_color, 0.75))
-		PlanetData.FEATURE_CRATER:
-			draw_arc(Vector2.ZERO, 5.0 * feature_size, PI, TAU, 12, Color(data.surface_color2, 0.55), 1.0)
+			]), Color(data.accent_color, 0.9), 2.5 / maxf(render_zoom, 0.001))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

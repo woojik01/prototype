@@ -12,6 +12,7 @@ const EDGE_MARGIN := 42.0
 var ship: Ship
 var planets: Array = []
 var camera: Camera2D
+var show_navigation := true
 
 var _font: Font
 
@@ -64,6 +65,8 @@ func _draw() -> void:
 	var h := size.y
 	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / Ship.MAX_FUEL, int(ship.fuel), Color(0.35, 0.65, 1.0))
 	_draw_stat_bar(Vector2(16, 72), "선체", ship.hull / Ship.MAX_HULL, int(ship.hull), Color(0.4, 0.85, 0.5))
+	if not show_navigation:
+		return
 	var nearest := nearest_planet()
 	if nearest == null:
 		return
