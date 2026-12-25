@@ -1,13 +1,17 @@
 ; Engine configuration file.
-; M1 우주 항해와 착륙 판정 프로토타입
+; EDGEWARD - M2 착륙 전환과 행성 탐험
 
 config_version=5
 
 [application]
 
-config/name="M1 우주 항해 프로토타입"
+config/name="EDGEWARD"
 run/main_scene="res://scenes/space_scene.tscn"
 config/features=PackedStringArray("4.2", "GL Compatibility")
+
+[autoload]
+
+GameState="*res://scripts/game_state.gd"
 
 [display]
 
@@ -20,4 +24,4 @@ window/stretch/aspect="expand"
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-environment/defaults/default_clear_color=Color(0.005, 0.008, 0.02, 1)
+environment/defaults/default_clear_color=Color(0.0196, 0.0353, 0.0784, 1)

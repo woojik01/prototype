@@ -14,27 +14,56 @@ const SAFE_MAX := 90.0
 const ROUGH_MAX := 170.0
 const COLLISION_MAX := 280.0
 
-const RADIUS := 90.0
-const GRAVITY_RADIUS := 420.0
 const GRAVITY_STRENGTH := 60.0
 
 const ROUGH_DAMAGE := 15.0
 const COLLISION_DAMAGE := 45.0
 
+var data: PlanetData
 var landed := false
+
+var _patterns: Array = []
+var _craters: Array = []
+
+
+func setup(planet_data: PlanetData) -> void:
+	data = planet_data
+	position = planet_data.space_position
+	var rng := RandomNumberGenerator.new()
+	rng.seed = planet_data.terrain_seed
+	_patterns.clear()
+	for i in 9:
+		var angle := rng.randf() * TAU
+		var dist := rng.randf() * data.radius * 0.62
+		_patterns.append({
+			"pos": Vector2(cos(angle), sin(angle)) * dist,
+			"radius": rng.randf_range(data.radius * 0.12, data.radius * 0.3),
+			"alpha": rng.randf_range(0.35, 0.7),
+		})
+	queue_redraw()
 
 
 func reset() -> void:
 	landed = false
+	_craters.clear()
 	queue_redraw()
 
 
+func gravity_radius() -> float:
+	if data == null:
+		return 300.0
+	return data.radius * 4.0
+
+
 func gravity_at(ship_position: Vector2) -> Vector2:
+	if data == null:
+		return Vector2.ZERO
 	var to_planet := position - ship_position
 	var dist := to_planet.length()
-	if dist > GRAVITY_RADIUS or dist <= 0.001:
+	if dist > gravity_radius() or dist <= 0.001:
 		return Vector2.ZERO
-	return to_planet.normalized() * GRAVITY_STRENGTH * (1.0 - dist / GRAVITY_RADIUS)
+	var strength := GRAVITY_STRENGTH * data.gravity_scale
+	return to_planet.normalized() * strength * (1.0 - dist / gravity_radius())
 
 
 func approach_speed(ship_velocity: Vector2, ship_position: Vector2) -> float:
@@ -54,15 +83,24 @@ func judge(approach: float) -> LandingResult:
 	return LandingResult.SAFE
 
 
+func add_crater(local_pos: Vector2) -> void:
+	_craters.append(local_pos)
+	queue_redraw()
+
+
+func crater_count() -> int:
+	return _craters.size()
+
+
 func _draw() -> void:
-	draw_circle(Vector2.ZERO, RADIUS, Color(0.25, 0.45, 0.6))
-	draw_circle(Vector2(-20, -15), RADIUS * 0.82, Color(0.3, 0.55, 0.45))
-	var craters := [
-		{"offset": Vector2(30, 20), "radius": 14.0},
-		{"offset": Vector2(-35, 30), "radius": 9.0},
-		{"offset": Vector2(10, -40), "radius": 11.0},
-		{"offset": Vector2(45, -15), "radius": 7.0},
-	]
-	for c in craters:
-		draw_circle(c.offset, c.radius, Color(0.22, 0.38, 0.32))
-	draw_arc(Vector2.ZERO, RADIUS, 0.0, TAU, 64, Color(0.5, 0.7, 0.85), 2.0)
+	if data == null:
+		return
+	var r := data.radius
+	draw_circle(Vector2.ZERO, r * 1.35, Color(data.atmosphere_color, 0.08))
+	draw_circle(Vector2.ZERO, r * 1.18, Color(data.atmosphere_color, 0.18))
+	draw_circle(Vector2.ZERO, r, data.surface_color)
+	for p in _patterns:
+		draw_circle(p.pos, p.radius, Color(data.surface_color2, p.alpha))
+	for c in _craters:
+		draw_circle(c, maxf(r * 0.12, 6.0), Color(0.1, 0.08, 0.06, 0.55))
+	draw_arc(Vector2.ZERO, r, 0.0, TAU, 64, data.atmosphere_color.lightened(0.2), 2.0)

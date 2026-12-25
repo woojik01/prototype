@@ -1,53 +1,90 @@
 extends Node2D
 
-const SHIP_START := Vector2(200, 360)
+const ImpactEffect = preload("res://scripts/impact_effect.gd")
 
-@onready var starfield: Node2D = $Starfield
-@onready var planet: Planet = $Planet
+const SHIP_START := Vector2(200, 360)
+const TRANSITION_DURATION := 1.8
+const MAX_TRANSITION_ZOOM := 6.0
+const RETURN_GRACE := 2.0
+
+enum Phase {
+	PLAYING,
+	TRANSITION,
+	CHANGING,
+	GAME_OVER,
+}
+
+@onready var starfield: Control = $StarfieldLayer/Starfield
+@onready var planet_root: Node2D = $Planets
 @onready var ship: Ship = $Ship
+@onready var camera: Camera2D = $Camera
 @onready var hud: Control = $HUDLayer/HUD
 @onready var joystick: Control = $JoystickLayer/VirtualJoystick
 
-var _result_index := -1
+var _planets: Array = []
+var _phase := Phase.PLAYING
+var _landing_grace := 0.0
+
+var _transition_t := 0.0
+var _transition_planet: Planet
+var _transition_result := Planet.LandingResult.SAFE
+var _contact_point := Vector2.ZERO
+var _contact_normal := Vector2.ZERO
+var _start_zoom := 1.0
+var _start_rot := 0.0
+var _target_rot := 0.0
+
 var _result_root: Control
 var _result_title: Label
 var _result_detail: Label
 
 
 func _ready() -> void:
-	_setup_input_actions()
-	ship.reset(SHIP_START)
-	planet.reset()
-	hud.bind(ship, planet)
-	starfield.focus = ship.position
+	_build_planets()
+	hud.bind(ship, _planets, camera)
 	_build_result_screen()
 	_result_root.visible = false
+	camera.make_current()
+	if GameState.returning_to_space:
+		var p: Planet = _planets[GameState.return_planet_index]
+		var outward := (SHIP_START - p.position).normalized()
+		ship.reset(p.position + outward * (p.data.radius + Ship.SHIP_RADIUS + 70.0))
+		ship.velocity = outward * 80.0
+		_landing_grace = RETURN_GRACE
+		GameState.returning_to_space = false
+	else:
+		ship.reset(SHIP_START)
+	ship.fuel = GameState.fuel
+	ship.hull = GameState.hull
+	camera.position = ship.position
+	starfield.focus = camera.position
 
 
-func _setup_input_actions() -> void:
-	_add_key_action("move_left", [KEY_A, KEY_LEFT])
-	_add_key_action("move_right", [KEY_D, KEY_RIGHT])
-	_add_key_action("move_up", [KEY_W, KEY_UP])
-	_add_key_action("move_down", [KEY_S, KEY_DOWN])
+func _build_planets() -> void:
+	for data in GameState.planets:
+		var p := Planet.new()
+		p.setup(data)
+		planet_root.add_child(p)
+		_planets.append(p)
 
 
-func _add_key_action(action: StringName, keys: Array) -> void:
-	if InputMap.has_action(action):
-		InputMap.erase_action(action)
-	InputMap.add_action(action, 0.2)
-	for key in keys:
-		var event := InputEventKey.new()
-		event.physical_keycode = key
-		InputMap.action_add_event(action, event)
+func _process(delta: float) -> void:
+	match _phase:
+		Phase.PLAYING:
+			_follow_ship(delta)
+		Phase.TRANSITION:
+			_update_transition(delta)
+	starfield.focus = camera.position
 
 
 func _physics_process(delta: float) -> void:
-	if _result_index >= 0:
+	if _phase != Phase.PLAYING:
 		return
+	_landing_grace = maxf(_landing_grace - delta, 0.0)
 	ship.apply_thrust(_read_input_direction(), delta)
-	ship.apply_acceleration(planet.gravity_at(ship.position), delta)
+	for p in _planets:
+		ship.apply_acceleration(p.gravity_at(ship.position), delta)
 	ship.integrate(delta)
-	starfield.focus = ship.position
 	_check_landing()
 
 
@@ -58,66 +95,148 @@ func _read_input_direction() -> Vector2:
 	return dir
 
 
+func _follow_ship(delta: float) -> void:
+	var target_zoom := 1.0
+	var nearest: Planet = hud.nearest_planet()
+	if nearest != null:
+		var dist := ship.position.distance_to(nearest.position)
+		var zone: float = nearest.gravity_radius() * 1.2
+		if dist < zone:
+			target_zoom = 1.0 + 0.3 * (1.0 - dist / zone)
+	camera.zoom = camera.zoom.lerp(Vector2.ONE * target_zoom, 1.0 - exp(-3.0 * delta))
+	camera.position = camera.position.lerp(ship.position, 1.0 - exp(-5.0 * delta))
+
+
 func _check_landing() -> void:
-	var dist := planet.position.distance_to(ship.position)
-	if dist > planet.RADIUS + Ship.SHIP_RADIUS:
+	if _landing_grace > 0.0:
 		return
-	var approach := planet.approach_speed(ship.velocity, ship.position)
-	_finish_landing(planet.judge(approach), approach)
+	for i in _planets.size():
+		var p: Planet = _planets[i]
+		var dist := p.position.distance_to(ship.position)
+		if dist <= p.data.radius + Ship.SHIP_RADIUS:
+			var approach := p.approach_speed(ship.velocity, ship.position)
+			_on_landing(i, p.judge(approach), approach)
+			return
 
 
-func _finish_landing(result: Planet.LandingResult, approach: float) -> void:
-	ship.control_enabled = false
+func _on_landing(index: int, result: Planet.LandingResult, approach: float) -> void:
+	var p: Planet = _planets[index]
 	ship.velocity = Vector2.ZERO
 	ship.thrusting = false
-	planet.landed = true
+	ship.control_enabled = false
+	GameState.fuel = ship.fuel
+	if result == Planet.LandingResult.ROUGH:
+		ship.hull = maxf(ship.hull - Planet.ROUGH_DAMAGE, 0.0)
+	elif result == Planet.LandingResult.COLLISION:
+		ship.hull = maxf(ship.hull - Planet.COLLISION_DAMAGE, 0.0)
+	GameState.hull = ship.hull
+	if result == Planet.LandingResult.GAME_OVER or ship.hull <= 0.0:
+		GameState.hull = 0.0
+		_phase = Phase.GAME_OVER
+		_show_game_over(approach, result)
+		return
+	GameState.current_planet = index
+	GameState.last_landing_result = result
+	GameState.returning_to_space = false
+	_start_transition(p, result)
+
+
+func _start_transition(p: Planet, result: Planet.LandingResult) -> void:
+	_phase = Phase.TRANSITION
+	_transition_t = 0.0
+	_transition_planet = p
+	_transition_result = result
+	_contact_normal = (ship.position - p.position).normalized()
+	_contact_point = p.position + _contact_normal * p.data.radius
+	_start_zoom = camera.zoom.x
+	_start_rot = ship.rotation
+	var tilt := 0.0
 	match result:
 		Planet.LandingResult.ROUGH:
-			ship.hull = maxf(ship.hull - Planet.ROUGH_DAMAGE, 0.0)
-			_result_index = Planet.LandingResult.GAME_OVER if ship.hull <= 0.0 else Planet.LandingResult.ROUGH
+			tilt = deg_to_rad(10.0)
 		Planet.LandingResult.COLLISION:
-			ship.hull = maxf(ship.hull - Planet.COLLISION_DAMAGE, 0.0)
-			_result_index = Planet.LandingResult.GAME_OVER if ship.hull <= 0.0 else Planet.LandingResult.COLLISION
-		Planet.LandingResult.GAME_OVER:
-			_result_index = Planet.LandingResult.GAME_OVER
-		_:
-			_result_index = Planet.LandingResult.SAFE
-	_show_result(approach)
+			tilt = deg_to_rad(22.0)
+	_target_rot = _contact_normal.angle() + tilt
+	if result == Planet.LandingResult.COLLISION:
+		p.add_crater(p.to_local(_contact_point))
+	_spawn_impact_effect(p, result)
 
 
-func _show_result(approach: float) -> void:
-	var title := ""
-	var detail := ""
-	match _result_index:
-		Planet.LandingResult.SAFE:
-			title = "안전 착륙!"
-			detail = "우주선이 무사히 행성에 착륙했습니다."
+func _spawn_impact_effect(p: Planet, result: Planet.LandingResult) -> void:
+	var effect := ImpactEffect.new()
+	effect.position = _contact_point
+	planet_root.add_child(effect)
+	var count := 14
+	var speed := 90.0
+	match result:
 		Planet.LandingResult.ROUGH:
-			title = "거친 착륙"
-			detail = "선체에 소량의 손상이 있습니다. (선체 -%d, 남은 선체 %d)" % [Planet.ROUGH_DAMAGE, int(ship.hull)]
+			count = 26
+			speed = 140.0
 		Planet.LandingResult.COLLISION:
-			title = "충돌!"
-			detail = "선체에 큰 손상이 있습니다. (선체 -%d, 남은 선체 %d)" % [Planet.COLLISION_DAMAGE, int(ship.hull)]
-		_:
-			title = "게임 오버"
-			detail = "과도한 접근 속도로 우주선이 파괴되었습니다. (접근 속도 %d)" % int(approach)
-	_result_title.text = title
-	_result_detail.text = detail
-	_result_root.visible = true
+			count = 40
+			speed = 200.0
+	effect.setup(p.data.surface_color2, count, speed, p.data.terrain_seed + int(_transition_t * 100.0))
+
+
+func _update_transition(delta: float) -> void:
+	_transition_t += delta
+	var t := clampf(_transition_t / TRANSITION_DURATION, 0.0, 1.0)
+	ship.rotation = lerp_angle(_start_rot, _target_rot, smoothstep(0.0, 0.45, t))
+	var focus := ship.position.lerp(_contact_point, smoothstep(0.1, 0.8, t))
+	camera.position = camera.position.lerp(focus, 1.0 - exp(-6.0 * delta))
+	var zoom_target := lerpf(_start_zoom, MAX_TRANSITION_ZOOM, smoothstep(0.05, 0.9, t))
+	camera.zoom = camera.zoom.lerp(Vector2.ONE * zoom_target, 1.0 - exp(-6.0 * delta))
+	if _transition_t >= TRANSITION_DURATION:
+		_finish_transition()
+
+
+func _finish_transition() -> void:
+	if _phase != Phase.TRANSITION:
+		return
+	_phase = Phase.CHANGING
+	GameState.request_planet_scene()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _phase == Phase.TRANSITION and _transition_t > 0.5 and _is_skip_event(event):
+		_finish_transition()
+		get_viewport().set_input_as_handled()
+	elif _phase == Phase.GAME_OVER and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R:
+		restart()
+		get_viewport().set_input_as_handled()
+
+
+func _is_skip_event(event: InputEvent) -> bool:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ENTER:
+		return true
+	if event is InputEventScreenTouch and event.pressed:
+		return true
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		return true
+	return false
 
 
 func restart() -> void:
+	GameState.reset_progress()
+	for p in _planets:
+		p.reset()
 	ship.reset(SHIP_START)
-	planet.reset()
-	_result_index = -1
+	ship.fuel = GameState.fuel
+	ship.hull = GameState.hull
+	_phase = Phase.PLAYING
+	_landing_grace = 0.0
+	camera.zoom = Vector2.ONE
+	camera.position = ship.position
 	_result_root.visible = false
-	starfield.focus = ship.position
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if _result_index >= 0 and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R:
-		restart()
-		get_viewport().set_input_as_handled()
+func _show_game_over(approach: float, result: Planet.LandingResult) -> void:
+	_result_title.text = "게임 오버"
+	if result == Planet.LandingResult.GAME_OVER:
+		_result_detail.text = "과도한 접근 속도로 우주선이 파괴되었습니다. (접근 속도 %d)" % int(approach)
+	else:
+		_result_detail.text = "착륙 충격으로 선체가 파괴되었습니다."
+	_result_root.visible = true
 
 
 func _build_result_screen() -> void:

@@ -1,4 +1,4 @@
-name: Package M1 prototype
+name: Package EDGEWARD prototype
 
 on:
   push:
@@ -14,10 +14,10 @@ jobs:
 
       - name: Zip project sources
         run: |
-          zip -r prototype-m1.zip . -x '.git/*' '.godot/*' '*.zip'
+          zip -r prototype-m2.zip . -x '.git/*' '.godot/*' '*.zip'
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: prototype-m1
-          path: prototype-m1.zip
+          name: prototype-m2
+          path: prototype-m2.zip
