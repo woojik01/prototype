@@ -29,10 +29,13 @@ func _run() -> void:
 	var other_generator := GalaxyGeneratorScript.new()
 	var other_result: Dictionary = other_generator.generate(2)
 	var changed := false
+	var type_changed := false
 	for system in other_result.systems:
 		if baseline[system.id].position.distance_to(system.position) > 0.001:
 			changed = true
-			break
+		if baseline[system.id].type != system.type:
+			type_changed = true
 	assert(changed, "different seeds should change layout")
+	assert(type_changed, "different seeds should change system types")
 	print("M5.5 galaxy layout tests passed (100 seeds)")
 	quit(0)
