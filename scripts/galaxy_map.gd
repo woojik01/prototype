@@ -84,7 +84,7 @@ func _draw_system(system: Dictionary, current: Dictionary) -> void:
 	var at := _map_point(system.position)
 	var is_current: bool = system.id == current.id
 	var is_selected: bool = system.id == selected_system_id
-	var known := system.visited or current.position.distance_to(system.position) <= Tuning.GALAXY_SCAN_REVEAL_DISTANCE or is_current
+	var known: bool = bool(system.visited) or current.position.distance_to(system.position) <= Tuning.GALAXY_SCAN_REVEAL_DISTANCE or is_current
 	var color: Color = system.star_color if known else Color(0.48, 0.56, 0.68)
 	if is_current:
 		draw_arc(at, 15.0, 0.0, TAU, 48, Color(0.52, 0.82, 1.0, 0.95), 2.0)
@@ -102,7 +102,7 @@ func _draw_info_panel(current: Dictionary) -> void:
 	if selected.is_empty():
 		selected = current
 	var distance: float = current.position.distance_to(selected.position)
-	var known := selected.visited or distance <= Tuning.GALAXY_SCAN_REVEAL_DISTANCE or selected.id == current.id
+	var known: bool = bool(selected.visited) or distance <= Tuning.GALAXY_SCAN_REVEAL_DISTANCE or selected.id == current.id
 	var kind_names := {
 		"start": "시작계", "ice": "얼음계", "methane": "메탄계",
 		"metal": "금속계", "mixed": "혼합계", "ruin": "폐허계", "nebula": "성운계",
@@ -138,7 +138,7 @@ func _draw_info_panel(current: Dictionary) -> void:
 		y += 30.0
 	UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), "방문 여부  " + ("방문함" if selected.visited else "미방문"), HORIZONTAL_ALIGNMENT_LEFT, 250, 14)
 	_warp_rect = Rect2(Vector2(_info_rect.position.x + 38, _info_rect.end.y - 82.0), WARP_BUTTON_SIZE)
-	var can_warp := selected.id != current.id and distance <= GalaxyGeneratorScript.WARP_RANGE and GameState.fuel >= cost
+	var can_warp: bool = selected.id != current.id and distance <= GalaxyGeneratorScript.WARP_RANGE and GameState.fuel >= cost
 	var button_color := Color(0.20, 0.43, 0.64, 0.95) if can_warp else Color(0.15, 0.19, 0.27, 0.9)
 	UIStyle.draw_panel(self, _warp_rect, 12, button_color, Color(0.64, 0.78, 0.94, 0.36))
 	var button_text := "현재 항성계" if selected.id == current.id else ("워프" if can_warp else ("연료 부족" if GameState.fuel < cost else "워프 범위 밖"))
@@ -179,7 +179,7 @@ func _gui_input(event: InputEvent) -> void:
 			var closest_id := ""
 			var closest_distance := 22.0
 			for system in GameState.galaxy_systems:
-				var d := event.position.distance_to(_map_point(system.position))
+				var d: float = event.position.distance_to(_map_point(system.position))
 				if d < closest_distance:
 					closest_distance = d
 					closest_id = String(system.id)
