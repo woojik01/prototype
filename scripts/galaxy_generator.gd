@@ -71,12 +71,15 @@ func _place_connected_position() -> Vector2:
 
 
 func _make_system(index: int, system_type: String, position: Vector2, seed_offset: int) -> Dictionary:
+	var system_seed := int(_rng.randi()) ^ (used_seed + seed_offset * 7919)
+	if system_seed == 0:
+		system_seed = used_seed + seed_offset + 1
 	return {
 		"id": "system_%02d" % index,
 		"name": STAR_NAMES[index],
 		"type": system_type,
 		"position": position,
-		"seed": int(_rng.randi()) ^ (used_seed + seed_offset * 7919),
+		"seed": system_seed,
 		"star_color": STAR_COLORS[_rng.randi_range(0, STAR_COLORS.size() - 1)],
 		"star_scale": _rng.randf_range(0.88, 1.16),
 		"distance_from_start": 0.0,
