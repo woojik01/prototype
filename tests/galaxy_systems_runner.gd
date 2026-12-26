@@ -33,7 +33,7 @@ func _run() -> void:
 			assert(_find_named(result.bodies, "메티아") != null)
 			assert(_find_named(result.bodies, "케르반") != null)
 		else:
-			assert(_count_type(result.bodies, "planet") == 14 or _count_type(result.bodies, "planet") == 15)
+			assert(_count_type(result.bodies, "planet") == counts.iron_ore + counts.methane + counts.ice)
 			assert(_count_type(result.bodies, "derelict") == int(system.config.derelict_count))
 			assert(_count_type(result.bodies, "nebula") == int(system.config.nebula_count))
 	assert(type_counts.ice >= 2)
