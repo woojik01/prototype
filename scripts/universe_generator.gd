@@ -239,7 +239,7 @@ func _create_nebulae() -> void:
 	for i in int(_config.get("nebula_count", Tuning.NEBULA_COUNT)):
 		var nebula_radius := _rng.randf_range(Tuning.NEBULA_RADIUS_MIN, Tuning.NEBULA_RADIUS_MAX)
 		var placement: Dictionary = {}
-		for attempt in Tuning.PLANET_PLACEMENT_ATTEMPTS:
+		for attempt in 120:
 			var candidate := _find_band_position(Tuning.NEBULA_BAND, -999.0, PI, nebula_radius, true, true)
 			if candidate.is_empty():
 				continue
