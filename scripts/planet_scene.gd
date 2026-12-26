@@ -169,7 +169,6 @@ func _finish_landing() -> void:
 func _update_explore(delta: float) -> void:
 	_focus_angle = astronaut.theta
 	camera.zoom = Vector2.ONE
-	camera.rotation = _focus_angle + PI * 0.5
 	_set_camera_for_focus(_focus_angle, 1.0)
 	_explore_blend = minf(_explore_blend + delta, 1.0)
 	starfield.focus = _starfield_start.lerp(camera.position, _explore_blend)

@@ -39,6 +39,7 @@ script = ExtResource("3_ship")
 script = ExtResource("4_astro")
 
 [node name="Camera" type="Camera2D" parent="."]
+ignore_rotation = false
 
 [node name="JoystickLayer" type="CanvasLayer" parent="."]
 

@@ -16,7 +16,7 @@ func _run() -> void:
 	_game_state.auto_change_scenes = false
 	for angle in [-PI * 0.5, 0.0, PI * 0.5, PI]:
 		await _test_landing_angle(angle)
-	await _test_handoff_and_return()
+		await _test_handoff_and_return(angle)
 	if _failures.is_empty():
 		print("M2.7 transition tests passed")
 		quit(0)
@@ -53,10 +53,16 @@ func _screen_position(camera: Camera2D, point: Vector2) -> Vector2:
 	return root.get_canvas_transform() * point
 
 
+func _screen_direction(camera: Camera2D, direction: Vector2) -> Vector2:
+	camera.force_update_scroll()
+	return root.get_canvas_transform().basis_xform(direction).normalized()
+
+
 func _test_landing_angle(angle: float) -> void:
 	var space = _spawn_space()
 	await process_frame
 	_disable_scene(space)
+	_check(not space.camera.ignore_rotation, "space camera applies rotation")
 	var planet = space._planets[0]
 	space.ship.position = planet.position + Vector2.from_angle(angle) * (planet.surface_radius_at(angle) + ShipScript.SHIP_RADIUS)
 	space.ship.velocity = Vector2.ZERO
@@ -77,15 +83,15 @@ func _test_landing_angle(angle: float) -> void:
 		_check(absf(space.ship.scale.x * space.camera.zoom.x - 1.0) < 0.001, "ship screen scale stable")
 		_check(_screen_offset(space.camera, space._focus_point).distance_to(initial_contact) < 0.5, "contact screen fixed")
 	_check(space._phase == space.Phase.CHANGING, "landing transition completes")
+	_check(absf(wrapf(space.camera.rotation - space._target_cam_rot, -PI, PI)) < 0.001, "landing camera surface angle")
 	space.queue_free()
 	await process_frame
 
 
-func _test_handoff_and_return() -> void:
+func _test_handoff_and_return(angle: float) -> void:
 	var space = _spawn_space()
 	await process_frame
 	_disable_scene(space)
-	var angle := 0.0
 	var planet = space._planets[0]
 	space.ship.position = planet.position + Vector2.from_angle(angle) * (planet.surface_radius_at(angle) + ShipScript.SHIP_RADIUS)
 	space.ship.velocity = Vector2.ZERO
@@ -104,6 +110,7 @@ func _test_handoff_and_return() -> void:
 	var planet_scene = _spawn_planet()
 	await process_frame
 	_disable_scene(planet_scene)
+	_check(not planet_scene.camera.ignore_rotation, "planet camera applies rotation")
 	planet_scene.astronaut.set_physics_process(false)
 	var polar_focus: Vector2 = planet_scene._surface_point(_game_state.handoff_angle)
 	_check(_screen_offset(planet_scene.camera, polar_focus).distance_to(space_contact) < 1.0, "handoff contact framing")
@@ -114,10 +121,14 @@ func _test_handoff_and_return() -> void:
 	_check(is_equal_approx(absf(planet_scene.astronaut.scale.x), 1.0) and is_equal_approx(planet_scene.astronaut.scale.y, 1.0), "astronaut actual size on landing")
 	planet_scene._finish_landing()
 	planet_scene.astronaut.physics_enabled = false
-	for test_angle in [0.0, 0.8, 3.1, TAU - 0.01]:
+	for test_angle in [-PI * 0.5, 0.0, PI * 0.5, PI, 0.8, 3.1, TAU - 0.01]:
 		planet_scene.astronaut.set_polar_state(test_angle)
 		planet_scene._update_explore(0.016)
 		_check(absf(wrapf(planet_scene.camera.rotation - (test_angle + PI * 0.5), -PI, PI)) < 0.001, "astronaut upright camera")
+		var astronaut_up: Vector2 = planet_scene.astronaut.global_transform.basis_xform(Vector2.UP).normalized()
+		_check(_screen_direction(planet_scene.camera, astronaut_up).distance_to(Vector2.UP) < 0.01, "astronaut screen upright")
+		_check(_screen_direction(planet_scene.camera, Vector2.from_angle(test_angle + PI * 0.5)).distance_to(Vector2.RIGHT) < 0.01, "surface right input screen right")
+		_check(_screen_direction(planet_scene.camera, Vector2.from_angle(test_angle)).distance_to(Vector2.UP) < 0.01, "surface jump screen up")
 	planet_scene.astronaut.set_polar_state(_game_state.handoff_ship_angle)
 	planet_scene._phase = planet_scene.Phase.EXPLORE
 	planet_scene.try_takeoff()
@@ -153,6 +164,7 @@ func _test_handoff_and_return() -> void:
 		_check(return_planet.scale.is_equal_approx(return_scale), "return planet scale fixed")
 		_check(is_equal_approx(return_planet.rotation, return_rotation), "return planet rotation fixed")
 	_check(return_space._phase == return_space.Phase.PLAYING, "return completes")
+	_check(absf(wrapf(return_space.camera.rotation, -PI, PI)) < 0.001, "return camera rotation reset")
 	_check(return_space.hud.show_navigation, "distance HUD restored after return")
 	_check(return_space.ship.velocity.dot(Vector2.from_angle(return_space._return_angle)) > 0.0, "outward return velocity")
 	return_space.queue_free()
