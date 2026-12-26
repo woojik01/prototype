@@ -455,7 +455,6 @@ func _physics_process(delta: float) -> void:
 	_check_obstacle_collisions()
 	if _phase == Phase.PLAYING:
 		_check_landing()
-	_update_environment(delta)
 	GameState.fuel = ship.fuel
 	GameState.hull = ship.hull
 
