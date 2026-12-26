@@ -1,12 +1,12 @@
 class_name GalaxyGenerator
 extends RefCounted
 
-const SYSTEM_COUNT := 16
-const MAP_RADIUS := 110.0
-const MIN_SYSTEM_DISTANCE := 20.0
-const WARP_RANGE := 42.0
-const START_DISTANCE_MIN := 70.0
-const START_DISTANCE_MAX := 85.0
+const SYSTEM_COUNT := Tuning.GALAXY_SYSTEM_COUNT
+const MAP_RADIUS := Tuning.GALAXY_MAP_RADIUS
+const MIN_SYSTEM_DISTANCE := Tuning.GALAXY_MIN_SYSTEM_DISTANCE
+const WARP_RANGE := Tuning.GALAXY_WARP_RANGE
+const START_DISTANCE_MIN := Tuning.GALAXY_START_DISTANCE_MIN
+const START_DISTANCE_MAX := Tuning.GALAXY_START_DISTANCE_MAX
 const STAR_NAMES := [
 	"아스트라", "노바린", "세라", "오리온", "베일", "루멘", "카이라", "솔렌",
 	"미라", "테온", "아벨", "리오나", "에덴", "코르", "나이라", "제피르",
