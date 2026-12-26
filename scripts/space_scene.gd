@@ -256,6 +256,10 @@ func _update_warp(delta: float) -> void:
 		_collision_invulnerability = 1.0
 		var arrived := GameState.get_system_by_id(GameState.current_system_id)
 		hud.show_notice("%s 항성계 · %s" % [String(arrived.name), _system_type_label(String(arrived.type))])
+	else:
+		ship.control_enabled = true
+		ship.velocity = Vector2.ZERO
+		hud.show_notice("워프 실패: 현재 항성계 유지")
 	_phase = Phase.PLAYING
 	_warp_effect.visible = false
 	_warp_target_id = ""
