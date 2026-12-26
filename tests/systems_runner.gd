@@ -212,7 +212,7 @@ func _test_space_panel() -> void:
 	_game_state.gain_resource("methane", 1)
 	scene.ship.fuel = 50.0
 	_game_state.fuel = 50.0
-	scene._craft_recipe(1)
+	scene._crafting_panel._rows[1].pressed.emit()
 	_check(absf(scene.ship.fuel - 65.0) < 0.001, "space crafting updates ship fuel immediately")
 	_check(_game_state.get_resource_count("methane") == 0, "space crafting consumes methane")
 	scene._input(craft_event)
