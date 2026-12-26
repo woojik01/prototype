@@ -116,6 +116,7 @@ func _system_generation_config(system: Dictionary, index: int) -> Dictionary:
 			"mixed":
 				counts = {"iron_ore": 4, "methane": 4, "ice": 4}
 				config["moon_count"] = 6
+				config["comet_count"] = 0
 				config["derelict_count"] = 2
 				config["nebula_count"] = 1
 			"ruin":
