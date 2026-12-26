@@ -437,7 +437,7 @@ func _physics_process(delta: float) -> void:
 	_check_obstacle_collisions()
 	if _phase == Phase.PLAYING:
 		_check_landing()
-	_update_environment()
+	_update_environment(delta)
 	GameState.fuel = ship.fuel
 	GameState.hull = ship.hull
 
@@ -895,7 +895,7 @@ func restart() -> void:
 	resource_hud.visible = true
 	_result_root.visible = false
 	_apply_input_mode()
-	_update_environment()
+	_update_environment(delta)
 
 
 func _show_game_over(approach: float, result: Planet.LandingResult) -> void:
