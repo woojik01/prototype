@@ -3,6 +3,11 @@ extends Node
 signal scene_change_requested(scene_name: String)
 signal resource_gained(resource_id: String, amount: int)
 signal resources_reset
+signal resource_counts_changed
+signal oxygen_changed(value: float)
+signal stats_changed
+signal rescue_requested
+signal craft_completed(recipe_index: int, feedback: String)
 
 const ShipScript = preload("res://scripts/ship.gd")
 const PlanetDataScript = preload("res://scripts/planet_data.gd")
@@ -14,6 +19,8 @@ const PLANET_SCENE_PATH := "res://scenes/planet_scene.tscn"
 
 var fuel := ShipScript.MAX_FUEL
 var hull := ShipScript.MAX_HULL
+var oxygen := Tuning.OXYGEN_START
+var player_in_ship := true
 var current_planet := 0
 var last_landing_result := -1
 var returning_to_space := false
@@ -36,13 +43,15 @@ func _ready() -> void:
 	planets.clear()
 	for d in PlanetDataScript.DEFAULTS:
 		planets.append(PlanetDataScript.new(d))
-	reset_resource_progress()
+	reset_progress()
 	scene_change_requested.connect(_on_scene_change_requested)
 
 
 func reset_progress() -> void:
 	fuel = ShipScript.MAX_FUEL
 	hull = ShipScript.MAX_HULL
+	oxygen = Tuning.OXYGEN_START
+	player_in_ship = true
 	current_planet = 0
 	last_landing_result = -1
 	returning_to_space = false
@@ -54,6 +63,8 @@ func reset_progress() -> void:
 	handoff_contact_screen = Vector2(0.0, 129.6)
 	handoff_starfield_focus = Vector2.ZERO
 	reset_resource_progress()
+	oxygen_changed.emit(oxygen)
+	stats_changed.emit()
 
 
 func resource_node_key(planet_id: String, node_index: int) -> String:
@@ -69,6 +80,7 @@ func gain_resource(resource_id: String, amount: int = 1) -> void:
 		return
 	resource_counts[resource_id] = get_resource_count(resource_id) + amount
 	resource_gained.emit(resource_id, amount)
+	resource_counts_changed.emit()
 
 
 func get_resource_node_state(planet_id: String, node_index: int) -> Dictionary:
@@ -93,6 +105,112 @@ func reset_resource_progress() -> void:
 		for i in angles.size():
 			resource_node_states[resource_node_key(planet.id, i)] = {"remaining": ResourceNodeScript.RESOURCES_PER_NODE}
 	resources_reset.emit()
+	resource_counts_changed.emit()
+
+
+func get_stat_value(stat_id: String) -> float:
+	match stat_id:
+		"oxygen":
+			return oxygen
+		"fuel":
+			return fuel
+		"hull":
+			return hull
+		_:
+			return 0.0
+
+
+func get_stat_max(stat_id: String) -> float:
+	match stat_id:
+		"oxygen":
+			return Tuning.OXYGEN_MAX
+		"fuel":
+			return ShipScript.MAX_FUEL
+		"hull":
+			return ShipScript.MAX_HULL
+		_:
+			return 0.0
+
+
+func set_oxygen(value: float) -> void:
+	oxygen = clampf(value, 0.0, Tuning.OXYGEN_MAX)
+	oxygen_changed.emit(oxygen)
+
+
+func restore_stat(stat_id: String, amount: float) -> float:
+	var before := get_stat_value(stat_id)
+	var maximum := get_stat_max(stat_id)
+	if maximum <= 0.0:
+		return 0.0
+	match stat_id:
+		"oxygen":
+			oxygen = clampf(oxygen + amount, 0.0, maximum)
+		"fuel":
+			fuel = clampf(fuel + amount, 0.0, maximum)
+		"hull":
+			hull = clampf(hull + amount, 0.0, maximum)
+		_:
+			return 0.0
+	stats_changed.emit()
+	if stat_id == "oxygen":
+		oxygen_changed.emit(oxygen)
+	return get_stat_value(stat_id) - before
+
+
+func drain_oxygen(delta: float, active: bool) -> void:
+	if not active or delta <= 0.0:
+		return
+	if oxygen <= 0.0:
+		rescue_from_oxygen_depletion()
+		return
+	oxygen = maxf(oxygen - Tuning.OXYGEN_DRAIN_RATE * delta, 0.0)
+	oxygen_changed.emit(oxygen)
+	if oxygen <= 0.0:
+		rescue_from_oxygen_depletion()
+
+
+func rescue_from_oxygen_depletion() -> void:
+	if oxygen > 0.0:
+		return
+	oxygen = Tuning.OXYGEN_EMERGENCY
+	for resource_id in ResourceCatalogScript.IDS:
+		resource_counts[resource_id] = int(floor(float(get_resource_count(resource_id)) / 2.0))
+	resource_counts_changed.emit()
+	oxygen_changed.emit(oxygen)
+	rescue_requested.emit()
+
+
+func can_open_crafting(distance_to_ship: float) -> bool:
+	return player_in_ship or distance_to_ship <= Tuning.SHIP_INTERACT_RANGE
+
+
+func crafting_unavailable_reason(recipe_index: int) -> String:
+	if recipe_index < 0 or recipe_index >= Tuning.CRAFTING_RECIPES.size():
+		return "제작할 수 없음"
+	var recipe: Dictionary = Tuning.CRAFTING_RECIPES[recipe_index]
+	var resource_id := String(recipe["resource_id"])
+	if get_resource_count(resource_id) < int(recipe["resource_amount"]):
+		return "재료 부족"
+	var stat_id := String(recipe["stat"])
+	if get_stat_value(stat_id) >= get_stat_max(stat_id) - 0.001:
+		return "게이지 가득 참"
+	return ""
+
+
+func craft_recipe(recipe_index: int) -> Dictionary:
+	var reason := crafting_unavailable_reason(recipe_index)
+	if not reason.is_empty():
+		return {"success": false, "reason": reason}
+	var recipe: Dictionary = Tuning.CRAFTING_RECIPES[recipe_index]
+	var resource_id := String(recipe["resource_id"])
+	var resource_amount := int(recipe["resource_amount"])
+	resource_counts[resource_id] = get_resource_count(resource_id) - resource_amount
+	var stat_id := String(recipe["stat"])
+	var restored := restore_stat(stat_id, float(recipe["restore"]))
+	var feedback := String(recipe["feedback"])
+	resource_counts_changed.emit()
+	craft_completed.emit(recipe_index, feedback)
+	return {"success": true, "feedback": feedback, "restored": restored}
 
 
 func request_planet_scene() -> void:
@@ -122,6 +240,7 @@ func _setup_input_actions() -> void:
 	_add_key_action("interact", [KEY_E])
 	_add_key_action("mine", [KEY_F])
 	_add_key_action("brake", [KEY_SPACE, KEY_SHIFT])
+	_add_key_action("craft", [KEY_C])
 
 
 func _add_key_action(action: StringName, keys: Array) -> void:

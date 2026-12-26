@@ -2,6 +2,7 @@ extends Node2D
 
 const ImpactEffect = preload("res://scripts/impact_effect.gd")
 const UIStyle = preload("res://scripts/ui_style.gd")
+const CraftingPanelScript = preload("res://scripts/crafting_panel.gd")
 const SHIP_START := Vector2(200, 360)
 const RETURN_GRACE := 2.0
 
@@ -26,6 +27,9 @@ var _phase := Phase.PLAYING
 var _landing_grace := 0.0
 var _brake_button_pressed := false
 var _brake_button: Button
+var _craft_button: Button
+var _crafting_panel: Control
+var _crafting_layer: CanvasLayer
 var _touch_input_active := false
 
 var _transition_t := 0.0
@@ -68,6 +72,7 @@ var _result_detail: Label
 
 func _ready() -> void:
 	_touch_input_active = OS.has_feature("mobile")
+	GameState.player_in_ship = true
 	_build_planets()
 	hud.bind(ship, _planets, camera)
 	hud.show_navigation = true
@@ -75,6 +80,8 @@ func _ready() -> void:
 	hud.modulate.a = 1.0
 	_build_result_screen()
 	_build_brake_button()
+	_build_craft_button()
+	_build_crafting_panel()
 	_result_root.visible = false
 	resource_hud.visible = true
 	resource_hud.modulate.a = 1.0
@@ -97,6 +104,15 @@ func _input(event: InputEvent) -> void:
 		_set_touch_input(true)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		_set_touch_input(false)
+		if event.is_action_pressed("craft"):
+			_toggle_crafting()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_ESCAPE and _is_crafting_open():
+			_close_crafting()
+			get_viewport().set_input_as_handled()
+		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_3:
+			_craft_recipe(event.keycode - KEY_1)
+			get_viewport().set_input_as_handled()
 
 
 func _set_touch_input(value: bool) -> void:
@@ -107,11 +123,93 @@ func _set_touch_input(value: bool) -> void:
 
 
 func _apply_input_mode() -> void:
-	var playing := _phase == Phase.PLAYING
+	var playing := _phase == Phase.PLAYING and not _is_crafting_open()
 	if joystick != null:
 		joystick.visible = _touch_input_active and playing
 	if _brake_button != null:
 		_brake_button.visible = _touch_input_active and playing
+	if _craft_button != null:
+		_craft_button.visible = _touch_input_active and playing and GameState.player_in_ship
+
+
+func _is_crafting_open() -> bool:
+	return _crafting_panel != null and _crafting_panel.visible
+
+
+func _toggle_crafting() -> void:
+	if _phase != Phase.PLAYING:
+		return
+	if _is_crafting_open():
+		_close_crafting()
+	elif GameState.player_in_ship:
+		_open_crafting()
+
+
+func _open_crafting() -> void:
+	if _is_crafting_open() or not GameState.player_in_ship:
+		return
+	ship.set_stick(Vector2.ZERO)
+	ship.braking = false
+	ship.thrusting = false
+	_crafting_panel.open_panel()
+	_apply_input_mode()
+
+
+func _close_crafting() -> void:
+	if _crafting_panel == null:
+		return
+	_crafting_panel.close_panel()
+	_apply_input_mode()
+
+
+func _craft_recipe(recipe_index: int) -> void:
+	if not _is_crafting_open():
+		return
+	GameState.fuel = ship.fuel
+	GameState.hull = ship.hull
+	var result := GameState.craft_recipe(recipe_index)
+	ship.fuel = GameState.fuel
+	ship.hull = GameState.hull
+	if bool(result["success"]):
+		_crafting_panel.show_feedback(String(result["feedback"]))
+	else:
+		_crafting_panel.show_feedback(String(result["reason"]))
+	_crafting_panel.refresh()
+
+
+func _build_craft_button() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	_craft_button = Button.new()
+	_craft_button.text = "제작"
+	_craft_button.focus_mode = Control.FOCUS_NONE
+	_craft_button.custom_minimum_size = Vector2(144, 56)
+	var font := _make_korean_font()
+	_craft_button.add_theme_font_override("font", font)
+	_craft_button.add_theme_font_size_override("font_size", 20)
+	UIStyle.style_button(_craft_button)
+	layer.add_child(_craft_button)
+	_craft_button.anchor_left = 1.0
+	_craft_button.anchor_right = 1.0
+	_craft_button.anchor_top = 1.0
+	_craft_button.anchor_bottom = 1.0
+	_craft_button.offset_left = -164.0
+	_craft_button.offset_right = -20.0
+	_craft_button.offset_top = -164.0
+	_craft_button.offset_bottom = -108.0
+	_craft_button.pressed.connect(_toggle_crafting)
+	_craft_button.visible = false
+
+
+func _build_crafting_panel() -> void:
+	_crafting_layer = CanvasLayer.new()
+	_crafting_layer.layer = 8
+	add_child(_crafting_layer)
+	_crafting_panel = CraftingPanelScript.new()
+	_crafting_layer.add_child(_crafting_panel)
+	_crafting_panel.craft_requested.connect(_craft_recipe)
+	_crafting_panel.close_requested.connect(_close_crafting)
 
 
 func _build_planets() -> void:
@@ -135,6 +233,11 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _is_crafting_open():
+		ship.set_stick(Vector2.ZERO)
+		ship.braking = false
+		ship.thrusting = false
+		return
 	if _phase != Phase.PLAYING:
 		return
 	_landing_grace = maxf(_landing_grace - delta, 0.0)
@@ -145,6 +248,8 @@ func _physics_process(delta: float) -> void:
 		planet.apply_atmosphere_drag(ship, delta)
 	ship.integrate(delta)
 	_check_landing()
+	GameState.fuel = ship.fuel
+	GameState.hull = ship.hull
 
 
 func _read_input_direction() -> Vector2:
@@ -194,12 +299,14 @@ func _on_landing(index: int, result: Planet.LandingResult, approach: float) -> v
 		_show_game_over(approach, result)
 		return
 	GameState.current_planet = index
+	GameState.player_in_ship = false
 	GameState.last_landing_result = result
 	GameState.returning_to_space = false
 	_start_transition(planet, result, approach)
 
 
 func _start_transition(planet: Planet, result: Planet.LandingResult, approach: float) -> void:
+	_close_crafting()
 	_phase = Phase.TRANSITION
 	_transition_t = 0.0
 	_transition_planet = planet
@@ -308,6 +415,7 @@ func _finish_transition() -> void:
 	_transition_planet.render_zoom = _end_render_zoom
 	_transition_planet.landmark_scale = _end_landmark_scale
 	_transition_planet.queue_redraw()
+	_close_crafting()
 	hud.visible = false
 	resource_hud.visible = false
 	_apply_input_mode()
@@ -392,6 +500,7 @@ func _finish_return_transition() -> void:
 	ship.braking = false
 	_landing_grace = RETURN_GRACE
 	GameState.returning_to_space = false
+	GameState.player_in_ship = true
 	hud.show_navigation = true
 	hud.modulate.a = 1.0
 	hud.visible = true
@@ -421,6 +530,7 @@ func _is_skip_event(event: InputEvent) -> bool:
 
 
 func restart() -> void:
+	_close_crafting()
 	GameState.reset_progress()
 	for planet in _planets:
 		planet.reset()

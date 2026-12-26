@@ -8,6 +8,7 @@ const GAUGE_WIDTH := 440.0
 const GAUGE_HEIGHT := 22.0
 const GAUGE_MAX := 520.0
 const EDGE_MARGIN := 42.0
+const STAT_PANEL_HEIGHT := 174.0
 
 var ship: Ship
 var planets: Array = []
@@ -53,19 +54,27 @@ func display_approach(approach: float) -> float:
 	return maxf(approach, 0.0)
 
 
+func oxygen_warning_active() -> bool:
+	return GameState.oxygen <= Tuning.OXYGEN_LOW_THRESHOLD
+
+
 func _process(_delta: float) -> void:
 	queue_redraw()
 
 
 func _draw() -> void:
-	if ship == null or planets.is_empty() or camera == null or _font == null:
+	if ship == null or camera == null or _font == null:
 		return
 	var viewport_size := get_viewport_rect().size
 	var w := size.x if size.x > 0.0 else viewport_size.x
 	var h := size.y if size.y > 0.0 else viewport_size.y
-	UIStyle.draw_panel(self, Rect2(8, 8, BAR_WIDTH + 16, 116), 14)
+	UIStyle.draw_panel(self, Rect2(8, 8, BAR_WIDTH + 16, STAT_PANEL_HEIGHT), 14)
 	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / Ship.MAX_FUEL, int(ship.fuel), Color(0.35, 0.62, 0.88))
 	_draw_stat_bar(Vector2(16, 72), "선체", ship.hull / Ship.MAX_HULL, int(ship.hull), Color(0.42, 0.76, 0.55))
+	var oxygen_color := Color(0.90, 0.30, 0.32) if oxygen_warning_active() else Color(0.35, 0.75, 0.88)
+	_draw_stat_bar(Vector2(16, 130), "산소", GameState.oxygen / Tuning.OXYGEN_MAX, int(GameState.oxygen), oxygen_color)
+	if oxygen_warning_active():
+		UIStyle.draw_text(self, _font, Vector2(BAR_WIDTH + 28, 154), "산소 부족", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1.0, 0.42, 0.40))
 	if not show_navigation:
 		return
 	var nearest := nearest_planet()

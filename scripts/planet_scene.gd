@@ -5,7 +5,9 @@ const ResourceNodeScript = preload("res://scripts/resource_node.gd")
 const MiningControllerScript = preload("res://scripts/mining_controller.gd")
 const MiningEffectScript = preload("res://scripts/mining_effect.gd")
 const UIStyle = preload("res://scripts/ui_style.gd")
-const INTERACT_RANGE := 110.0
+const HudScript = preload("res://scripts/hud.gd")
+const CraftingPanelScript = preload("res://scripts/crafting_panel.gd")
+const INTERACT_RANGE := Tuning.SHIP_INTERACT_RANGE
 const VISIBLE_ARC := 1.0
 
 enum Phase {
@@ -47,7 +49,14 @@ var _prompt_panel: PanelContainer
 var _name_panel: PanelContainer
 var _jump_button: Button
 var _interact_button: Button
+var _craft_button: Button
 var _touch_input_active := false
+var _status_hud: Control
+var _status_layer: CanvasLayer
+var _crafting_panel: Control
+var _crafting_layer: CanvasLayer
+var _notice_label: Label
+var _notice_time := 0.0
 var _dust: Node2D
 var _ui_layer: CanvasLayer
 var _resource_nodes: Array = []
@@ -65,6 +74,7 @@ var _pickup_duration := 1.0
 
 func _ready() -> void:
 	_touch_input_active = OS.has_feature("mobile")
+	GameState.player_in_ship = false
 	data = GameState.planets[GameState.current_planet]
 	_landing_angle = fposmod(GameState.handoff_ship_angle, TAU)
 	_focus_angle = fposmod(GameState.handoff_angle, TAU)
@@ -85,8 +95,12 @@ func _ready() -> void:
 	_build_resource_nodes()
 	_place_ship()
 	_build_ui()
+	_build_status_hud()
+	_build_crafting_panel()
 	_build_mining_system()
-	resource_hud.panel_offset = Vector2(16, 68)
+	if not GameState.rescue_requested.is_connected(_on_rescue_requested):
+		GameState.rescue_requested.connect(_on_rescue_requested)
+	resource_hud.panel_offset = Vector2(16, 242)
 	resource_hud.set_active_planet(GameState.current_planet)
 	resource_hud.visible = false
 	_ui_layer.visible = false
@@ -96,11 +110,43 @@ func _ready() -> void:
 	_spawn_landing_dust()
 
 
+func _build_status_hud() -> void:
+	_status_layer = CanvasLayer.new()
+	_status_layer.layer = 2
+	add_child(_status_layer)
+	_status_hud = HudScript.new()
+	_status_hud.show_navigation = false
+	_status_layer.add_child(_status_hud)
+	_status_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_status_hud.offset_top = 52.0
+	_status_hud.bind(ship, [], camera)
+	_status_hud.visible = false
+
+
+func _build_crafting_panel() -> void:
+	_crafting_layer = CanvasLayer.new()
+	_crafting_layer.layer = 8
+	add_child(_crafting_layer)
+	_crafting_panel = CraftingPanelScript.new()
+	_crafting_layer.add_child(_crafting_panel)
+	_crafting_panel.craft_requested.connect(_craft_recipe)
+	_crafting_panel.close_requested.connect(_close_crafting)
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		_set_touch_input(true)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		_set_touch_input(false)
+		if event.is_action_pressed("craft"):
+			_toggle_crafting()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_ESCAPE and _is_crafting_open():
+			_close_crafting()
+			get_viewport().set_input_as_handled()
+		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_3:
+			_craft_recipe(event.keycode - KEY_1)
+			get_viewport().set_input_as_handled()
 
 
 func _set_touch_input(value: bool) -> void:
@@ -112,13 +158,15 @@ func _set_touch_input(value: bool) -> void:
 
 
 func _apply_input_mode() -> void:
-	var exploring := _phase == Phase.EXPLORE
+	var exploring := _phase == Phase.EXPLORE and not _is_crafting_open()
 	if joystick != null:
 		joystick.visible = _touch_input_active and exploring
 	if _jump_button != null:
 		_jump_button.visible = _touch_input_active and exploring
 	if _interact_button != null:
 		_interact_button.visible = _touch_input_active and exploring
+	if _craft_button != null:
+		_craft_button.visible = _touch_input_active and exploring and _can_craft_here()
 
 
 func _build_resource_nodes() -> void:
@@ -209,7 +257,12 @@ func _spawn_landing_dust() -> void:
 	effect.setup(data.surface_color2, count, speed, data.terrain_seed + 91)
 
 
+func _oxygen_drain_active() -> bool:
+	return _phase == Phase.EXPLORE and astronaut.physics_enabled and not _is_crafting_open() and not GameState.player_in_ship
+
+
 func _process(delta: float) -> void:
+	var drain_active := _oxygen_drain_active()
 	match _phase:
 		Phase.LANDING:
 			_update_landing(delta)
@@ -217,10 +270,12 @@ func _process(delta: float) -> void:
 			_update_explore(delta)
 		Phase.TAKEOFF:
 			_update_takeoff(delta)
+	GameState.drain_oxygen(delta, drain_active)
 	_update_sky()
 	_update_prompt()
 	_update_mining_visual()
 	_update_pickup(delta)
+	_update_notice(delta)
 	queue_redraw()
 
 
@@ -243,6 +298,7 @@ func _finish_landing() -> void:
 	_mining_controller.set_enabled(true)
 	_explore_blend = 0.0
 	_ui_layer.visible = true
+	_status_hud.visible = true
 	resource_hud.visible = true
 	_apply_input_mode()
 
@@ -256,6 +312,11 @@ func _update_explore(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _is_crafting_open():
+		_mining_input = 0.0
+		astronaut.move_axis = 0.0
+		_jump_button_requested = false
+		return
 	if _phase != Phase.EXPLORE:
 		_mining_input = 0.0
 		return
@@ -279,24 +340,110 @@ func _read_move_axis() -> float:
 	return axis
 
 
+func _is_crafting_open() -> bool:
+	return _crafting_panel != null and _crafting_panel.visible
+
+
+func _can_craft_here() -> bool:
+	if astronaut == null or ship == null:
+		return false
+	return GameState.can_open_crafting(astronaut.position.distance_to(ship.position))
+
+
+func _toggle_crafting() -> void:
+	if _phase != Phase.EXPLORE:
+		return
+	if _is_crafting_open():
+		_close_crafting()
+		return
+	if not _can_craft_here():
+		_show_notice("제작은 우주선 근처에서만 가능")
+		return
+	_open_crafting()
+
+
+func _open_crafting() -> void:
+	if _is_crafting_open() or not _can_craft_here():
+		return
+	_mining_controller.cancel()
+	_mining_button_pressed = false
+	_jump_button_requested = false
+	astronaut.move_axis = 0.0
+	_crafting_panel.open_panel()
+	_apply_input_mode()
+	_update_prompt()
+
+
+func _close_crafting() -> void:
+	if _crafting_panel == null:
+		return
+	_crafting_panel.close_panel()
+	_apply_input_mode()
+	_update_prompt()
+
+
+func _craft_recipe(recipe_index: int) -> void:
+	if not _is_crafting_open():
+		return
+	var result := GameState.craft_recipe(recipe_index)
+	ship.fuel = GameState.fuel
+	ship.hull = GameState.hull
+	if bool(result["success"]):
+		_crafting_panel.show_feedback(String(result["feedback"]))
+	else:
+		_crafting_panel.show_feedback(String(result["reason"]))
+	_crafting_panel.refresh()
+
+
+func _show_notice(message: String) -> void:
+	if _notice_label == null:
+		return
+	_notice_label.text = message
+	_notice_time = 2.5
+	_notice_label.visible = true
+	_update_notice(0.0)
+
+
+func _update_notice(delta: float) -> void:
+	if _notice_time <= 0.0:
+		return
+	_notice_time = maxf(_notice_time - delta, 0.0)
+	if _notice_time <= 0.0:
+		_notice_label.visible = false
+		return
+	var viewport_size := get_viewport_rect().size
+	var label_size := _notice_label.get_combined_minimum_size()
+	label_size.x = maxf(label_size.x, 420.0)
+	_notice_label.size = label_size
+	_notice_label.position = Vector2((viewport_size.x - label_size.x) * 0.5, 76.0)
+	_notice_label.modulate.a = clampf(_notice_time * 2.0, 0.0, 1.0)
+
+
 func _update_prompt() -> void:
 	if _prompt == null or _mining_button == null or _prompt_panel == null:
 		return
-	if _phase != Phase.EXPLORE:
+	if _phase != Phase.EXPLORE or _is_crafting_open():
 		_prompt.visible = false
 		_prompt_panel.visible = false
 		_mining_button.visible = false
+		if _craft_button != null:
+			_craft_button.visible = false
 		_mining_button_pressed = false
 		return
 	var node: ResourceNode = _mining_controller.current_node
 	var can_mine := node != null and not node.is_depleted() and astronaut.on_floor
 	var can_takeoff := astronaut.position.distance_to(ship.position) <= INTERACT_RANGE
+	var can_craft := _can_craft_here()
 	var lines: Array[String] = []
 	if can_mine:
 		lines.append("[채굴] 길게 누르기" if _is_touch_layout() else "[F] 길게 눌러 채굴")
 	if can_takeoff:
 		lines.append("[이륙]" if _is_touch_layout() else "[E] 이륙")
+	if can_craft:
+		lines.append("[제작] 패널" if _is_touch_layout() else "[C] 제작")
 	_mining_button.visible = can_mine and _touch_input_active
+	if _craft_button != null:
+		_craft_button.visible = can_craft and _touch_input_active
 	if lines.is_empty():
 		_prompt.visible = false
 		_prompt_panel.visible = false
@@ -351,7 +498,7 @@ func _update_mining_visual() -> void:
 	if _mining_progress_bar != null:
 		var ratio := _mining_controller.get_progress_ratio() if _mining_controller != null else 0.0
 		_mining_progress_bar.value = ratio * 100.0
-		_mining_progress_bar.visible = _touch_input_active and _phase == Phase.EXPLORE and (ratio > 0.001 or _mining_button_pressed)
+		_mining_progress_bar.visible = _touch_input_active and _phase == Phase.EXPLORE and not _is_crafting_open() and (ratio > 0.001 or _mining_button_pressed)
 
 
 func _on_resource_collected(node: ResourceNode, _resource_id: String) -> void:
@@ -391,10 +538,13 @@ func _update_pickup(delta: float) -> void:
 
 
 func try_takeoff() -> void:
-	if _phase != Phase.EXPLORE:
+	if _phase != Phase.EXPLORE or _is_crafting_open():
 		return
 	if astronaut.position.distance_to(ship.position) > INTERACT_RANGE:
 		return
+	GameState.fuel = ship.fuel
+	GameState.hull = ship.hull
+	GameState.player_in_ship = true
 	_phase = Phase.TAKEOFF
 	_mining_controller.set_enabled(false)
 	_mining_button.visible = false
@@ -403,6 +553,7 @@ func try_takeoff() -> void:
 	_pickup_label.visible = false
 	_pickup_time = 0.0
 	resource_hud.visible = false
+	_status_hud.visible = false
 	_ui_layer.visible = false
 	_apply_input_mode()
 	_takeoff_t = 0.0
@@ -414,6 +565,22 @@ func try_takeoff() -> void:
 	astronaut.move_axis = 0.0
 	_prompt.visible = false
 	ship.thrusting = true
+
+
+func _on_rescue_requested() -> void:
+	if _phase != Phase.EXPLORE:
+		return
+	_close_crafting()
+	_mining_controller.cancel()
+	GameState.player_in_ship = false
+	astronaut.set_polar_state(_landing_angle)
+	astronaut.physics_enabled = true
+	astronaut.visible = true
+	astronaut.modulate.a = 1.0
+	_focus_angle = astronaut.theta
+	_set_camera_for_focus(_focus_angle, 1.0)
+	_apply_input_mode()
+	_show_notice("산소 고갈: 우주선으로 구조됨")
 
 
 func _update_takeoff(delta: float) -> void:
@@ -700,6 +867,14 @@ func _build_ui() -> void:
 	_mining_button.add_child(_mining_progress_bar)
 	_mining_progress_bar.visible = false
 	_mining_button.visible = false
+	_craft_button = _make_touch_button("제작", font, -300.0)
+	_craft_button.pressed.connect(_toggle_crafting)
+	_craft_button.visible = false
+	_notice_label = UIStyle.make_label("", font, 18)
+	_notice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice_label.size = Vector2(520, 36)
+	_ui_layer.add_child(_notice_label)
+	_notice_label.visible = false
 	_pickup_label = UIStyle.make_label("", font, 22)
 	_pickup_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pickup_label.size = Vector2(240, 40)
@@ -729,12 +904,13 @@ func _make_touch_button(text_value: String, font: Font, top: float) -> Button:
 
 
 func _on_jump_pressed() -> void:
-	if _phase == Phase.EXPLORE:
+	if _phase == Phase.EXPLORE and not _is_crafting_open():
 		_jump_button_requested = true
 
 
 func _on_mining_button_down() -> void:
-	_mining_button_pressed = true
+	if not _is_crafting_open():
+		_mining_button_pressed = true
 
 
 func _on_mining_button_up() -> void:
