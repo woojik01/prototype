@@ -82,7 +82,16 @@ func approach_speed(ship_velocity: Vector2, ship_position: Vector2) -> float:
 	var to_planet := position - ship_position
 	if to_planet.length_squared() <= 0.0001:
 		return 0.0
-	return ship_velocity.dot(to_planet.normalized())
+	var relative_velocity := ship_velocity - (data.velocity if data != null else Vector2.ZERO)
+	return relative_velocity.dot(to_planet.normalized())
+
+
+func advance_comet(delta: float) -> Vector2:
+	if data == null or data.body_type != "comet":
+		return Vector2.ZERO
+	var motion := data.advance_comet(delta)
+	position = data.space_position
+	return motion
 
 
 func judge(approach: float) -> LandingResult:
@@ -139,6 +148,8 @@ func _draw() -> void:
 		return
 	var r := data.radius
 	var inverse_zoom := 1.0 / maxf(render_zoom, 0.001)
+	if data.body_type == "comet":
+		_draw_comet_tail(r)
 	draw_circle(Vector2.ZERO, r, data.surface_color)
 	_draw_space_surface(r)
 	if _lod >= 1:
@@ -148,6 +159,19 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, r - 1.5 * inverse_zoom, 0.0, TAU, 128, Color(data.surface_color2, 0.72), 1.6 * inverse_zoom)
 	draw_arc(Vector2.ZERO, r * 1.035, 0.0, TAU, 128, Color(data.atmosphere_color, 0.07), 10.0 * inverse_zoom)
 	draw_arc(Vector2.ZERO, r * 1.065, 0.0, TAU, 128, Color(data.atmosphere_color, 0.38), 1.4 * inverse_zoom)
+
+
+func _draw_comet_tail(r: float) -> void:
+	var tail_direction := data.space_position.normalized()
+	if tail_direction.length_squared() < 0.001:
+		tail_direction = Vector2.RIGHT
+	var side := Vector2(-tail_direction.y, tail_direction.x)
+	draw_colored_polygon(PackedVector2Array([
+		-tail_direction * r * 0.35 + side * r * 0.42,
+		tail_direction * r * 4.2,
+		-tail_direction * r * 0.35 - side * r * 0.42,
+	]), Color(data.surface_color2, 0.10))
+	draw_line(-tail_direction * r * 0.2, tail_direction * r * 3.4, Color(data.surface_color2, 0.20), 3.0)
 
 
 func _draw_space_surface(r: float) -> void:

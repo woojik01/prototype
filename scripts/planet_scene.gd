@@ -27,6 +27,7 @@ enum Phase {
 @onready var resource_hud: Control = $ResourceHUDLayer/ResourceHUD
 
 var data: PlanetData
+var _comet_travel := Vector2.ZERO
 
 var _phase := Phase.LANDING
 var _landing_angle := 0.0
@@ -75,7 +76,7 @@ var _pickup_duration := 1.0
 func _ready() -> void:
 	_touch_input_active = OS.has_feature("mobile")
 	GameState.player_in_ship = false
-	data = GameState.planets[GameState.current_planet]
+	data = GameState.landable_bodies[GameState.current_planet]
 	_landing_angle = fposmod(GameState.handoff_ship_angle, TAU)
 	_focus_angle = fposmod(GameState.handoff_angle, TAU)
 	_contact_screen = GameState.handoff_contact_screen
@@ -108,6 +109,8 @@ func _ready() -> void:
 	_set_camera_for_focus(_focus_angle, 1.0)
 	sky.atmosphere_strength = 0.85
 	_spawn_landing_dust()
+	if data.body_type == "comet":
+		_show_notice("혜성 · 산소 소모 빠름")
 
 
 func _build_status_hud() -> void:
@@ -171,7 +174,7 @@ func _apply_input_mode() -> void:
 
 func _build_resource_nodes() -> void:
 	_resource_nodes.clear()
-	var angles := ResourceNodeScript.generate_angles(data.terrain_seed)
+	var angles := ResourceNodeScript.generate_angles(data.terrain_seed, maxi(data.node_count, 1))
 	for i in angles.size():
 		var node := ResourceNodeScript.new()
 		resource_nodes_root.add_child(node)
@@ -263,6 +266,7 @@ func _oxygen_drain_active() -> bool:
 
 func _process(delta: float) -> void:
 	var drain_active := _oxygen_drain_active()
+	_advance_comet_surface(delta)
 	match _phase:
 		Phase.LANDING:
 			_update_landing(delta)
@@ -270,13 +274,22 @@ func _process(delta: float) -> void:
 			_update_explore(delta)
 		Phase.TAKEOFF:
 			_update_takeoff(delta)
-	GameState.drain_oxygen(delta, drain_active)
+	var oxygen_multiplier := Tuning.COMET_OXYGEN_MULTIPLIER if data.body_type == "comet" else 1.0
+	GameState.drain_oxygen(delta, drain_active, oxygen_multiplier)
 	_update_sky()
 	_update_prompt()
 	_update_mining_visual()
 	_update_pickup(delta)
 	_update_notice(delta)
 	queue_redraw()
+
+
+func _advance_comet_surface(delta: float) -> void:
+	if data == null or data.body_type != "comet" or _phase == Phase.CHANGING:
+		return
+	var motion := data.advance_comet(delta)
+	_comet_travel += motion
+	position = _comet_travel
 
 
 func _update_landing(delta: float) -> void:
@@ -918,13 +931,7 @@ func _on_mining_button_up() -> void:
 
 
 func _kind_text() -> String:
-	match data.kind:
-		PlanetData.Kind.ICE:
-			return "얼음 행성"
-		PlanetData.Kind.METHANE:
-			return "메탄 행성"
-		_:
-			return "암석 행성"
+	return data.kind_text()
 
 
 func _make_korean_font() -> Font:

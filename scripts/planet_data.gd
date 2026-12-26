@@ -30,6 +30,22 @@ var radius: float
 var gravity_scale: float
 var terrain_seed: int
 var space_position: Vector2
+var body_type := "planet"
+var zone := ""
+var orbit_radius := 0.0
+var orbit_angle := 0.0
+var parent_id := ""
+var landable := true
+var dockable := false
+var collidable := false
+var node_count := 9
+var reward_claimed := false
+var angular_speed := 0.0
+var velocity := Vector2.ZERO
+var shape_seed := 0
+var shape_points := PackedVector2Array()
+var node_states: Dictionary = {}
+var guaranteed := false
 var height_samples := PackedFloat32Array()
 var features: Array = []
 var landmarks: Array = []
@@ -84,11 +100,16 @@ const DEFAULTS := [
 func _init(def: Dictionary = {}) -> void:
 	display_name = def.get("name", "행성")
 	id = str(def.get("id", display_name))
+	body_type = str(def.get("body_type", "planet"))
 	kind = int(def.get("kind", Kind.ROCKY))
 	resource_id = str(def.get("resource", ResourceCatalogScript.for_planet_kind(kind)))
-	var resource_info := ResourceCatalogScript.definition(resource_id)
-	resource_display_name = String(resource_info["display_name"])
-	resource_color = resource_info["color"]
+	if resource_id.is_empty():
+		resource_display_name = ""
+		resource_color = Color(0.62, 0.68, 0.76)
+	else:
+		var resource_info := ResourceCatalogScript.definition(resource_id)
+		resource_display_name = String(resource_info["display_name"])
+		resource_color = resource_info["color"]
 	surface_color = def.get("surface", Color(0.5, 0.5, 0.5))
 	surface_color2 = def.get("surface2", Color(0.8, 0.8, 0.8))
 	accent_color = def.get("accent", Color(1.0, 1.0, 1.0))
@@ -99,14 +120,65 @@ func _init(def: Dictionary = {}) -> void:
 	gravity_scale = float(def.get("gravity", 1.0))
 	terrain_seed = int(def.get("seed", 1))
 	space_position = def.get("pos", Vector2.ZERO)
+	zone = str(def.get("zone", ""))
+	orbit_radius = float(def.get("orbit_radius", 0.0))
+	orbit_angle = float(def.get("orbit_angle", space_position.angle()))
+	parent_id = str(def.get("parent_id", ""))
+	landable = bool(def.get("landable", body_type == "planet" or body_type == "moon" or body_type == "comet"))
+	dockable = bool(def.get("dockable", body_type == "derelict"))
+	collidable = bool(def.get("collidable", body_type == "asteroid" or body_type == "derelict"))
+	node_count = int(def.get("node_count", 9 if landable else 0))
+	reward_claimed = bool(def.get("reward_claimed", false))
+	angular_speed = float(def.get("angular_speed", 0.0))
+	velocity = def.get("velocity", Vector2.ZERO)
+	shape_seed = int(def.get("shape_seed", terrain_seed))
+	shape_points = def.get("shape_points", PackedVector2Array())
+	guaranteed = bool(def.get("guaranteed", false))
 	var initial_landmarks: Array = def.get("landmarks", [])
 	landmarks = initial_landmarks.duplicate(true)
-	if landmarks.is_empty():
+	if landmarks.is_empty() and landable:
 		_set_default_landmarks()
-	_generate_height_samples()
-	_generate_features()
-	_generate_textures()
-	_generate_surface_details()
+	if landable:
+		_generate_height_samples()
+		_generate_features()
+		_generate_textures()
+		_generate_surface_details()
+	else:
+		height_samples.resize(Tuning.SAMPLE_COUNT)
+		height_samples.fill(0.5)
+
+
+func kind_text() -> String:
+	match body_type:
+		"star":
+			return "항성"
+		"moon":
+			return "위성"
+		"comet":
+			return "혜성 · 산소 소모 빠름"
+		"derelict":
+			return "폐우주선"
+		"asteroid":
+			return "소행성"
+		"nebula":
+			return "성운"
+		_:
+			match resource_id:
+				ResourceCatalogScript.ICE:
+					return "얼음 행성"
+				ResourceCatalogScript.METHANE:
+					return "메탄 행성"
+				_:
+					return "철광석 행성"
+
+
+func advance_comet(delta: float) -> Vector2:
+	var previous := space_position
+	if body_type == "comet" and orbit_radius > 0.0:
+		orbit_angle = fposmod(orbit_angle + angular_speed * delta, TAU)
+		space_position = Tuning.UNIVERSE_CENTER + Vector2.from_angle(orbit_angle) * orbit_radius
+		velocity = Vector2.from_angle(orbit_angle + signf(angular_speed) * PI * 0.5) * (orbit_radius * absf(angular_speed))
+	return space_position - previous
 
 
 func sample_height_at(angle: float) -> float:

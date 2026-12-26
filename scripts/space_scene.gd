@@ -3,7 +3,7 @@ extends Node2D
 const ImpactEffect = preload("res://scripts/impact_effect.gd")
 const UIStyle = preload("res://scripts/ui_style.gd")
 const CraftingPanelScript = preload("res://scripts/crafting_panel.gd")
-const SHIP_START := Vector2(200, 360)
+const CelestialBodyScript = preload("res://scripts/celestial_body.gd")
 const RETURN_GRACE := 2.0
 
 enum Phase {
@@ -23,6 +23,12 @@ enum Phase {
 @onready var joystick: Control = $JoystickLayer/VirtualJoystick
 
 var _planets: Array = []
+var _body_nodes: Array = []
+var _scan_bodies: Array = []
+var _star_body: PlanetData
+var _collision_invulnerability := 0.0
+var _current_zone := ""
+var _nebula_active := false
 var _phase := Phase.PLAYING
 var _landing_grace := 0.0
 var _brake_button_pressed := false
@@ -74,7 +80,7 @@ func _ready() -> void:
 	_touch_input_active = OS.has_feature("mobile")
 	GameState.player_in_ship = true
 	_build_planets()
-	hud.bind(ship, _planets, camera)
+	hud.bind(ship, _planets, camera, _scan_bodies)
 	hud.show_navigation = true
 	hud.visible = true
 	hud.modulate.a = 1.0
@@ -92,7 +98,7 @@ func _ready() -> void:
 	if GameState.returning_to_space:
 		_start_return_transition()
 	else:
-		ship.reset(SHIP_START)
+		ship.reset(GameState.ship_start)
 		camera.position = ship.position
 		starfield.focus = camera.position
 	ship.fuel = GameState.fuel
@@ -104,7 +110,10 @@ func _input(event: InputEvent) -> void:
 		_set_touch_input(true)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		_set_touch_input(false)
-		if event.is_action_pressed("craft"):
+		if event.is_action_pressed("mine"):
+			_try_docking()
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("craft"):
 			_toggle_crafting()
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_ESCAPE and _is_crafting_open():
@@ -213,17 +222,35 @@ func _build_crafting_panel() -> void:
 
 
 func _build_planets() -> void:
-	for planet_data in GameState.planets:
-		var planet := Planet.new()
-		planet.setup(planet_data)
-		planet_root.add_child(planet)
-		_planets.append(planet)
+	_planets.clear()
+	_body_nodes.clear()
+	_scan_bodies.clear()
+	for body_data in GameState.bodies:
+		var node: Node2D
+		if body_data.landable:
+			var planet := Planet.new()
+			planet.setup(body_data)
+			node = planet
+			_planets.append(planet)
+			_scan_bodies.append(planet)
+		else:
+			var body := CelestialBodyScript.new()
+			body.setup(body_data)
+			node = body
+			if body_data.dockable:
+				_scan_bodies.append(body)
+		planet_root.add_child(node)
+		_body_nodes.append(node)
+	_star_body = GameState.get_body_by_id("star")
+	hud.bind(ship, _planets, camera, _scan_bodies)
+	queue_redraw()
 
 
 func _process(delta: float) -> void:
 	match _phase:
 		Phase.PLAYING:
 			_follow_ship(delta)
+			_update_environment()
 		Phase.TRANSITION:
 			_update_transition(delta)
 		Phase.RETURN_TRANSITION:
@@ -241,15 +268,160 @@ func _physics_process(delta: float) -> void:
 	if _phase != Phase.PLAYING:
 		return
 	_landing_grace = maxf(_landing_grace - delta, 0.0)
+	_collision_invulnerability = maxf(_collision_invulnerability - delta, 0.0)
+	_advance_comets(delta)
 	ship.set_stick(_read_input_direction())
 	ship.braking = _read_brake()
 	for planet in _planets:
 		ship.apply_acceleration(planet.gravity_at(ship.position), delta)
 		planet.apply_atmosphere_drag(ship, delta)
 	ship.integrate(delta)
-	_check_landing()
+	_constrain_star()
+	_check_obstacle_collisions()
+	if _phase == Phase.PLAYING:
+		_check_landing()
+	_update_environment()
 	GameState.fuel = ship.fuel
 	GameState.hull = ship.hull
+
+
+func _advance_comets(delta: float) -> void:
+	for planet in _planets:
+		if planet.data.body_type == "comet":
+			planet.advance_comet(delta)
+
+
+func _constrain_star() -> void:
+	if _star_body == null:
+		return
+	var offset := ship.position - _star_body.space_position
+	var distance := offset.length()
+	hud.star_warning = distance < Tuning.STAR_WARNING_DISTANCE + Ship.SHIP_RADIUS
+	var minimum := _star_body.radius + Ship.SHIP_RADIUS + 8.0
+	if distance >= minimum:
+		return
+	var normal := offset.normalized() if distance > 0.001 else Vector2.RIGHT
+	ship.position = _star_body.space_position + normal * minimum
+	var inward := ship.velocity.dot(normal)
+	if inward < 0.0:
+		ship.velocity -= normal * inward * 1.35
+	ship.velocity *= 0.72
+	hud.star_warning = true
+
+
+func _check_obstacle_collisions() -> void:
+	for node in _body_nodes:
+		if node is Planet:
+			continue
+		var body_data: PlanetData = node.data
+		if not body_data.collidable:
+			continue
+		var offset: Vector2 = ship.position - node.position
+		var distance: float = offset.length()
+		var minimum: float = body_data.radius + Ship.SHIP_RADIUS
+		if distance >= minimum:
+			continue
+		var normal: Vector2 = offset.normalized() if distance > 0.001 else Vector2.RIGHT
+		ship.position = node.position + normal * minimum
+		var speed := ship.velocity.length()
+		if speed < Tuning.COLLISION_MIN_SPEED:
+			ship.velocity = normal * maxf(speed * 0.5, 20.0)
+			continue
+		if _collision_invulnerability <= 0.0:
+			var damage := clampf((speed - Tuning.COLLISION_MIN_SPEED) * Tuning.COLLISION_DAMAGE_SCALE, 2.0, Tuning.OBSTACLE_COLLISION_DAMAGE_MAX)
+			ship.hull = maxf(ship.hull - damage, 0.0)
+			_collision_invulnerability = Tuning.COLLISION_INVULNERABILITY
+			if ship.hull <= 0.0:
+				GameState.hull = 0.0
+				_phase = Phase.GAME_OVER
+				_show_game_over(speed, Planet.LandingResult.COLLISION)
+				return
+		ship.velocity = normal * maxf(speed * 0.55, 90.0)
+		_landing_grace = maxf(_landing_grace, 0.35)
+
+
+func _nearest_dockable():
+	var best = null
+	var best_distance := INF
+	for node in _scan_bodies:
+		if not node.data.dockable:
+			continue
+		var distance := ship.position.distance_to(node.position)
+		if distance < best_distance:
+			best_distance = distance
+			best = node
+	return best
+
+
+func _try_docking() -> void:
+	if _phase != Phase.PLAYING or _is_crafting_open():
+		return
+	var target = _nearest_dockable()
+	if target == null:
+		return
+	var distance := ship.position.distance_to(target.position)
+	if distance > target.data.radius + Tuning.DOCKING_RANGE:
+		hud.show_notice("도킹 범위 안으로 접근하세요")
+		return
+	if ship.velocity.length() > Tuning.DOCKING_MAX_SPEED:
+		hud.show_notice("속도를 낮춘 후 도킹하세요")
+		return
+	if not target.data.reward_claimed:
+		for resource_id in ["ice", "methane", "iron_ore"]:
+			GameState.gain_resource(resource_id, 2)
+		ship.hull = minf(Ship.MAX_HULL, ship.hull + 10.0)
+		GameState.hull = ship.hull
+		target.data.reward_claimed = true
+		target.queue_redraw()
+		hud.show_notice("보상 획득: 자원 +2 · 선체 +10")
+	else:
+		hud.show_notice("이미 보상을 획득한 폐우주선입니다")
+	ship.velocity = Vector2.ZERO
+
+
+func _update_environment() -> void:
+	var was_inside := _nebula_active
+	var inside_nebula := false
+	for node in _body_nodes:
+		if node.data.body_type == "nebula" and ship.position.distance_to(node.position) < node.data.radius:
+			inside_nebula = true
+			break
+	_nebula_active = inside_nebula
+	hud.nebula_active = inside_nebula
+	var next_zone := _zone_for_position(ship.position)
+	if next_zone != _current_zone:
+		_current_zone = next_zone
+		if not next_zone.is_empty() and not inside_nebula:
+			hud.show_notice(_zone_label(next_zone))
+	if inside_nebula and not was_inside:
+		hud.show_notice("성운 진입")
+
+
+func _zone_for_position(world_position: Vector2) -> String:
+	var radial := world_position.length()
+	if radial >= 600.0 and radial <= 950.0:
+		return "inner"
+	if radial >= 980.0 and radial <= 1120.0:
+		return "asteroid_belt"
+	if radial >= 1150.0 and radial <= 1550.0:
+		return "middle"
+	if radial >= 1800.0 and radial <= 2350.0:
+		return "outer"
+	return ""
+
+
+func _zone_label(zone_id: String) -> String:
+	match zone_id:
+		"inner":
+			return "안쪽 궤도 구역"
+		"asteroid_belt":
+			return "소행성대"
+		"middle":
+			return "중간 궤도 구역"
+		"outer":
+			return "바깥 궤도 구역"
+		_:
+			return ""
 
 
 func _read_input_direction() -> Vector2:
@@ -531,14 +703,20 @@ func _is_skip_event(event: InputEvent) -> bool:
 
 func restart() -> void:
 	_close_crafting()
-	GameState.reset_progress()
-	for planet in _planets:
-		planet.reset()
-	ship.reset(SHIP_START)
+	GameState.restart_universe()
+	for node in _body_nodes:
+		node.queue_free()
+	_build_planets()
+	ship.reset(GameState.ship_start)
 	ship.fuel = GameState.fuel
 	ship.hull = GameState.hull
 	_phase = Phase.PLAYING
 	_landing_grace = 0.0
+	_collision_invulnerability = 0.0
+	_current_zone = ""
+	_nebula_active = false
+	hud.star_warning = false
+	hud.nebula_active = false
 	camera.zoom = Vector2.ONE
 	camera.rotation = 0.0
 	camera.position = ship.position
@@ -550,6 +728,7 @@ func restart() -> void:
 	resource_hud.visible = true
 	_result_root.visible = false
 	_apply_input_mode()
+	_update_environment()
 
 
 func _show_game_over(approach: float, result: Planet.LandingResult) -> void:
@@ -628,6 +807,17 @@ func _build_result_screen() -> void:
 	button.add_theme_font_size_override("font_size", 22)
 	button.pressed.connect(restart)
 	button_center.add_child(button)
+
+
+func _draw() -> void:
+	for radial in [600.0, 950.0, 980.0, 1120.0, 1150.0, 1550.0, 1800.0, 2350.0]:
+		draw_arc(Tuning.UNIVERSE_CENTER, radial, 0.0, TAU, 192, Color(0.48, 0.62, 0.82, 0.045), 1.2)
+	for body in GameState.landable_bodies:
+		if body.body_type != "moon":
+			continue
+		var parent = GameState.get_body_by_id(body.parent_id)
+		if parent != null:
+			draw_arc(parent.space_position, body.orbit_radius, 0.0, TAU, 96, Color(0.62, 0.74, 0.88, 0.10), 1.0)
 
 
 func _make_korean_font() -> Font:

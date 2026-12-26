@@ -10,9 +10,9 @@ signal rescue_requested
 signal craft_completed(recipe_index: int, feedback: String)
 
 const ShipScript = preload("res://scripts/ship.gd")
-const PlanetDataScript = preload("res://scripts/planet_data.gd")
 const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const ResourceNodeScript = preload("res://scripts/resource_node.gd")
+const UniverseGeneratorScript = preload("res://scripts/universe_generator.gd")
 
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
 const PLANET_SCENE_PATH := "res://scenes/planet_scene.tscn"
@@ -32,6 +32,10 @@ var handoff_ship_angle := 0.0
 var handoff_contact_screen := Vector2(0.0, 129.6)
 var handoff_starfield_focus := Vector2.ZERO
 var planets: Array = []
+var bodies: Array = []
+var landable_bodies: Array = []
+var universe_seed := 0
+var ship_start := Vector2(1200, 0)
 var resource_counts: Dictionary = {}
 var resource_node_states: Dictionary = {}
 
@@ -40,11 +44,40 @@ var auto_change_scenes := true
 
 func _ready() -> void:
 	_setup_input_actions()
-	planets.clear()
-	for d in PlanetDataScript.DEFAULTS:
-		planets.append(PlanetDataScript.new(d))
+	generate_universe()
 	reset_progress()
 	scene_change_requested.connect(_on_scene_change_requested)
+
+
+func generate_universe(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
+	var generator := UniverseGeneratorScript.new()
+	var result: Dictionary = generator.generate(seed_value)
+	bodies = result["bodies"]
+	planets = result["planets"]
+	landable_bodies = result["landable_bodies"]
+	ship_start = result["ship_start"]
+	universe_seed = int(result["seed"])
+	current_planet = 0
+	return_planet_index = 0
+
+
+func restart_universe(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
+	generate_universe(seed_value)
+	reset_progress()
+
+
+func get_body_by_id(body_id: String):
+	for body in bodies:
+		if body.id == body_id:
+			return body
+	return null
+
+
+func get_landable_index(body_id: String) -> int:
+	for i in landable_bodies.size():
+		if landable_bodies[i].id == body_id:
+			return i
+	return -1
 
 
 func reset_progress() -> void:
@@ -63,6 +96,9 @@ func reset_progress() -> void:
 	handoff_contact_screen = Vector2(0.0, 129.6)
 	handoff_starfield_focus = Vector2.ZERO
 	reset_resource_progress()
+	for body in bodies:
+		if body.body_type == "derelict":
+			body.reward_claimed = false
 	oxygen_changed.emit(oxygen)
 	stats_changed.emit()
 
@@ -87,7 +123,11 @@ func get_resource_node_state(planet_id: String, node_index: int) -> Dictionary:
 	var key := resource_node_key(planet_id, node_index)
 	if not resource_node_states.has(key):
 		resource_node_states[key] = {"remaining": ResourceNodeScript.RESOURCES_PER_NODE}
-	return resource_node_states[key]
+	var state: Dictionary = resource_node_states[key]
+	var body = get_body_by_id(planet_id)
+	if body != null:
+		body.node_states[node_index] = state
+	return state
 
 
 func set_resource_node_remaining(planet_id: String, node_index: int, remaining: int) -> void:
@@ -100,10 +140,14 @@ func reset_resource_progress() -> void:
 	resource_node_states.clear()
 	for resource_id in ResourceCatalogScript.IDS:
 		resource_counts[resource_id] = 0
-	for planet in planets:
-		var angles := ResourceNodeScript.generate_angles(planet.terrain_seed)
+	var state_bodies: Array = landable_bodies if not landable_bodies.is_empty() else planets
+	for body in state_bodies:
+		body.node_states.clear()
+		var angles := ResourceNodeScript.generate_angles(body.terrain_seed, body.node_count)
 		for i in angles.size():
-			resource_node_states[resource_node_key(planet.id, i)] = {"remaining": ResourceNodeScript.RESOURCES_PER_NODE}
+			var state := {"remaining": ResourceNodeScript.RESOURCES_PER_NODE}
+			resource_node_states[resource_node_key(body.id, i)] = state
+			body.node_states[i] = state
 	resources_reset.emit()
 	resource_counts_changed.emit()
 
@@ -157,13 +201,13 @@ func restore_stat(stat_id: String, amount: float) -> float:
 	return get_stat_value(stat_id) - before
 
 
-func drain_oxygen(delta: float, active: bool) -> void:
+func drain_oxygen(delta: float, active: bool, rate_multiplier: float = 1.0) -> void:
 	if not active or delta <= 0.0:
 		return
 	if oxygen <= 0.0:
 		rescue_from_oxygen_depletion()
 		return
-	oxygen = maxf(oxygen - Tuning.OXYGEN_DRAIN_RATE * delta, 0.0)
+	oxygen = maxf(oxygen - Tuning.OXYGEN_DRAIN_RATE * delta * maxf(rate_multiplier, 0.0), 0.0)
 	oxygen_changed.emit(oxygen)
 	if oxygen <= 0.0:
 		rescue_from_oxygen_depletion()
