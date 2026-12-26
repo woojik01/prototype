@@ -27,6 +27,7 @@ var atmosphere_color: Color
 var sky_top_color: Color
 var sky_bottom_color: Color
 var radius: float
+var star_color := Color(1.0, 0.78, 0.42)
 var gravity_scale: float
 var terrain_seed: int
 var space_position: Vector2
@@ -117,6 +118,7 @@ func _init(def: Dictionary = {}) -> void:
 	sky_top_color = def.get("sky_top", Color(0.01, 0.02, 0.05))
 	sky_bottom_color = def.get("sky_bottom", atmosphere_color.darkened(0.25))
 	radius = float(def.get("radius", 80.0))
+	star_color = def.get("star_color", star_color)
 	gravity_scale = float(def.get("gravity", 1.0))
 	terrain_seed = int(def.get("seed", 1))
 	space_position = def.get("pos", Vector2.ZERO)
