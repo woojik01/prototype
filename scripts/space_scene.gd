@@ -234,6 +234,11 @@ func _update_warp(delta: float) -> void:
 	var remaining_fuel := ship.fuel
 	var remaining_hull := ship.hull
 	if GameState.switch_system(_warp_target_id):
+		_current_zone = ""
+		_pending_zone = ""
+		_pending_zone_time = 0.0
+		_nebula_active = false
+		_landing_grace = 0.0
 		_build_planets()
 		ship.reset(GameState.ship_start)
 		ship.fuel = remaining_fuel
