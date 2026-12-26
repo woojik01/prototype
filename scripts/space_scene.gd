@@ -570,15 +570,15 @@ func _update_environment(delta: float = 0.5) -> void:
 		_pending_zone_time = 0.0
 	elif next_zone != _pending_zone:
 		_pending_zone = next_zone
-		_pending_zone_time = 0.0
+		_pending_zone_time = delta
 	else:
 		_pending_zone_time += delta
-		if _pending_zone_time >= 0.5:
-			_current_zone = _pending_zone
-			_pending_zone = ""
-			_pending_zone_time = 0.0
-			if not _current_zone.is_empty() and not inside_nebula:
-				hud.show_notice(_zone_label(_current_zone))
+	if _pending_zone == next_zone and _pending_zone_time >= 0.5 and next_zone != _current_zone:
+		_current_zone = next_zone
+		_pending_zone = ""
+		_pending_zone_time = 0.0
+		if not _current_zone.is_empty() and not inside_nebula:
+			hud.show_notice(_zone_label(_current_zone))
 	if inside_nebula and not was_inside:
 		hud.show_notice("성운 진입")
 
