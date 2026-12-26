@@ -198,7 +198,10 @@ func _draw_world_labels(w: float, h: float) -> void:
 	if nebula_active:
 		return
 	var candidates: Array = []
+	var nearest := nearest_planet()
 	for node in scan_bodies:
+		if node == nearest:
+			continue
 		var dist: float = node.position.distance_to(ship.position)
 		if dist > 350.0:
 			continue
