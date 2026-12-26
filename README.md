@@ -20,6 +20,7 @@
 - 산소 30 이하에서 붉은 게이지와 작은 경고가 표시됩니다. 고갈 시 우주선 옆으로 구조되고 비상 산소 25와 보유 자원 절반(내림) 손실이 적용됩니다.
 - 우주선 근처 또는 탑승 상태에서 C 키로 제작 패널을 열고, C/Esc로 닫습니다. 숫자 1·2·3 또는 마우스 클릭으로 제작할 수 있습니다.
 - 레시피: 얼음 1개 → 산소 +40, 메탄 1개 → 연료 +15, 철광석 1개 → 선체 +12. 최대치 초과 회복과 재료 부족 제작은 허용하지 않습니다.
+- 제작 패널은 자원·결과 아이콘, 변환 화살표, 현재/회복 예정/빈 구간의 미니 게이지를 카드로 표시하고, 재료 부족·가득 참 상태와 실제 회복량을 바로 확인할 수 있습니다.
 - 산소·제작·구조 수치와 레시피는 `scripts/tuning.gd`에 모아두었습니다. 상태와 노드 보유 정보는 `GameState`가 장면 전환을 거쳐도 유지합니다.
 
 ### 유지되는 M2.7 구조
@@ -125,9 +126,10 @@ godot --headless --path . --script res://tests/scene_mining_runner.gd
 godot --headless --path . --script res://tests/transition_runner.gd
 godot --headless --path . --script res://tests/systems_runner.gd
 godot --headless --path . --script res://tests/progression_runner.gd
+godot --headless --path . --script res://tests/crafting_panel_runner.gd
 ```
 
-로직 테스트는 높이 샘플 랩어라운드, 최단 각도, 한 바퀴 이동과 우주선 복귀, 호 속도, 점프·착지, 착륙 경계·손상, 대기 저항, 기수 회전·브레이크, 제거된 모프·얼룩을 확인합니다. M3 테스트는 노드 시드·최소 간격, 0.9초 채굴, 손 떼기 진행도 유지, 이동·공중 취소, 노드당 3개 제한, 재착륙 상태 유지와 재시작 초기화를 확인합니다. 장면 테스트는 노드 강조·버튼·획득 효과·이륙 취소를 확인합니다. 전환 테스트는 네 방향 착륙, 행성 고정, 접촉점 고정, 우주선 화면 크기·위치·각도의 장면 간 일치, 이륙 복귀와 거리 HUD 복원을 확인합니다. M4 테스트는 산소 감소 조건, 제작 실패/성공, 고갈 구조, 입력 차단과 자원·노드 상태 유지, 실제 행성 간 이동 흐름을 확인합니다. 시각 캡처와 실제 터치 기기 테스트는 표시·터치 환경을 별도로 사용해야 합니다.
+로직 테스트는 높이 샘플 랩어라운드, 최단 각도, 한 바퀴 이동과 우주선 복귀, 호 속도, 점프·착지, 착륙 경계·손상, 대기 저항, 기수 회전·브레이크, 제거된 모프·얼룩을 확인합니다. M3 테스트는 노드 시드·최소 간격, 0.9초 채굴, 손 떼기 진행도 유지, 이동·공중 취소, 노드당 3개 제한, 재착륙 상태 유지와 재시작 초기화를 확인합니다. 장면 테스트는 노드 강조·버튼·획득 효과·이륙 취소를 확인합니다. 전환 테스트는 네 방향 착륙, 행성 고정, 접촉점 고정, 우주선 화면 크기·위치·각도의 장면 간 일치, 이륙 복귀와 거리 HUD 복원을 확인합니다. M4 테스트는 산소 감소 조건, 제작 실패/성공, 고갈 구조, 입력 차단과 자원·노드 상태 유지, 실제 행성 간 이동 흐름, 카드 아이콘·게이지·상태·피드백 레이아웃을 확인합니다. 시각 캡처와 실제 터치 기기 테스트는 표시·터치 환경을 별도로 사용해야 합니다.
 
 ## 프로젝트 구조
 
@@ -138,7 +140,9 @@ scenes/planet_scene.tscn     극좌표 행성 원주 탐험과 이륙 전환
 scripts/tuning.gd            R, 진폭, 속도, 전환 시간 등 튜닝 값
 scripts/ui_style.gd          공통 패널·버튼·글자 스타일
 scripts/game_state.gd        Autoload: 상태·입력·장면 전환 데이터
-scripts/crafting_panel.gd    제작 레시피 패널과 마우스 입력
+scripts/crafting_panel.gd    제작 레시피 카드 패널과 마우스 입력
+scripts/crafting_card.gd     레시피 카드·아이콘·미니 게이지 그리기
+scripts/resource_icons.gd    자원 HUD와 카드가 공유하는 도형 아이콘
 scripts/planet_data.gd       높이 샘플·랜드마크·지면 질감·행성 자원 연결
 scripts/resource_catalog.gd  자원 ID·표시 이름·대표색
 scripts/resource_node.gd     시드 기반 노드 배치·남은 개수·채굴 시각
@@ -158,5 +162,6 @@ tests/scene_mining_runner.gd 헤드리스 M3 장면 통합 테스트
 tests/transition_runner.gd   헤드리스 전환·framing 테스트
 tests/systems_runner.gd      헤드리스 산소·제작·구조 테스트
 tests/progression_runner.gd  헤드리스 자원 채굴·제작·행성 이동 통합 테스트
+tests/crafting_panel_runner.gd 헤드리스 제작 카드 UI 테스트
 .github/workflows/package.yml  main 푸시 시 prototype-m3-5.zip 생성
 ```

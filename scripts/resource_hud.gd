@@ -3,6 +3,7 @@ extends Control
 
 const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const UIStyle = preload("res://scripts/ui_style.gd")
+const ResourceIcons = preload("res://scripts/resource_icons.gd")
 
 var panel_offset := Vector2(16, 190)
 var active_resource_id := ""
@@ -87,22 +88,4 @@ func _draw() -> void:
 
 
 func _draw_icon(at: Vector2, resource_id: String, color: Color) -> void:
-	match resource_id:
-		ResourceCatalogScript.ICE:
-			draw_colored_polygon(PackedVector2Array([
-				at + Vector2(0, -7), at + Vector2(6, 0),
-				at + Vector2(0, 7), at + Vector2(-6, 0),
-			]), color)
-			draw_line(at + Vector2(0, -6), at + Vector2(0, 6), Color(1, 1, 1, 0.55), 1.0)
-		ResourceCatalogScript.METHANE:
-			draw_colored_polygon(PackedVector2Array([
-				at + Vector2(-6, 5), at + Vector2(-5, -4), at + Vector2(1, -7),
-				at + Vector2(7, -2), at + Vector2(5, 6),
-			]), color)
-			draw_circle(at + Vector2(1, -1), 2.2, color.lightened(0.45))
-		_:
-			draw_colored_polygon(PackedVector2Array([
-				at + Vector2(-7, 6), at + Vector2(-5, -5),
-				at + Vector2(4, -7), at + Vector2(8, 5),
-			]), color.darkened(0.25))
-			draw_line(at + Vector2(-3, -3), at + Vector2(4, 3), color.lightened(0.25), 1.5)
+	ResourceIcons.draw_resource(self, at, resource_id, color)
