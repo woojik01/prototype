@@ -36,6 +36,8 @@ func _run() -> void:
 			assert(_count_type(result.bodies, "planet") == counts.iron_ore + counts.methane + counts.ice)
 			assert(_count_type(result.bodies, "derelict") == int(system.config.derelict_count))
 			assert(_count_type(result.bodies, "nebula") == int(system.config.nebula_count))
+			for body in result.bodies:
+				assert(result.ship_start.distance_to(body.space_position) >= body.radius + 250.0 - 0.01)
 	assert(type_counts.ice >= 2)
 	assert(type_counts.methane >= 2)
 	assert(type_counts.metal >= 2)
