@@ -245,7 +245,7 @@ func _create_nebulae() -> void:
 		var nebula_radius := _rng.randf_range(Tuning.NEBULA_RADIUS_MIN, Tuning.NEBULA_RADIUS_MAX)
 		var placement: Dictionary = {}
 		for attempt in 120:
-			var candidate := _find_band_position(Tuning.NEBULA_BAND, -999.0, PI, nebula_radius, true, true)
+			var candidate := _find_band_position(Tuning.NEBULA_BAND, -999.0, PI, nebula_radius, true, false)
 			if candidate.is_empty():
 				continue
 			if candidate["pos"].distance_to(ship_start) < nebula_radius + Tuning.GALAXY_ARRIVAL_CLEARANCE:
