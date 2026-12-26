@@ -178,7 +178,8 @@ func _create_moons() -> void:
 
 func _find_moon_position(parent: PlanetData, moon_radius: float) -> Dictionary:
 	for attempt in 1800:
-		var orbit := _rng.randf_range(Tuning.MOON_ORBIT_MIN, Tuning.MOON_ORBIT_MAX)
+		var min_orbit := maxf(Tuning.MOON_ORBIT_MIN, float(parent.radius) + moon_radius + 35.0)
+		var orbit := _rng.randf_range(min_orbit, Tuning.MOON_ORBIT_MAX)
 		var angle := _rng.randf() * TAU
 		var pos: Vector2 = parent.space_position + Vector2.from_angle(angle) * orbit
 		if _position_clear(pos, moon_radius, true):
