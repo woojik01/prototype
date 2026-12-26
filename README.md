@@ -6,7 +6,7 @@
 
 - 부드러운 플랫 벡터 비주얼: 공통 짙은 남색 패널, 둥근 버튼·바, 행성별 표면 질감, 자원별 결정/암석 노드, 접지 그림자를 적용합니다.
 - 입력에 맞는 UI: 키보드 플레이 시 터치 컨트롤을 숨기고 터치 입력 시 다시 표시합니다. 채굴·이륙 안내는 하나의 패널에 필요한 줄만 표시합니다.
-- `prototype-m3-5.zip` Actions 아티팩트로 배포합니다.
+- `prototype-m5-5.zip` Actions 아티팩트로 배포합니다.
 
 ### 유지되는 M3 구조
 
@@ -56,7 +56,7 @@
 
 ## 다운로드
 
-- **Actions 아티팩트**: [Actions 탭](https://github.com/woojik01/prototype/actions)의 최신 `Package EDGEWARD prototype` 실행에서 `prototype-m3-5.zip` 아티팩트를 내려받습니다. main 푸시할 때마다 자동 생성됩니다. 프로젝트 파일이 포함되고 `.git`과 `.godot` 캐시는 제외됩니다.
+- **Actions 아티팩트**: [Actions 탭](https://github.com/woojik01/prototype/actions)의 최신 `Package EDGEWARD prototype` 실행에서 `prototype-m5-5.zip` 아티팩트를 내려받습니다. main 푸시할 때마다 자동 생성됩니다. 프로젝트 파일이 포함되고 `.git`과 `.godot` 캐시는 제외됩니다.
 - **main 소스 zip**: [main.zip](https://github.com/woojik01/prototype/archive/refs/heads/main.zip)에서 받습니다. (GitHub 로그인 필요)
 
 ## 실행 방법
@@ -75,6 +75,7 @@
 | --- | --- |
 | PC 추진 | WASD 또는 방향키 |
 | PC 브레이크 | Space 또는 Shift |
+| PC 은하 지도 | M 키 (Esc 또는 M으로 닫기, Enter로 워프) |
 | PC 제작 | C 키 (숫자 1·2·3 또는 클릭으로 제작, Esc로 닫기) |
 | PC 도킹 | 폐우주선 근처에서 속도를 낮춘 후 F 키 |
 | 모바일 추진 | 왼쪽 아래 가상 조이스틱 |
@@ -196,5 +197,5 @@ tests/universe_runner.gd     헤드리스 M5 다중 시드 생성 규칙 테스�
 tests/universe_systems_runner.gd 헤드리스 M5 천체 시스템 테스트
 tests/galaxy_layout_runner.gd 100개 시드 은하 배치·최소 거리·연결성 테스트
 tests/galaxy_systems_runner.gd 항성계별 천체 수·노드 배율·상태 유지 테스트
-.github/workflows/package.yml  main 푸시 시 prototype-m3-5.zip 생성
+.github/workflows/package.yml  main 푸시 시 prototype-m5-5.zip 생성
 ```
