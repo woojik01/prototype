@@ -50,7 +50,7 @@ func _draw() -> void:
 	UIStyle.draw_text(self, _font, Vector2(52, 38), "은하 지도", HORIZONTAL_ALIGNMENT_LEFT, -1, 24)
 	UIStyle.draw_text(self, _font, Vector2(52, h - 22), "M / Esc 닫기  ·  항성계 선택 후 Enter 또는 워프", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UIStyle.MUTED_TEXT)
 	var center := _map_point(Vector2.ZERO)
-	draw_ellipse(_map_rect.grow(-30.0), center, Color(0.22, 0.34, 0.56, 0.10))
+	_draw_ellipse(_map_rect.grow(-30.0), center, Color(0.22, 0.34, 0.56, 0.10))
 	draw_arc(center, _map_rect.size.x * 0.28, 0.0, TAU, 96, Color(0.42, 0.56, 0.78, 0.08), 1.0)
 	draw_arc(center, _map_rect.size.x * 0.42, 0.0, TAU, 96, Color(0.42, 0.56, 0.78, 0.06), 1.0)
 	var current: Dictionary = GameState.get_system_by_id(GameState.current_system_id)
@@ -73,10 +73,6 @@ func _draw_ellipse(rect: Rect2, center: Vector2, color: Color) -> void:
 		var angle := TAU * float(i) / 64.0
 		points.append(center + Vector2(cos(angle) * rect.size.x * 0.5, sin(angle) * rect.size.y * 0.22))
 	draw_colored_polygon(points, color)
-
-
-func draw_ellipse(rect: Rect2, center: Vector2, color: Color) -> void:
-	_draw_ellipse(rect, center, color)
 
 
 func _map_point(point: Vector2) -> Vector2:
