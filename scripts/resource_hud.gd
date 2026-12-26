@@ -33,8 +33,8 @@ func _ready() -> void:
 
 func set_active_planet(index: int) -> void:
 	active_resource_id = ""
-	if index >= 0 and index < GameState.planets.size():
-		active_resource_id = GameState.planets[index].resource_id
+	if index >= 0 and index < GameState.landable_bodies.size():
+		active_resource_id = GameState.landable_bodies[index].resource_id
 	queue_redraw()
 
 

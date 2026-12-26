@@ -12,8 +12,13 @@ const STAT_PANEL_HEIGHT := 174.0
 
 var ship: Ship
 var planets: Array = []
+var scan_bodies: Array = []
 var camera: Camera2D
 var show_navigation := true
+var star_warning := false
+var nebula_active := false
+var notice_text := ""
+var notice_time := 0.0
 
 var _font: Font
 
@@ -29,20 +34,37 @@ func _ready() -> void:
 	_font = system_font
 
 
-func bind(ship_ref: Ship, planets_ref: Array, camera_ref: Camera2D) -> void:
+func bind(ship_ref: Ship, planets_ref: Array, camera_ref: Camera2D, bodies_ref: Array = []) -> void:
 	ship = ship_ref
 	planets = planets_ref
 	camera = camera_ref
+	scan_bodies = bodies_ref if not bodies_ref.is_empty() else planets_ref
 
 
-func nearest_planet() -> Planet:
-	var best: Planet = null
+func nearest_planet() -> Node2D:
+	var best: Node2D = null
 	var best_dist := INF
-	for p in planets:
+	var source: Array = scan_bodies if not scan_bodies.is_empty() else planets
+	for p in source:
+		if not p.data.landable and not p.data.dockable:
+			continue
 		var d: float = p.position.distance_to(ship.position)
 		if d < best_dist:
 			best_dist = d
 			best = p
+	return best
+
+
+func nearest_dockable() -> Node2D:
+	var best: Node2D = null
+	var best_dist := INF
+	for node in scan_bodies:
+		if not node.data.dockable:
+			continue
+		var distance: float = node.position.distance_to(ship.position)
+		if distance < best_dist:
+			best_dist = distance
+			best = node
 	return best
 
 
@@ -58,7 +80,13 @@ func oxygen_warning_active() -> bool:
 	return GameState.oxygen <= Tuning.OXYGEN_LOW_THRESHOLD
 
 
-func _process(_delta: float) -> void:
+func show_notice(message: String) -> void:
+	notice_text = message
+	notice_time = Tuning.ZONE_NOTICE_DURATION
+
+
+func _process(delta: float) -> void:
+	notice_time = maxf(notice_time - delta, 0.0)
 	queue_redraw()
 
 
@@ -75,21 +103,34 @@ func _draw() -> void:
 	_draw_stat_bar(Vector2(16, 130), "산소", GameState.oxygen / Tuning.OXYGEN_MAX, int(GameState.oxygen), oxygen_color)
 	if oxygen_warning_active():
 		UIStyle.draw_text(self, _font, Vector2(BAR_WIDTH + 28, 154), "산소 부족", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1.0, 0.42, 0.40))
+	if star_warning:
+		UIStyle.draw_text(self, _font, Vector2(0, 122 if notice_time > 0.0 else 76), "항성에 너무 가까움", HORIZONTAL_ALIGNMENT_CENTER, w, 18, Color(1.0, 0.72, 0.42))
+	if notice_time > 0.0 and not notice_text.is_empty():
+		var notice_rect := Rect2((w - 520.0) * 0.5, 68, 520, 40)
+		UIStyle.draw_panel(self, notice_rect, 14, Color(0.025, 0.045, 0.10, 0.90), Color(0.72, 0.82, 0.95, 0.30))
+		UIStyle.draw_text(self, _font, notice_rect.position + Vector2(0, 26), notice_text, HORIZONTAL_ALIGNMENT_CENTER, notice_rect.size.x, 18)
 	if not show_navigation:
 		return
+	_draw_world_labels(w, h)
+	_draw_scan_indicators(w, h)
 	var nearest := nearest_planet()
 	if nearest == null:
 		return
 	var dist := nearest.position.distance_to(ship.position)
-	UIStyle.draw_text(self, _font, Vector2(w - 376, 34), "%s · %d m" % [nearest.data.display_name, int(dist)], HORIZONTAL_ALIGNMENT_RIGHT, 360, 20)
-	var approach := nearest.approach_speed(ship.velocity, ship.position)
-	var gauge_alpha := 1.0
-	if dist > nearest.gravity_radius() * 1.35 and absf(approach) < 1.0:
-		gauge_alpha = 0.22
-	_draw_approach_gauge(w, h, approach, gauge_alpha)
-	if ship.control_enabled and warning_active(approach, dist, nearest.gravity_radius()):
-		UIStyle.draw_text(self, _font, Vector2(0, 74), "경고: 충돌 위험! 접근 속도를 줄이세요", HORIZONTAL_ALIGNMENT_CENTER, w, 24, Color(1.0, 0.48, 0.40))
-	_draw_offscreen_indicator(w, h, nearest, dist)
+	var nearest_text := "신호 약함 · %d m" % int(dist) if nebula_active else "%s · %s · %d m" % [nearest.data.display_name, nearest.data.kind_text(), int(dist)]
+	UIStyle.draw_text(self, _font, Vector2(w - 566, 34), nearest_text, HORIZONTAL_ALIGNMENT_RIGHT, 550, 19)
+	if nearest is Planet:
+		var landed_planet := nearest as Planet
+		var approach: float = landed_planet.approach_speed(ship.velocity, ship.position)
+		var gauge_alpha := 1.0
+		if dist > landed_planet.gravity_radius() * 1.35 and absf(approach) < 1.0:
+			gauge_alpha = 0.22
+		_draw_approach_gauge(w, h, approach, gauge_alpha)
+		if ship.control_enabled and warning_active(approach, dist, landed_planet.gravity_radius()):
+			UIStyle.draw_text(self, _font, Vector2(0, 166), "경고: 충돌 위험! 접근 속도를 줄이세요", HORIZONTAL_ALIGNMENT_CENTER, w, 22, Color(1.0, 0.48, 0.40))
+	var dock_target := nearest_dockable()
+	if dock_target != null:
+		_draw_docking_prompt(w, h, dock_target, dock_target.position.distance_to(ship.position))
 
 
 func _draw_stat_bar(pos: Vector2, title: String, ratio: float, value: int, color: Color) -> void:
@@ -143,32 +184,83 @@ func _fade(color: Color, alpha: float) -> Color:
 	return Color(color.r, color.g, color.b, color.a * alpha)
 
 
-func _draw_offscreen_indicator(w: float, h: float, nearest: Planet, dist: float) -> void:
-	var screen_pos: Vector2 = get_viewport().get_canvas_transform() * nearest.position
-	var screen_radius := maxf(nearest.data.radius, 1.0) * absf(camera.zoom.x)
-	if screen_pos.x >= -screen_radius and screen_pos.x <= w + screen_radius and screen_pos.y >= -screen_radius and screen_pos.y <= h + screen_radius:
+func _draw_docking_prompt(w: float, h: float, target: Node2D, dist: float) -> void:
+	if dist > target.data.radius + Tuning.DOCKING_RANGE:
+		return
+	var can_dock := ship.velocity.length() <= Tuning.DOCKING_MAX_SPEED
+	var text := "[F] 도킹" if can_dock else "감속 후 도킹"
+	var rect := Rect2((w - 220.0) * 0.5, h - 166, 220, 42)
+	UIStyle.draw_panel(self, rect, 18, Color(0.025, 0.045, 0.10, 0.92), Color(0.72, 0.82, 0.95, 0.38))
+	UIStyle.draw_text(self, _font, rect.position + Vector2(0, 27), text, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 19)
+
+
+func _draw_world_labels(w: float, h: float) -> void:
+	if nebula_active:
+		return
+	var candidates: Array = []
+	for node in scan_bodies:
+		var dist: float = node.position.distance_to(ship.position)
+		if dist > 1500.0:
+			continue
+		var screen_pos: Vector2 = get_viewport().get_canvas_transform() * node.position
+		var radius := maxf(node.data.radius, 1.0) * absf(camera.zoom.x)
+		if screen_pos.x < -radius or screen_pos.x > w + radius or screen_pos.y < -radius or screen_pos.y > h + radius:
+			continue
+		candidates.append({"node": node, "screen": screen_pos, "radius": radius, "distance": dist})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["distance"]) < float(b["distance"]))
+	for i in mini(candidates.size(), 6):
+		var candidate: Dictionary = candidates[i]
+		var node: Node2D = candidate["node"]
+		var at: Vector2 = candidate["screen"] + Vector2(float(candidate["radius"]) + 10.0, -float(candidate["radius"]) - 8.0)
+		at.x = clampf(at.x, 110.0, w - 110.0)
+		at.y = clampf(at.y, 190.0, h - 150.0)
+		var color: Color = Color(0.72, 0.76, 0.82) if node.data.body_type == "derelict" else node.data.resource_color
+		UIStyle.draw_text(self, _font, at, "%s · %s" % [node.data.display_name, node.data.kind_text()], HORIZONTAL_ALIGNMENT_CENTER, 220, 14, color)
+
+
+func _draw_scan_indicators(w: float, h: float) -> void:
+	if nebula_active:
 		return
 	var center := Vector2(w, h) * 0.5
+	var candidates: Array = []
+	for node in scan_bodies:
+		var dist: float = node.position.distance_to(ship.position)
+		var screen_pos: Vector2 = get_viewport().get_canvas_transform() * node.position
+		var radius := maxf(node.data.radius, 1.0) * absf(camera.zoom.x)
+		if screen_pos.x >= -radius and screen_pos.x <= w + radius and screen_pos.y >= -radius and screen_pos.y <= h + radius:
+			continue
+		candidates.append({"node": node, "screen": screen_pos, "distance": dist})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["distance"]) < float(b["distance"]))
+	for i in mini(candidates.size(), 5):
+		var candidate: Dictionary = candidates[i]
+		_draw_scan_indicator(candidate["node"], float(candidate["distance"]), candidate["screen"], center, w, h, i)
+
+
+func _draw_scan_indicator(node: Node2D, dist: float, screen_pos: Vector2, center: Vector2, w: float, h: float, index: int) -> void:
 	var dir := (screen_pos - center).normalized()
 	if dir.length_squared() < 0.001:
 		return
 	var half := Vector2(w, h) * 0.5 - Vector2(EDGE_MARGIN, EDGE_MARGIN)
 	var tx := half.x / absf(dir.x) if absf(dir.x) > 0.001 else INF
 	var ty := half.y / absf(dir.y) if absf(dir.y) > 0.001 else INF
-	var tip := center + dir * minf(tx, ty)
-	tip = _clamp_indicator(tip, w, h)
-	var perp := Vector2(-dir.y, dir.x)
-	draw_colored_polygon(PackedVector2Array([
-		tip,
-		tip - dir * 15.0 + perp * 7.0,
-		tip - dir * 15.0 - perp * 7.0,
-	]), Color(0.90, 0.78, 0.42, 0.85))
-	var label_center := tip - dir * 42.0
-	label_center.x = clampf(label_center.x, 94.0, w - 94.0)
-	label_center.y = clampf(label_center.y, 54.0, h - 142.0)
-	var label_rect := Rect2(label_center - Vector2(88, 17), Vector2(176, 34))
-	UIStyle.draw_panel(self, label_rect, 17, Color(0.025, 0.045, 0.10, 0.90), Color(0.82, 0.88, 0.96, 0.34))
-	UIStyle.draw_text(self, _font, label_rect.position + Vector2(8, 23), "%s %d m" % [nearest.data.display_name, int(dist)], HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(0.94, 0.86, 0.58))
+	var tip := _clamp_indicator(center + dir * minf(tx, ty), w, h)
+	var color: Color = Color(0.72, 0.76, 0.82) if node.data.body_type == "derelict" else node.data.resource_color
+	match node.data.body_type:
+		"planet":
+			draw_circle(tip, 7.0, color)
+		"moon":
+			draw_circle(tip, 4.0, color)
+		"comet":
+			draw_line(tip - dir * 13.0, tip, Color(color, 0.45), 3.0)
+			draw_circle(tip, 3.5, color)
+		"derelict":
+			draw_rect(Rect2(tip - Vector2(7, 5), Vector2(14, 10)), color)
+	var label_center := tip - dir * 44.0
+	label_center.x = clampf(label_center.x, 110.0, w - 110.0)
+	label_center.y = clampf(label_center.y + (index % 3 - 1) * 30.0, 190.0, h - 150.0)
+	var label_rect := Rect2(label_center - Vector2(100, 17), Vector2(200, 34))
+	UIStyle.draw_panel(self, label_rect, 17, Color(0.025, 0.045, 0.10, 0.90), Color(color, 0.42))
+	UIStyle.draw_text(self, _font, label_rect.position + Vector2(8, 23), "%s %d m" % [node.data.display_name, int(dist)], HORIZONTAL_ALIGNMENT_CENTER, 184, 15, color)
 
 
 func _clamp_indicator(tip: Vector2, w: float, h: float) -> Vector2:

@@ -21,6 +21,52 @@ const BRAKE_ALIGN_COS := 0.94
 const BRAKE_STOP_SPEED := 20.0
 const FUEL_BURN_RATE := 1.2
 
+const UNIVERSE_SEED := 0
+const UNIVERSE_CENTER := Vector2.ZERO
+const ORBIT_ZONES := {
+	"inner": {"min_radius": 600.0, "max_radius": 950.0, "resource": "iron_ore", "planet_count": 4, "node_count": 9},
+	"middle": {"min_radius": 1150.0, "max_radius": 1550.0, "resource": "methane", "planet_count": 5, "node_count": 11},
+	"outer": {"min_radius": 1800.0, "max_radius": 2350.0, "resource": "ice", "planet_count": 6, "node_count": 13},
+}
+const PLANET_NAME_POOLS := {
+	"ice": ["니벨", "프리야", "솔베", "하르나", "이셀"],
+	"methane": ["가스텔", "메로", "베르단", "올렌", "루미아"],
+	"iron_ore": ["페론", "테락", "고르단", "바르카", "두란"],
+}
+const MIN_PLANET_DISTANCE := 380.0
+const PLANET_PLACEMENT_ATTEMPTS := 1600
+const STAR_RADIUS := 150.0
+const STAR_WARNING_DISTANCE := 260.0
+const MOON_MIN_COUNT := 4
+const MOON_MAX_COUNT := 6
+const MOON_ORBIT_MIN := 180.0
+const MOON_ORBIT_MAX := 260.0
+const MOON_NODE_COUNT := 5
+const COMET_COUNT := 2
+const COMET_RADIUS := 42.0
+const COMET_NODE_COUNT := 15
+const COMET_ANGULAR_SPEED_MIN := 0.008
+const COMET_ANGULAR_SPEED_MAX := 0.018
+const COMET_OXYGEN_MULTIPLIER := 1.5
+const DERELICT_COUNT := 2
+const DERELICT_BAND := {"min_radius": 1550.0, "max_radius": 1800.0}
+const NEBULA_COUNT := 2
+const NEBULA_BAND := {"min_radius": 1550.0, "max_radius": 2100.0}
+const NEBULA_RADIUS_MIN := 350.0
+const NEBULA_RADIUS_MAX := 500.0
+const ASTEROID_BELT := {"min_radius": 980.0, "max_radius": 1120.0}
+const ASTEROID_MIN_COUNT := 60
+const ASTEROID_MAX_COUNT := 90
+const ASTEROID_START_HALF_ANGLE := PI / 12.0
+const ASTEROID_START_ACCEPTANCE := 0.25
+const DOCKING_RANGE := 150.0
+const DOCKING_MAX_SPEED := 70.0
+const COLLISION_INVULNERABILITY := 0.65
+const COLLISION_MIN_SPEED := 35.0
+const COLLISION_DAMAGE_SCALE := 0.08
+const OBSTACLE_COLLISION_DAMAGE_MAX := 22.0
+const ZONE_NOTICE_DURATION := 2.5
+
 const SAFE_MAX := 150.0
 const ROUGH_MAX := 260.0
 const COLLISION_MAX := 400.0

@@ -26,13 +26,28 @@ var _shake := 0.0
 
 
 static func generate_angles(terrain_seed: int, count: int = NODE_COUNT) -> Array:
+	if count <= 0:
+		return []
+	var angles := _generate_angles_with_count(terrain_seed, count)
+	if count != NODE_COUNT:
+		var base := _generate_angles_with_count(terrain_seed, NODE_COUNT)
+		var shift: float = base[0] - angles[0]
+		for i in angles.size():
+			angles[i] = fposmod(float(angles[i]) + shift, TAU)
+	return angles
+
+
+static func _generate_angles_with_count(terrain_seed: int, count: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain_seed * 31 + 7
 	var offset := rng.randf() * TAU
 	var slot := TAU / float(count)
+	var jitter_ratio := 0.15
+	if count > NODE_COUNT:
+		jitter_ratio = minf(jitter_ratio, maxf(0.0, (1.0 - MIN_ANGLE_GAP / slot) * 0.5))
 	var angles: Array = []
 	for i in count:
-		var jitter := rng.randf_range(-0.15, 0.15) * slot
+		var jitter := rng.randf_range(-jitter_ratio, jitter_ratio) * slot
 		angles.append(fposmod(offset + (float(i) + 0.5) * slot + jitter, TAU))
 	return angles
 
