@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/planet_scene.gd" id="1_planet_scene"]
 [ext_resource type="Script" path="res://scripts/planet_sky.gd" id="2_sky"]
@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scripts/astronaut.gd" id="4_astro"]
 [ext_resource type="Script" path="res://scripts/virtual_joystick.gd" id="5_joy"]
 [ext_resource type="Script" path="res://scripts/starfield.gd" id="6_stars"]
+[ext_resource type="Script" path="res://scripts/resource_hud.gd" id="7_resource_hud"]
 
 [node name="PlanetScene" type="Node2D"]
 script = ExtResource("1_planet_scene")
@@ -32,6 +33,8 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("2_sky")
 
+[node name="ResourceNodes" type="Node2D" parent="."]
+
 [node name="Ship" type="Node2D" parent="."]
 script = ExtResource("3_ship")
 
@@ -42,6 +45,17 @@ script = ExtResource("4_astro")
 ignore_rotation = false
 
 [node name="JoystickLayer" type="CanvasLayer" parent="."]
+
+[node name="ResourceHUDLayer" type="CanvasLayer" parent="."]
+layer = 3
+
+[node name="ResourceHUD" type="Control" parent="ResourceHUDLayer"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("7_resource_hud")
 
 [node name="VirtualJoystick" type="Control" parent="JoystickLayer"]
 anchor_top = 1.0

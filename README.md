@@ -2,7 +2,13 @@
 
 우주 끝까지 항해하는 게임의 프로토타입입니다. 행성에 착륙해 우주비행사가 직접 자원을 캐고, 그 자원으로 산소와 연료를 만들어 다음 행성으로 가는 구조의 게임입니다. 우주 항해는 탑다운, 행성 탐험은 행성 원주를 걷는 극좌표 모드입니다.
 
-## 현재 마일스톤 (M2.7)
+## 현재 마일스톤 (M3)
+
+- 드릴 채굴: 케르반의 얼음, 메티아의 메탄, 로카의 철광석을 행성별 자원 노드에서 캐면 `GameState`에 종류별 개수가 저장됩니다. PC는 F 키, 모바일은 오른쪽 채굴 버튼을 0.9초간 길게 누릅니다.
+- 안정적인 노드: 행성 시드로 원주 전체에 9개를 배치하고 행성 ID와 노드 번호로 상태를 관리합니다. 이착륙 후에도 남은 개수와 다 캔 상태가 유지되며, 게임 오버 후 재시작하면 모두 초기화됩니다.
+- 채굴 피드백: 가장 가까운 노드만 강조하고, 드릴·진동·파편·+1 문구와 왼쪽 위 자원 HUD로 수집 진행을 확인합니다. 노드는 이동 충돌을 만들지 않습니다.
+
+### 유지되는 M2.7 구조
 
 - 행성 원주 탐험: 행성 중심의 각도 `theta`와 표면 위 반지름 높이로 우주비행사를 관리합니다. 표면은 `center + dir(theta) * (R + h(theta))`로 그리는 고정 극좌표 구조입니다.
 - 카메라 중심 이착륙: 행성의 scale·rotation·높이 샘플을 변형하지 않습니다. 착륙은 우주 카메라의 줌인과 회전, 이륙은 행성 카메라의 줌아웃과 회전으로 처리합니다. 장면 교체는 contact screen offset과 우주선 framing이 일치하는 순간에만 발생합니다.
@@ -12,11 +18,11 @@
 - 배경 정리: 일반 산 실루엣과 가로 줄무늬를 제거하고, 디더링을 적용한 부드러운 대기 셰이더를 사용합니다. 우주 외곽선은 기본 원형과 작은 높이 진폭을 유지합니다.
 - 유지되는 조작: 기수 방향과 속도 분리, 초당 180도 회전 상한, 브레이크, 착륙 판정·손상량·대기 저항, 연료·선체 HUD, 조이스틱, 행성별 중력 차이. 노란 속도 화살표와 대체 표시는 없습니다.
 
-다음 마일스톤에서 확장 예정(미구현): 채굴, 제작, 산소 시스템, 인벤토리, 스토리, 적, 업그레이드.
+다음 마일스톤에서 확장 예정(미구현): 제작, 산소 시스템, 인벤토리, 스토리, 적, 업그레이드. 채굴한 자원의 사용처와 자원 재생성은 아직 없습니다.
 
 ## 다운로드
 
-- **Actions 아티팩트**: [Actions 탭](https://github.com/woojik01/prototype/actions)의 최신 `Package EDGEWARD prototype` 실행에서 `prototype-m2.7.zip` 아티팩트를 내려받습니다. main 푸시할 때마다 자동 생성됩니다. 프로젝트 파일이 포함되고 `.git`과 `.godot` 캐시는 제외됩니다.
+- **Actions 아티팩트**: [Actions 탭](https://github.com/woojik01/prototype/actions)의 최신 `Package EDGEWARD prototype` 실행에서 `prototype-m3.zip` 아티팩트를 내려받습니다. main 푸시할 때마다 자동 생성됩니다. 프로젝트 파일이 포함되고 `.git`과 `.godot` 캐시는 제외됩니다.
 - **main 소스 zip**: [main.zip](https://github.com/woojik01/prototype/archive/refs/heads/main.zip)에서 받습니다. (GitHub 로그인 필요)
 
 ## 실행 방법
@@ -49,11 +55,15 @@
 | PC 이동 | A/D 또는 왼쪽/오른쪽 방향키 |
 | PC 점프 | Space 또는 W |
 | PC 이륙 | E |
+| PC 채굴 | 자원 노드 근처에서 F 키를 0.9초 길게 누르기 |
 | 모바일 이동 | 왼쪽 아래 가상 조이스틱 x축 |
 | 모바일 점프 | 오른쪽 아래 "점프" 버튼 |
 | 모바일 이륙 | 오른쪽 "이륙 (E)" 버튼 |
+| 모바일 채굴 | 노드 근처에 나타난 오른쪽 "채굴 (길게)" 버튼을 0.9초 누르기 |
 
 화면 왼쪽·오른쪽 입력이 접선 방향 이동이 되며, 카메라가 우주비행사를 따라 회전해 우주비행사는 화면에서 항상 똑바로 섭니다. 맵의 왼쪽·오른쪽 벽은 없습니다.
+
+채굴은 착지한 상태에서 가장 가까운 남은 노드 하나를 대상으로 합니다. 버튼을 놓으면 현재 자원 1개 분의 진행도는 유지되며, 범위를 벗어나면 초기화됩니다. 누른 동안 이동·점프하면 채굴이 취소됩니다. 노드 하나에서 자원 3개를 얻을 수 있으며, E는 항상 이륙 전용입니다. 모바일 조이스틱과 채굴 버튼은 서로 다른 터치로 동시에 사용할 수 있습니다.
 
 ## 행성
 
@@ -62,6 +72,14 @@
 | 케르반 | 연한 얼음색 / 연하늘색 | 얼음 절벽, 얼음 기둥 군집, 얼어붙은 크레이터 |
 | 메티아 | 연한 초록 / 연두색 | 분출구·가스 기둥, 결정 숲, 가스 웅덩이 |
 | 로카 | 갈색·주황 / 주황 | 크레이터 가장자리, 바위 첨탑, 용암 균열 |
+
+| 행성 | 채굴 자원 | 대표색 |
+| --- | --- | --- |
+| 케르반 | 얼음 (`ice`) | 진한 파랑 중심·흰 외곽선 |
+| 메티아 | 메탄 (`methane`) | 연두색 |
+| 로카 | 철광석 (`iron_ore`) | 주황색 |
+
+`scripts/resource_catalog.gd`가 자원 ID·표시 이름·색상을 정의하고, `scripts/planet_data.gd`가 기존 행성 데이터와 연결합니다. 왼쪽 위 HUD는 우주와 행성 장면 모두에서 세 자원 개수를 보여줍니다.
 
 `scripts/planet_data.gd`는 256개 고정 높이 샘플, 랜드마크 각도, 작은 지면 질감을 보관합니다. `scripts/tuning.gd`의 기본값은 표면 반지름 **R=2000px**, 지형 진폭 **±55px**, 걷기 속도 **150px/s**, 점프 속도 **340px/s**입니다. 한 바퀴는 약 **83.8초**입니다. 착륙·이륙 전환은 각 **1.8초**, 착륙 바운스는 **0.2초**입니다.
 
@@ -85,10 +103,12 @@ Godot 4.2 이상에서 다음을 실행합니다.
 ```bash
 godot --headless --path . --import
 godot --headless --path . --script res://tests/test_runner.gd
+godot --headless --path . --script res://tests/mining_runner.gd
+godot --headless --path . --script res://tests/scene_mining_runner.gd
 godot --headless --path . --script res://tests/transition_runner.gd
 ```
 
-로직 테스트는 높이 샘플 랩어라운드, 최단 각도, 한 바퀴 이동과 우주선 복귀, 호 속도, 점프·착지, 착륙 경계·손상, 대기 저항, 기수 회전·브레이크, 제거된 모프·얼룩을 확인합니다. 전환 테스트는 네 방향 착륙, 행성 고정, 접촉점 고정, 우주선 화면 크기·위치·각도의 장면 간 일치, 이륙 복귀와 거리 HUD 복원을 확인합니다. 시각 캡처는 표시 환경을 별도로 사용해야 합니다.
+로직 테스트는 높이 샘플 랩어라운드, 최단 각도, 한 바퀴 이동과 우주선 복귀, 호 속도, 점프·착지, 착륙 경계·손상, 대기 저항, 기수 회전·브레이크, 제거된 모프·얼룩을 확인합니다. M3 테스트는 노드 시드·최소 간격, 0.9초 채굴, 손 떼기 진행도 유지, 이동·공중 취소, 노드당 3개 제한, 재착륙 상태 유지와 재시작 초기화를 확인합니다. 장면 테스트는 노드 강조·버튼·획득 효과·이륙 취소를 확인합니다. 전환 테스트는 네 방향 착륙, 행성 고정, 접촉점 고정, 우주선 화면 크기·위치·각도의 장면 간 일치, 이륙 복귀와 거리 HUD 복원을 확인합니다. 시각 캡처와 실제 터치 기기 테스트는 표시·터치 환경을 별도로 사용해야 합니다.
 
 ## 프로젝트 구조
 
@@ -98,7 +118,12 @@ scenes/space_scene.tscn      우주 항해와 카메라 전용 착륙 전환
 scenes/planet_scene.tscn     극좌표 행성 원주 탐험과 이륙 전환
 scripts/tuning.gd            R, 진폭, 속도, 전환 시간 등 튜닝 값
 scripts/game_state.gd        Autoload: 상태·입력·장면 전환 데이터
-scripts/planet_data.gd       높이 샘플·랜드마크·지면 질감 데이터
+scripts/planet_data.gd       높이 샘플·랜드마크·지면 질감·행성 자원 연결
+scripts/resource_catalog.gd  자원 ID·표시 이름·대표색
+scripts/resource_node.gd     시드 기반 노드 배치·남은 개수·채굴 시각
+scripts/mining_controller.gd 채굴 입력 판정·진행도·노드당 수집 로직
+scripts/mining_effect.gd     드릴 파편과 배낭으로 날아가는 수집 효과
+scripts/resource_hud.gd      우주·행성 공통 자원 개수 HUD
 scripts/space_scene.gd       우주 물리, 착륙 판정, 카메라 framing
 scripts/planet_scene.gd      고정 극좌표 표면, 보행 카메라, 이륙
 scripts/planet.gd            우주 축소판과 착륙 판정·대기 저항
@@ -107,6 +132,8 @@ scripts/ship.gd              기수/속도 분리와 브레이크
 scripts/planet_sky.gd        디더링 대기 셰이더
 scripts/starfield.gd         별 배경
 tests/test_runner.gd         헤드리스 로직 테스트
+tests/mining_runner.gd       헤드리스 M3 채굴·상태 테스트
+tests/scene_mining_runner.gd 헤드리스 M3 장면 통합 테스트
 tests/transition_runner.gd   헤드리스 전환·framing 테스트
-.github/workflows/package.yml  main 푸시 시 prototype-m2.7.zip 생성
+.github/workflows/package.yml  main 푸시 시 prototype-m3.zip 생성
 ```

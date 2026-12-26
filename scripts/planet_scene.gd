@@ -1,6 +1,9 @@
 extends Node2D
 
 const ImpactEffect = preload("res://scripts/impact_effect.gd")
+const ResourceNodeScript = preload("res://scripts/resource_node.gd")
+const MiningControllerScript = preload("res://scripts/mining_controller.gd")
+const MiningEffectScript = preload("res://scripts/mining_effect.gd")
 const INTERACT_RANGE := 110.0
 const VISIBLE_ARC := 1.0
 
@@ -17,6 +20,8 @@ enum Phase {
 @onready var astronaut: Astronaut = $Astronaut
 @onready var camera: Camera2D = $Camera
 @onready var joystick: Control = $JoystickLayer/VirtualJoystick
+@onready var resource_nodes_root: Node2D = $ResourceNodes
+@onready var resource_hud: Control = $ResourceHUDLayer/ResourceHUD
 
 var data: PlanetData
 
@@ -38,6 +43,16 @@ var _starfield_start := Vector2.ZERO
 var _explore_blend := 0.0
 var _prompt: Label
 var _dust: Node2D
+var _ui_layer: CanvasLayer
+var _resource_nodes: Array = []
+var _mining_controller: MiningController
+var _mining_effect: MiningEffect
+var _mining_button: Button
+var _mining_button_pressed := false
+var _mining_input := 0.0
+var _jump_button_requested := false
+var _pickup_label: Label
+var _pickup_time := 0.0
 
 
 func _ready() -> void:
@@ -58,12 +73,35 @@ func _ready() -> void:
 	astronaut.set_polar_state(_focus_angle)
 	astronaut.flip_facing(-1)
 	_build_surface()
+	_build_resource_nodes()
 	_place_ship()
 	_build_ui()
+	_build_mining_system()
+	resource_hud.panel_offset = Vector2(16, 52)
+	resource_hud.set_active_planet(GameState.current_planet)
 	camera.make_current()
 	_set_camera_for_focus(_focus_angle, 1.0)
 	sky.atmosphere_strength = 0.85
 	_spawn_landing_dust()
+
+
+func _build_resource_nodes() -> void:
+	_resource_nodes.clear()
+	var angles := ResourceNodeScript.generate_angles(data.terrain_seed)
+	for i in angles.size():
+		var node := ResourceNodeScript.new()
+		resource_nodes_root.add_child(node)
+		node.setup(data, i, angles[i], GameState.get_resource_node_state(data.id, i))
+		_resource_nodes.append(node)
+
+
+func _build_mining_system() -> void:
+	_mining_controller = MiningControllerScript.new()
+	add_child(_mining_controller)
+	_mining_controller.setup(astronaut, _resource_nodes)
+	_mining_controller.resource_collected.connect(_on_resource_collected)
+	_mining_effect = MiningEffectScript.new()
+	add_child(_mining_effect)
 
 
 func _build_surface() -> void:
@@ -144,6 +182,8 @@ func _process(delta: float) -> void:
 		Phase.TAKEOFF:
 			_update_takeoff(delta)
 	_update_sky()
+	_update_prompt()
+	_update_pickup(delta)
 	queue_redraw()
 
 
@@ -163,6 +203,7 @@ func _finish_landing() -> void:
 	_phase = Phase.EXPLORE
 	ship.position = _ship_base_position
 	astronaut.physics_enabled = true
+	_mining_controller.set_enabled(true)
 	_explore_blend = 0.0
 
 
@@ -174,15 +215,21 @@ func _update_explore(delta: float) -> void:
 	starfield.focus = _starfield_start.lerp(camera.position, _explore_blend)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if _phase != Phase.EXPLORE:
+		_mining_input = 0.0
 		return
-	astronaut.move_axis = _read_move_axis()
-	if Input.is_action_just_pressed("jump"):
-		astronaut.request_jump()
+	var move_axis := _read_move_axis()
+	var jump_pressed := Input.is_action_just_pressed("jump") or _jump_button_requested
+	_jump_button_requested = false
 	if Input.is_action_just_pressed("interact"):
 		try_takeoff()
-	_update_prompt()
+		return
+	if jump_pressed:
+		astronaut.request_jump()
+	astronaut.move_axis = move_axis
+	_mining_input = 1.0 if Input.is_action_pressed("mine") or _mining_button_pressed else 0.0
+	_mining_controller.update_mining(delta, _mining_input, move_axis, jump_pressed, astronaut.on_floor)
 
 
 func _read_move_axis() -> float:
@@ -193,7 +240,71 @@ func _read_move_axis() -> float:
 
 
 func _update_prompt() -> void:
+	if _prompt == null or _mining_button == null:
+		return
+	if _phase != Phase.EXPLORE:
+		_prompt.visible = false
+		_mining_button.visible = false
+		_mining_button_pressed = false
+		return
+	var node: ResourceNode = _mining_controller.current_node
+	var can_mine := node != null and not node.is_depleted() and astronaut.on_floor
+	_mining_button.visible = can_mine
+	if can_mine:
+		_prompt.text = "채굴하기 (버튼 길게 누르기)" if _is_touch_layout() else "채굴하기 (F 길게 누르기)"
+		_prompt.visible = true
+		_position_world_label(_prompt, node.get_top_position(), 58.0)
+		return
+	_prompt.text = "이륙하기 (E)"
 	_prompt.visible = astronaut.position.distance_to(ship.position) <= INTERACT_RANGE
+	if _prompt.visible:
+		var outward := ship.position.normalized()
+		if outward.length_squared() < 0.001:
+			outward = Vector2.UP
+		_position_world_label(_prompt, ship.position + outward * 34.0, 42.0)
+
+
+func _position_world_label(label: Label, world_position: Vector2, outward_distance: float) -> void:
+	var canvas := get_viewport().get_canvas_transform()
+	var point_screen := canvas * world_position
+	var center_screen := canvas * Vector2.ZERO
+	var outward := point_screen - center_screen
+	if outward.length_squared() < 0.001:
+		outward = Vector2.UP
+	else:
+		outward = outward.normalized()
+	var desired := point_screen + outward * outward_distance
+	var viewport_size := get_viewport_rect().size
+	var half := label.size * 0.5
+	desired.x = clampf(desired.x, half.x + 8.0, viewport_size.x - half.x - 8.0)
+	desired.y = clampf(desired.y, half.y + 8.0, viewport_size.y - half.y - 8.0)
+	label.position = desired - half
+
+
+func _is_touch_layout() -> bool:
+	return DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
+
+
+func _on_resource_collected(node: ResourceNode, _resource_id: String) -> void:
+	if _mining_effect == null:
+		return
+	var top := node.get_top_position()
+	_mining_effect.burst(top, node.resource_color, data.terrain_seed + node.node_index * 17 + node.remaining)
+	_mining_effect.collect(top, astronaut.to_global(Vector2(-17, -4)), node.resource_color)
+	_pickup_label.text = "+1 %s" % node.resource_display_name
+	_pickup_label.add_theme_color_override("font_color", node.resource_color.lightened(0.25))
+	_pickup_time = 1.0
+	_pickup_label.visible = true
+
+
+func _update_pickup(delta: float) -> void:
+	if _pickup_time <= 0.0:
+		return
+	_pickup_time -= delta
+	if _pickup_time <= 0.0:
+		_pickup_label.visible = false
+		return
+	_position_world_label(_pickup_label, astronaut.position, 88.0)
 
 
 func try_takeoff() -> void:
@@ -202,6 +313,11 @@ func try_takeoff() -> void:
 	if astronaut.position.distance_to(ship.position) > INTERACT_RANGE:
 		return
 	_phase = Phase.TAKEOFF
+	_mining_controller.set_enabled(false)
+	_mining_button.visible = false
+	_mining_button_pressed = false
+	_pickup_label.visible = false
+	_pickup_time = 0.0
 	_takeoff_t = 0.0
 	_takeoff_start_theta = astronaut.theta
 	_takeoff_start_position = astronaut.position
@@ -410,34 +526,28 @@ func _draw_feature_shapes(feature: Dictionary) -> void:
 
 func _build_ui() -> void:
 	var font := _make_korean_font()
-	var ui_layer := CanvasLayer.new()
-	add_child(ui_layer)
+	_ui_layer = CanvasLayer.new()
+	add_child(_ui_layer)
 	var name_label := Label.new()
 	name_label.text = "%s · %s" % [data.display_name, _kind_text()]
 	name_label.position = Vector2(16, 12)
 	name_label.add_theme_font_override("font", font)
 	name_label.add_theme_font_size_override("font_size", 22)
-	ui_layer.add_child(name_label)
+	_ui_layer.add_child(name_label)
 	_prompt = Label.new()
 	_prompt.text = "이륙하기 (E)"
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt.add_theme_font_override("font", font)
 	_prompt.add_theme_font_size_override("font_size", 24)
-	ui_layer.add_child(_prompt)
-	_prompt.anchor_left = 0.5
-	_prompt.anchor_right = 0.5
-	_prompt.anchor_top = 1.0
-	_prompt.anchor_bottom = 1.0
-	_prompt.offset_left = -150.0
-	_prompt.offset_right = 150.0
-	_prompt.offset_top = -180.0
-	_prompt.offset_bottom = -140.0
+	_prompt.size = Vector2(340, 42)
+	_ui_layer.add_child(_prompt)
 	_prompt.visible = false
 	var jump_button := Button.new()
 	jump_button.text = "점프"
+	jump_button.focus_mode = Control.FOCUS_NONE
 	jump_button.add_theme_font_override("font", font)
 	jump_button.add_theme_font_size_override("font_size", 20)
-	ui_layer.add_child(jump_button)
+	_ui_layer.add_child(jump_button)
 	jump_button.anchor_left = 1.0
 	jump_button.anchor_right = 1.0
 	jump_button.anchor_top = 1.0
@@ -449,9 +559,10 @@ func _build_ui() -> void:
 	jump_button.pressed.connect(_on_jump_pressed)
 	var interact_button := Button.new()
 	interact_button.text = "이륙 (E)"
+	interact_button.focus_mode = Control.FOCUS_NONE
 	interact_button.add_theme_font_override("font", font)
 	interact_button.add_theme_font_size_override("font_size", 20)
-	ui_layer.add_child(interact_button)
+	_ui_layer.add_child(interact_button)
 	interact_button.anchor_left = 1.0
 	interact_button.anchor_right = 1.0
 	interact_button.anchor_top = 1.0
@@ -461,11 +572,43 @@ func _build_ui() -> void:
 	interact_button.offset_top = -170.0
 	interact_button.offset_bottom = -110.0
 	interact_button.pressed.connect(try_takeoff)
+	_mining_button = Button.new()
+	_mining_button.text = "채굴 (길게)"
+	_mining_button.focus_mode = Control.FOCUS_NONE
+	_mining_button.add_theme_font_override("font", font)
+	_mining_button.add_theme_font_size_override("font_size", 20)
+	_ui_layer.add_child(_mining_button)
+	_mining_button.anchor_left = 1.0
+	_mining_button.anchor_right = 1.0
+	_mining_button.anchor_top = 1.0
+	_mining_button.anchor_bottom = 1.0
+	_mining_button.offset_left = -190.0
+	_mining_button.offset_right = -20.0
+	_mining_button.offset_top = -250.0
+	_mining_button.offset_bottom = -190.0
+	_mining_button.button_down.connect(_on_mining_button_down)
+	_mining_button.button_up.connect(_on_mining_button_up)
+	_mining_button.visible = false
+	_pickup_label = Label.new()
+	_pickup_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pickup_label.add_theme_font_override("font", font)
+	_pickup_label.add_theme_font_size_override("font_size", 22)
+	_pickup_label.size = Vector2(240, 40)
+	_ui_layer.add_child(_pickup_label)
+	_pickup_label.visible = false
 
 
 func _on_jump_pressed() -> void:
 	if _phase == Phase.EXPLORE:
-		astronaut.request_jump()
+		_jump_button_requested = true
+
+
+func _on_mining_button_down() -> void:
+	_mining_button_pressed = true
+
+
+func _on_mining_button_up() -> void:
+	_mining_button_pressed = false
 
 
 func _kind_text() -> String:

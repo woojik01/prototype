@@ -1,6 +1,8 @@
 class_name PlanetData
 extends RefCounted
 
+const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
+
 enum Kind {
 	ICE,
 	METHANE,
@@ -12,8 +14,12 @@ const FEATURE_CRATER := "crater"
 const FEATURE_ROCK := "rock"
 const FEATURE_VENT := "vent"
 
+var id: String
 var display_name: String
 var kind: int
+var resource_id: String
+var resource_display_name: String
+var resource_color: Color
 var surface_color: Color
 var surface_color2: Color
 var accent_color: Color
@@ -31,7 +37,7 @@ var textures: Array = []
 
 const DEFAULTS := [
 	{
-		"name": "케르반", "kind": Kind.ICE,
+		"id": "kerban", "name": "케르반", "kind": Kind.ICE,
 		"surface": Color(0.55, 0.8, 0.85), "surface2": Color(0.9, 0.97, 1.0),
 		"accent": Color(0.75, 0.95, 1.0), "atmo": Color(0.6, 0.9, 1.0),
 		"sky_top": Color(0.015, 0.025, 0.06), "sky_bottom": Color(0.3, 0.55, 0.68),
@@ -44,7 +50,7 @@ const DEFAULTS := [
 		],
 	},
 	{
-		"name": "메티아", "kind": Kind.METHANE,
+		"id": "metia", "name": "메티아", "kind": Kind.METHANE,
 		"surface": Color(0.38, 0.68, 0.52), "surface2": Color(0.65, 0.85, 0.45),
 		"accent": Color(0.7, 1.0, 0.72), "atmo": Color(0.45, 0.85, 0.6),
 		"sky_top": Color(0.01, 0.03, 0.04), "sky_bottom": Color(0.25, 0.5, 0.36),
@@ -57,7 +63,7 @@ const DEFAULTS := [
 		],
 	},
 	{
-		"name": "로카", "kind": Kind.ROCKY,
+		"id": "roca", "name": "로카", "kind": Kind.ROCKY,
 		"surface": Color(0.65, 0.4, 0.25), "surface2": Color(0.45, 0.28, 0.16),
 		"accent": Color(1.0, 0.78, 0.5), "atmo": Color(1.0, 0.6, 0.35),
 		"sky_top": Color(0.03, 0.015, 0.02), "sky_bottom": Color(0.55, 0.3, 0.2),
@@ -74,7 +80,12 @@ const DEFAULTS := [
 
 func _init(def: Dictionary = {}) -> void:
 	display_name = def.get("name", "행성")
+	id = str(def.get("id", display_name))
 	kind = int(def.get("kind", Kind.ROCKY))
+	resource_id = str(def.get("resource", ResourceCatalogScript.for_planet_kind(kind)))
+	var resource_info := ResourceCatalogScript.definition(resource_id)
+	resource_display_name = String(resource_info["display_name"])
+	resource_color = resource_info["color"]
 	surface_color = def.get("surface", Color(0.5, 0.5, 0.5))
 	surface_color2 = def.get("surface2", Color(0.8, 0.8, 0.8))
 	accent_color = def.get("accent", Color(1.0, 1.0, 1.0))
