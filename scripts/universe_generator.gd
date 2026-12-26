@@ -288,14 +288,14 @@ func _create_ship_start() -> void:
 		return
 	var metia = _find_body_by_name("메티아")
 	if metia == null:
-		for attempt in 1200:
+		for attempt in 8000:
 			var angle := _rng.randf() * TAU
-			var radial := _rng.randf_range(1600.0, 1700.0)
+			var radial := _rng.randf_range(1550.0, 1800.0)
 			var candidate := Vector2.from_angle(angle) * radial
-			if _ship_position_clear(candidate):
+			if _arrival_position_clear(candidate):
 				ship_start = candidate
 				return
-		ship_start = Vector2(1650.0, 0.0)
+		ship_start = Vector2(1675.0, 0.0)
 		return
 	for attempt in 5000:
 		var distance := _rng.randf_range(250.0, 350.0)
@@ -317,6 +317,14 @@ func _create_ship_start() -> void:
 				ship_start = pos
 				return
 	ship_start = metia.space_position + Vector2.from_angle(metia.orbit_angle + PI * 0.5) * 300.0
+
+
+func _arrival_position_clear(pos: Vector2) -> bool:
+	for body in bodies:
+		var clearance := float(body.radius) + 250.0
+		if pos.distance_to(body.space_position) < clearance:
+			return false
+	return true
 
 
 func _ship_position_clear(pos: Vector2) -> bool:
