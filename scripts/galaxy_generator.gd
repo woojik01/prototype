@@ -92,7 +92,11 @@ func _assign_balanced_types() -> void:
 	var remaining := ["ice", "ice", "methane", "methane", "metal", "metal"]
 	for index in range(7, SYSTEM_COUNT):
 		remaining.append(SYSTEM_TYPES[_rng.randi_range(3, SYSTEM_TYPES.size() - 1)])
-	remaining.shuffle()
+	for i in range(remaining.size() - 1, 0, -1):
+		var swap_index := _rng.randi_range(0, i)
+		var temporary: String = remaining[i]
+		remaining[i] = remaining[swap_index]
+		remaining[swap_index] = temporary
 	for index in range(1, SYSTEM_COUNT):
 		systems[index].type = remaining[index - 1]
 
