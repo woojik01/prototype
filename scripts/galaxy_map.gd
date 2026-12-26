@@ -78,7 +78,7 @@ func draw_ellipse(rect: Rect2, center: Vector2, color: Color) -> void:
 
 
 func _map_point(point: Vector2) -> Vector2:
-	var normalized := (point + Vector2.ONE * GalaxyGeneratorScript.MAP_RADIUS) / (GalaxyGenerator.MAP_RADIUS * 2.0)
+	var normalized := (point + Vector2.ONE * GalaxyGeneratorScript.MAP_RADIUS) / (GalaxyGeneratorScript.MAP_RADIUS * 2.0)
 	return _map_rect.position + Vector2(normalized.x * _map_rect.size.x, normalized.y * _map_rect.size.y)
 
 
@@ -137,12 +137,12 @@ func _draw_info_panel(current: Dictionary) -> void:
 		y += 30.0
 	UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), "방문 여부  " + ("방문함" if selected.visited else "미방문"), HORIZONTAL_ALIGNMENT_LEFT, 250, 14)
 	_warp_rect = Rect2(Vector2(_info_rect.position.x + 38, _info_rect.end.y - 82.0), WARP_BUTTON_SIZE)
-	var can_warp := selected.id != current.id and distance <= GalaxyGenerator.WARP_RANGE and GameState.fuel >= cost
+	var can_warp := selected.id != current.id and distance <= GalaxyGeneratorScript.WARP_RANGE and GameState.fuel >= cost
 	var button_color := Color(0.20, 0.43, 0.64, 0.95) if can_warp else Color(0.15, 0.19, 0.27, 0.9)
 	UIStyle.draw_panel(self, _warp_rect, 12, button_color, Color(0.64, 0.78, 0.94, 0.36))
 	var button_text := "워프" if can_warp else ("연료 부족" if GameState.fuel < cost else "워프 범위 밖")
 	UIStyle.draw_text(self, _font, _warp_rect.position + Vector2(0, 30), button_text, HORIZONTAL_ALIGNMENT_CENTER, _warp_rect.size.x, 17)
-	if selected.id != current.id and distance <= GalaxyGenerator.WARP_RANGE and GameState.fuel - cost < cost:
+	if selected.id != current.id and distance <= GalaxyGeneratorScript.WARP_RANGE and GameState.fuel - cost < cost:
 		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, _warp_rect.position.y - 16), "귀환 연료 부족 가능", HORIZONTAL_ALIGNMENT_CENTER, 260, 12, Color(1.0, 0.66, 0.42))
 
 
