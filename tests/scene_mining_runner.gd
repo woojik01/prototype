@@ -23,6 +23,8 @@ func _run() -> void:
 	scene.set_physics_process(false)
 	scene.astronaut.set_physics_process(false)
 	scene._finish_landing()
+	scene._touch_input_active = true
+	scene._apply_input_mode()
 	scene.astronaut.set_polar_state(angle)
 	scene._update_explore(0.016)
 	scene._mining_controller.update_mining(0.016, 0.0, 0.0, false, true)
@@ -36,7 +38,19 @@ func _run() -> void:
 	_check(scene._pickup_label.visible, "scene pickup label")
 	_check(scene._mining_effect._particles.size() > 0, "scene mining particles")
 	scene._update_prompt()
-	_check(scene._prompt.text.contains("채굴하기"), "scene mining prompt")
+	_check(scene._prompt.text.contains("[채굴] 길게 누르기"), "scene mining prompt")
+	_check(scene._prompt.text.contains("[이륙]"), "combined takeoff prompt")
+	_check(scene._prompt.text.contains("\n"), "combined prompts use separate lines")
+	var pickup_bottom: float = scene._pickup_label.position.y + scene._pickup_label.size.y
+	_check(pickup_bottom <= scene._prompt_panel.position.y - 10.0, "pickup and prompt spacing")
+	scene._touch_input_active = false
+	scene._apply_input_mode()
+	scene._update_prompt()
+	_check(not scene._mining_button.visible, "keyboard hides touch mining button")
+	_check(scene._prompt.text.contains("[F] 길게 눌러 채굴"), "keyboard mining prompt")
+	scene._touch_input_active = true
+	scene._apply_input_mode()
+	scene._update_prompt()
 	scene.try_takeoff()
 	_check(scene._phase == scene.Phase.TAKEOFF, "scene takeoff")
 	_check(not scene._mining_controller.mining_active, "takeoff cancels mining")

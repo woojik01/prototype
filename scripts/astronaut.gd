@@ -5,10 +5,13 @@ const FOOT_OFFSET := 26.0
 const AIR_POSE_DELAY := 0.12
 const WALK_PHASE_PER_PX := 0.075
 
-const SUIT_COLOR := Color(0.93, 0.95, 0.98)
-const SUIT_DARK := Color(0.75, 0.78, 0.85)
-const PACK_COLOR := Color(0.55, 0.58, 0.65)
-const VISOR_COLOR := Color(0.15, 0.35, 0.5)
+const SUIT_COLOR := Color(0.82, 0.87, 0.93)
+const SUIT_DARK := Color(0.56, 0.64, 0.74)
+const PACK_COLOR := Color(0.30, 0.39, 0.51)
+const VISOR_COLOR := Color(0.10, 0.27, 0.42)
+const OUTLINE_COLOR := Color(0.12, 0.18, 0.27)
+const GLOVE_COLOR := Color(0.25, 0.34, 0.45)
+const BOOT_COLOR := Color(0.20, 0.27, 0.36)
 
 var center := Vector2.ZERO
 var surface_radius := Tuning.PLANET_SURFACE_RADIUS
@@ -28,6 +31,7 @@ var mining_pose := false
 var mining_angle := 0.0
 var mining_target_position := Vector2.ZERO
 var drill_target := Vector2.ZERO
+var drill_color := Color(0.35, 0.65, 0.95)
 
 var _walk_phase := 0.0
 var _air_time := 0.0
@@ -142,25 +146,78 @@ func _draw() -> void:
 		bob = -absf(sin(_walk_phase)) * 2.0
 	elif is_airborne_pose():
 		leg_swing = 3.0
-	draw_rect(Rect2(-17, -14 + bob * 0.3, 10, 24), PACK_COLOR)
-	draw_line(Vector2(-5, 12), Vector2(-5 + leg_swing, 26), SUIT_DARK, 6.0)
-	draw_line(Vector2(5, 12), Vector2(5 - leg_swing, 26), SUIT_DARK, 6.0)
-	draw_rect(Rect2(-11, -12 + bob * 0.3, 22, 26), SUIT_COLOR)
-	draw_line(Vector2(-11, -6 + bob * 0.3), Vector2(-16 - leg_swing * 0.5, 6), SUIT_COLOR, 5.0)
-	draw_line(Vector2(11, -6 + bob * 0.3), Vector2(16 + leg_swing * 0.5, 6), SUIT_COLOR, 5.0)
-	draw_circle(Vector2(0, -22 + bob * 0.3), 11.0, SUIT_COLOR)
-	draw_circle(Vector2(4, -22 + bob * 0.3), 7.0, VISOR_COLOR)
-	draw_circle(Vector2(6, -24 + bob * 0.3), 2.5, Color(0.6, 0.85, 1.0))
+	var body_bob := bob * 0.3
+	draw_rect(Rect2(-19, -13 + body_bob, 10, 25), PACK_COLOR)
+	draw_rect(Rect2(-19, -13 + body_bob, 10, 25), OUTLINE_COLOR, false, 2.0)
+	draw_line(Vector2(-16, -8 + body_bob), Vector2(-16, 7 + body_bob), Color(0.55, 0.67, 0.78, 0.65), 2.0)
+	var left_foot := Vector2(-5 + leg_swing, 26)
+	var right_foot := Vector2(5 - leg_swing, 26)
+	_draw_limb(Vector2(-5, 10 + body_bob), left_foot, SUIT_DARK, 7.0)
+	_draw_limb(Vector2(5, 10 + body_bob), right_foot, SUIT_DARK, 7.0)
+	draw_line(left_foot + Vector2(-4, 0), left_foot + Vector2(5, 0), BOOT_COLOR, 7.0)
+	draw_line(right_foot + Vector2(-4, 0), right_foot + Vector2(5, 0), BOOT_COLOR, 7.0)
+	var body := PackedVector2Array([
+		Vector2(-11, -12 + body_bob), Vector2(11, -12 + body_bob),
+		Vector2(13, 10 + body_bob), Vector2(-13, 10 + body_bob),
+	])
+	draw_colored_polygon(body, SUIT_COLOR)
+	var body_closed := body.duplicate()
+	body_closed.append(body[0])
+	draw_polyline(body_closed, OUTLINE_COLOR, 2.0)
+	draw_rect(Rect2(-7, -5 + body_bob, 14, 8), Color(0.32, 0.43, 0.55))
+	draw_line(Vector2(-11, 7 + body_bob), Vector2(11, 7 + body_bob), Color(0.35, 0.45, 0.57), 3.0)
+	var left_hand := Vector2(-16 - leg_swing * 0.5, 6 + body_bob)
+	_draw_limb(Vector2(-10, -6 + body_bob), left_hand, SUIT_COLOR, 6.0)
+	draw_circle(left_hand, 4.0, GLOVE_COLOR)
+	draw_arc(left_hand, 4.0, 0.0, TAU, 16, OUTLINE_COLOR, 1.5)
 	if mining_pose:
-		var hand := Vector2(13, -4)
-		var aim := drill_target
-		if aim.length_squared() < 0.001:
-			aim = Vector2(40, 0)
-		var aim_direction := aim.normalized()
-		var tip := hand + aim_direction * 44.0
-		tip += Vector2(sin(_drill_phase * 2.1), cos(_drill_phase * 1.7)) * 1.5
-		draw_line(hand, tip, Color(0.25, 0.29, 0.36), 8.0)
-		draw_line(hand, tip, Color(0.75, 0.82, 0.9), 4.0)
-		var bit_direction := aim_direction.rotated(_drill_phase * 0.22)
-		draw_line(tip - bit_direction * 6.0, tip + bit_direction * 6.0, Color(0.95, 0.97, 1.0), 3.0)
-		draw_circle(tip, 4.0, Color(0.35, 0.65, 0.9))
+		_draw_mining_arm_and_drill(body_bob)
+	else:
+		var right_hand := Vector2(16 + leg_swing * 0.5, 6 + body_bob)
+		_draw_limb(Vector2(10, -6 + body_bob), right_hand, SUIT_COLOR, 6.0)
+		draw_circle(right_hand, 4.0, GLOVE_COLOR)
+		draw_arc(right_hand, 4.0, 0.0, TAU, 16, OUTLINE_COLOR, 1.5)
+	var helmet_center := Vector2(0, -22 + body_bob)
+	draw_circle(helmet_center, 12.0, SUIT_COLOR)
+	draw_arc(helmet_center, 12.0, 0.0, TAU, 32, OUTLINE_COLOR, 2.0)
+	draw_circle(helmet_center + Vector2(4, 0), 7.5, VISOR_COLOR)
+	draw_arc(helmet_center + Vector2(4, 0), 7.5, 0.0, TAU, 24, Color(0.06, 0.13, 0.22), 1.5)
+	draw_circle(helmet_center + Vector2(6, -3), 2.2, Color(0.65, 0.88, 1.0, 0.88))
+	draw_line(helmet_center + Vector2(1, -6), helmet_center + Vector2(7, -6), Color(0.85, 0.96, 1.0, 0.55), 1.2)
+
+
+func _draw_limb(from: Vector2, to: Vector2, color: Color, width: float) -> void:
+	draw_line(from, to, OUTLINE_COLOR, width + 2.0)
+	draw_line(from, to, color, width)
+
+
+func _draw_mining_arm_and_drill(body_bob: float) -> void:
+	var hand := Vector2(14, -3 + body_bob)
+	_draw_limb(Vector2(10, -6 + body_bob), hand, SUIT_COLOR, 6.0)
+	var aim := drill_target
+	if aim.length_squared() < 0.001:
+		aim = Vector2(40, 0)
+	var aim_direction := aim.normalized()
+	var vibration := Vector2(sin(_drill_phase * 2.1), cos(_drill_phase * 1.7)) * 1.4
+	var tip := hand + aim_direction * 48.0 + vibration
+	draw_set_transform(hand, aim_direction.angle(), Vector2.ONE)
+	draw_rect(Rect2(1, -4, 15, 8), Color(0.24, 0.29, 0.36))
+	draw_rect(Rect2(1, -4, 15, 8), OUTLINE_COLOR, false, 1.5)
+	draw_rect(Rect2(14, -7, 20, 14), Color(0.55, 0.63, 0.72))
+	draw_rect(Rect2(14, -7, 20, 14), OUTLINE_COLOR, false, 2.0)
+	draw_line(Vector2(18, -4), Vector2(30, -4), Color(0.82, 0.88, 0.94, 0.65), 2.0)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(33, -6), Vector2(33, 6), Vector2(49, 0),
+	]), Color(0.72, 0.80, 0.86))
+	draw_polyline(PackedVector2Array([Vector2(33, -6), Vector2(49, 0), Vector2(33, 6)]), OUTLINE_COLOR, 1.5)
+	draw_line(Vector2(36, -3), Vector2(44, 0), Color(0.95, 0.98, 1.0, 0.72), 1.2)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_circle(hand, 4.5, GLOVE_COLOR)
+	draw_arc(hand, 4.5, 0.0, TAU, 16, OUTLINE_COLOR, 1.5)
+	for i in 4:
+		var spark_angle := _drill_phase * 0.7 + float(i) * TAU / 4.0
+		var spark_direction := Vector2.from_angle(spark_angle)
+		var spark_start := tip + spark_direction * 4.0
+		var spark_end := tip + spark_direction * (8.0 + float(i % 2) * 3.0)
+		draw_line(spark_start, spark_end, Color(drill_color.lightened(0.25), 0.82), 1.5)
+	draw_circle(tip, 2.2, Color(1.0, 0.95, 0.72, 0.88))

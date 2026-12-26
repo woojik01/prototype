@@ -17,6 +17,7 @@ var angle := 0.0
 var remaining := RESOURCES_PER_NODE
 var highlighted := false
 var mining := false
+var mining_progress := 0.0
 var state: Dictionary = {}
 
 var _height_query: Callable
@@ -51,6 +52,7 @@ func setup(planet_data: PlanetData, index_value: int, angle_value: float, node_s
 	rotation = angle + PI * 0.5
 	highlighted = false
 	mining = false
+	mining_progress = 0.0
 	queue_redraw()
 
 
@@ -60,6 +62,7 @@ func set_remaining(value: int) -> void:
 	if remaining <= 0:
 		mining = false
 		highlighted = false
+		mining_progress = 0.0
 	queue_redraw()
 
 
@@ -72,6 +75,11 @@ func set_mining(value: bool) -> void:
 	mining = value and remaining > 0
 	if not mining:
 		_shake = 0.0
+	queue_redraw()
+
+
+func set_progress(value: float) -> void:
+	mining_progress = clampf(value, 0.0, 1.0)
 	queue_redraw()
 
 
@@ -112,8 +120,7 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	if remaining <= 0:
-		draw_circle(Vector2(0, -2), 5.0, Color(0.12, 0.15, 0.18))
-		draw_line(Vector2(-5, 0), Vector2(5, -4), Color(0.3, 0.34, 0.38), 2.0)
+		_draw_depleted()
 		return
 	var mined := RESOURCES_PER_NODE - remaining
 	var visual_scale := get_visual_scale()
@@ -122,33 +129,113 @@ func _draw() -> void:
 	if mining:
 		shake_offset = Vector2(sin(_shake * 55.0) * 1.8, cos(_shake * 47.0) * 1.2)
 		tilt = sin(_shake * 43.0) * 0.035
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.26))
+	draw_circle(Vector2.ZERO, 20.0, Color(0.015, 0.035, 0.065, 0.28))
 	draw_set_transform(shake_offset, tilt, Vector2(visual_scale, visual_scale))
 	var pulse := 0.5 + 0.5 * sin(_pulse * 3.2)
-	var outline := resource_color.lightened(0.45)
-	if resource_id == ResourceCatalogScript.ICE:
-		outline = Color(0.95, 0.98, 1.0)
-	draw_circle(Vector2(0, -28), 31.0 + pulse * 3.0, Color(resource_color, 0.10 + pulse * 0.06))
+	draw_circle(Vector2(0, -28), 34.0 + pulse * 2.0, Color(resource_color, 0.035 + pulse * 0.025))
+	if highlighted:
+		draw_arc(Vector2(0, -28), 35.0, 0.0, TAU, 40, Color(resource_color.lightened(0.35), 0.72), 1.5)
+	match resource_id:
+		ResourceCatalogScript.ICE:
+			_draw_ice(mined)
+		ResourceCatalogScript.METHANE:
+			_draw_methane(mined)
+		_:
+			_draw_iron(mined)
+	if mining_progress > 0.001:
+		draw_arc(Vector2(0, -28), 39.0, -PI * 0.5, -PI * 0.5 + TAU * mining_progress, 40, resource_color.lightened(0.42), 2.5)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_depleted() -> void:
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.26))
+	draw_circle(Vector2.ZERO, 14.0, Color(0.08, 0.12, 0.15, 0.32))
+	draw_arc(Vector2.ZERO, 10.0, PI, TAU, 18, Color(0.42, 0.48, 0.50, 0.38), 1.5)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_ice(mined: int) -> void:
+	var crystals := [
+		[-12.0, 38.0, 8.0, -0.10],
+		[0.0, 58.0, 10.0, 0.0],
+		[12.0, 43.0, 8.0, 0.12],
+	]
+	for spec in crystals:
+		var x: float = spec[0]
+		var height: float = spec[1]
+		var width: float = spec[2]
+		var lean: float = spec[3]
+		var tip := Vector2(x + lean * height, -height)
+		var body := PackedVector2Array([
+			Vector2(x - width, -3), Vector2(x - width * 0.75, -height * 0.52),
+			tip, Vector2(x + width * 0.82, -height * 0.42), Vector2(x + width, -3),
+		])
+		draw_colored_polygon(body, resource_color.darkened(0.20))
+		draw_colored_polygon(PackedVector2Array([
+			tip, Vector2(x + width * 0.82, -height * 0.42),
+			Vector2(x + width, -3), Vector2(x + 1, -3),
+		]), resource_color.lightened(0.30))
+		var closed := body.duplicate()
+		closed.append(body[0])
+		draw_polyline(closed, Color(0.80, 0.92, 1.0, 0.88), 2.0)
+		draw_line(tip, Vector2(x + 1, -3), Color(1, 1, 1, 0.62), 1.2)
+	if mined >= 1:
+		draw_polyline(PackedVector2Array([Vector2(-5, -34), Vector2(1, -25), Vector2(-3, -15)]), Color(0.08, 0.20, 0.34, 0.48), 1.4)
+	if mined >= 2:
+		draw_polyline(PackedVector2Array([Vector2(10, -28), Vector2(4, -20), Vector2(9, -11)]), Color(0.08, 0.20, 0.34, 0.42), 1.4)
+
+
+func _draw_methane(mined: int) -> void:
+	var lumps := [
+		[-11.0, 34.0, 10.0],
+		[0.0, 52.0, 12.0],
+		[12.0, 38.0, 9.0],
+	]
+	for spec in lumps:
+		var x: float = spec[0]
+		var height: float = spec[1]
+		var width: float = spec[2]
+		var body := PackedVector2Array([
+			Vector2(x - width, -2), Vector2(x - width * 0.85, -height * 0.62),
+			Vector2(x - width * 0.20, -height), Vector2(x + width * 0.72, -height * 0.72),
+			Vector2(x + width, -2),
+		])
+		draw_colored_polygon(body, resource_color.darkened(0.30))
+		var closed := body.duplicate()
+		closed.append(body[0])
+		draw_polyline(closed, Color(0.56, 0.88, 0.62, 0.82), 2.0)
+		draw_line(Vector2(x - width * 0.2, -height + 5), Vector2(x + width * 0.45, -height * 0.55), Color(0.72, 1.0, 0.76, 0.48), 1.5)
+	var core := PackedVector2Array()
+	for i in 6:
+		core.append(Vector2.from_angle(TAU * float(i) / 6.0) * 8.0 + Vector2(0, -25))
+	draw_colored_polygon(core, Color(0.68, 1.0, 0.76, 0.88))
+	draw_polyline(PackedVector2Array([core[0], core[1], core[2], core[3], core[4], core[5], core[0]]), Color(0.86, 1.0, 0.88, 0.72), 1.2)
+	if mined >= 1:
+		draw_line(Vector2(-8, -30), Vector2(4, -18), Color(0.08, 0.25, 0.16, 0.42), 1.5)
+	if mined >= 2:
+		draw_line(Vector2(11, -24), Vector2(3, -13), Color(0.08, 0.25, 0.16, 0.38), 1.5)
+
+
+func _draw_iron(mined: int) -> void:
 	var body := PackedVector2Array([
-		Vector2(-13, 0), Vector2(-17, -20), Vector2(-8, -48),
-		Vector2(0, -58), Vector2(10, -45), Vector2(16, -18), Vector2(12, 0),
+		Vector2(-18, -2), Vector2(-21, -20), Vector2(-12, -40),
+		Vector2(4, -49), Vector2(18, -35), Vector2(21, -14), Vector2(15, -2),
 	])
-	draw_colored_polygon(body, resource_color.darkened(0.28))
+	draw_colored_polygon(body, Color(0.34, 0.32, 0.30))
 	var closed := body.duplicate()
 	closed.append(body[0])
-	draw_polyline(closed, outline, 2.5)
-	var center_color := resource_color.lightened(0.38)
-	if resource_id == ResourceCatalogScript.ICE:
-		center_color = Color(0.025, 0.18, 0.62)
-	draw_circle(Vector2(0, -28), 9.0 + pulse * 1.5, center_color)
-	draw_arc(Vector2(0, -28), 13.0, 0.0, TAU, 24, Color(outline, 0.85), 1.5)
+	draw_polyline(closed, Color(0.64, 0.58, 0.50, 0.88), 2.0)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-12, -39), Vector2(3, -47), Vector2(14, -34), Vector2(2, -28),
+	]), Color(0.46, 0.42, 0.38))
+	draw_polyline(PackedVector2Array([
+		Vector2(-13, -29), Vector2(-3, -24), Vector2(3, -31), Vector2(14, -25),
+	]), resource_color.lightened(0.10), 3.0)
+	draw_polyline(PackedVector2Array([Vector2(-4, -42), Vector2(1, -34), Vector2(10, -37)]), Color(1.0, 0.68, 0.32, 0.85), 2.0)
+	for grain in [Vector2(-10, -15), Vector2(7, -12), Vector2(12, -31), Vector2(-2, -39)]:
+		draw_circle(grain, 2.0, Color(0.82, 0.72, 0.58, 0.82))
 	if mined >= 1:
-		draw_polyline(PackedVector2Array([
-			Vector2(-4, -47), Vector2(2, -36), Vector2(-3, -25), Vector2(4, -15),
-		]), Color(0.04, 0.07, 0.12, 0.8), 1.5)
+		draw_line(Vector2(-8, -25), Vector2(5, -17), Color(0.12, 0.12, 0.13, 0.42), 1.5)
 	if mined >= 2:
-		draw_polyline(PackedVector2Array([
-			Vector2(9, -39), Vector2(2, -32), Vector2(8, -22),
-		]), Color(0.04, 0.07, 0.12, 0.75), 1.5)
-	if highlighted:
-		draw_arc(Vector2(0, -28), 37.0, 0.0, TAU, 32, Color(1, 1, 1, 0.85), 2.5)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_line(Vector2(12, -20), Vector2(2, -10), Color(0.12, 0.12, 0.13, 0.38), 1.5)

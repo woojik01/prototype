@@ -1,6 +1,6 @@
 extends Control
 
-## HUD. 카메라 회전/줌의 영향을 받지 않는 CanvasLayer 위에 그린다.
+const UIStyle = preload("res://scripts/ui_style.gd")
 
 const BAR_WIDTH := 240.0
 const BAR_HEIGHT := 16.0
@@ -45,7 +45,6 @@ func nearest_planet() -> Planet:
 	return best
 
 
-## 충돌 구간(260 초과)에서만 경고. 거친 착륙 구간에서는 겁주지 않는다.
 func warning_active(approach: float, dist: float, gravity_radius: float) -> bool:
 	return dist < gravity_radius and approach > Tuning.WARNING_SPEED
 
@@ -59,46 +58,58 @@ func _process(_delta: float) -> void:
 
 
 func _draw() -> void:
-	if ship == null or planets.is_empty() or camera == null:
+	if ship == null or planets.is_empty() or camera == null or _font == null:
 		return
-	var w := size.x
-	var h := size.y
-	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / Ship.MAX_FUEL, int(ship.fuel), Color(0.35, 0.65, 1.0))
-	_draw_stat_bar(Vector2(16, 72), "선체", ship.hull / Ship.MAX_HULL, int(ship.hull), Color(0.4, 0.85, 0.5))
+	var viewport_size := get_viewport_rect().size
+	var w := size.x if size.x > 0.0 else viewport_size.x
+	var h := size.y if size.y > 0.0 else viewport_size.y
+	UIStyle.draw_panel(self, Rect2(8, 8, BAR_WIDTH + 16, 116), 14)
+	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / Ship.MAX_FUEL, int(ship.fuel), Color(0.35, 0.62, 0.88))
+	_draw_stat_bar(Vector2(16, 72), "선체", ship.hull / Ship.MAX_HULL, int(ship.hull), Color(0.42, 0.76, 0.55))
 	if not show_navigation:
 		return
 	var nearest := nearest_planet()
 	if nearest == null:
 		return
 	var dist := nearest.position.distance_to(ship.position)
-	draw_string(_font, Vector2(w - 376, 34), "%s · %d m" % [nearest.data.display_name, int(dist)], HORIZONTAL_ALIGNMENT_RIGHT, 360, 20, Color(0.9, 0.9, 0.95))
+	UIStyle.draw_text(self, _font, Vector2(w - 376, 34), "%s · %d m" % [nearest.data.display_name, int(dist)], HORIZONTAL_ALIGNMENT_RIGHT, 360, 20)
 	var approach := nearest.approach_speed(ship.velocity, ship.position)
-	_draw_approach_gauge(w, h, approach)
+	var gauge_alpha := 1.0
+	if dist > nearest.gravity_radius() * 1.35 and absf(approach) < 1.0:
+		gauge_alpha = 0.22
+	_draw_approach_gauge(w, h, approach, gauge_alpha)
 	if ship.control_enabled and warning_active(approach, dist, nearest.gravity_radius()):
-		draw_string(_font, Vector2(0, 74), "경고: 충돌 위험! 접근 속도를 줄이세요", HORIZONTAL_ALIGNMENT_CENTER, w, 24, Color(1.0, 0.4, 0.35))
+		UIStyle.draw_text(self, _font, Vector2(0, 74), "경고: 충돌 위험! 접근 속도를 줄이세요", HORIZONTAL_ALIGNMENT_CENTER, w, 24, Color(1.0, 0.48, 0.40))
 	_draw_offscreen_indicator(w, h, nearest, dist)
 
 
 func _draw_stat_bar(pos: Vector2, title: String, ratio: float, value: int, color: Color) -> void:
-	draw_string(_font, pos + Vector2(0, 16), "%s: %d" % [title, value], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.85, 0.87, 0.92))
+	UIStyle.draw_text(self, _font, pos + Vector2(0, 16), "%s: %d" % [title, value], HORIZONTAL_ALIGNMENT_LEFT, -1, 17)
 	var bar_pos := pos + Vector2(0, 24)
-	draw_rect(Rect2(bar_pos, Vector2(BAR_WIDTH, BAR_HEIGHT)), Color(1, 1, 1, 0.12), true)
-	draw_rect(Rect2(bar_pos, Vector2(BAR_WIDTH * clampf(ratio, 0.0, 1.0), BAR_HEIGHT)), color, true)
-	draw_rect(Rect2(bar_pos, Vector2(BAR_WIDTH, BAR_HEIGHT)), Color(1, 1, 1, 0.35), false, 1.0)
+	var bar_rect := Rect2(bar_pos, Vector2(BAR_WIDTH, BAR_HEIGHT))
+	UIStyle.draw_panel(self, bar_rect, 7, Color(0.12, 0.18, 0.28, 0.72), Color(0.72, 0.82, 0.95, 0.20))
+	var fill_rect := Rect2(bar_pos, Vector2(BAR_WIDTH * clampf(ratio, 0.0, 1.0), BAR_HEIGHT))
+	if fill_rect.size.x > 0.5:
+		UIStyle.draw_panel(self, fill_rect, 7, color, Color(color.lightened(0.25), 0.45))
 
 
-func _draw_approach_gauge(w: float, h: float, approach: float) -> void:
-	var gauge_pos := Vector2((w - GAUGE_WIDTH) * 0.5, h - 84.0)
-	_zone(gauge_pos, 0.0, Tuning.SAFE_MAX, Color(0.2, 0.8, 0.4))
-	_zone(gauge_pos, Tuning.SAFE_MAX, Tuning.ROUGH_MAX, Color(0.95, 0.85, 0.2))
-	_zone(gauge_pos, Tuning.ROUGH_MAX, Tuning.COLLISION_MAX, Color(0.95, 0.5, 0.15))
-	_zone(gauge_pos, Tuning.COLLISION_MAX, GAUGE_MAX, Color(0.9, 0.2, 0.2))
-	draw_rect(Rect2(gauge_pos, Vector2(GAUGE_WIDTH, GAUGE_HEIGHT)), Color(1, 1, 1, 0.5), false, 1.0)
+func _draw_approach_gauge(w: float, h: float, approach: float, alpha: float = 1.0) -> void:
+	if alpha <= 0.001:
+		return
+	var gauge_pos := Vector2((w - GAUGE_WIDTH) * 0.5, h - 62.0)
+	var panel_rect := Rect2(gauge_pos - Vector2(14, 42), Vector2(GAUGE_WIDTH + 28, 94))
+	UIStyle.draw_panel(self, panel_rect, 14, Color(UIStyle.PANEL_COLOR, UIStyle.PANEL_COLOR.a * alpha), _fade(UIStyle.PANEL_BORDER, alpha))
+	_zone(gauge_pos, 0.0, Tuning.SAFE_MAX, _fade(Color(0.30, 0.66, 0.43), alpha))
+	_zone(gauge_pos, Tuning.SAFE_MAX, Tuning.ROUGH_MAX, _fade(Color(0.76, 0.70, 0.34), alpha))
+	_zone(gauge_pos, Tuning.ROUGH_MAX, Tuning.COLLISION_MAX, _fade(Color(0.80, 0.46, 0.25), alpha))
+	_zone(gauge_pos, Tuning.COLLISION_MAX, GAUGE_MAX, _fade(Color(0.72, 0.25, 0.28), alpha))
+	UIStyle.draw_panel(self, Rect2(gauge_pos, Vector2(GAUGE_WIDTH, GAUGE_HEIGHT)), 7, Color(0, 0, 0, 0), _fade(Color(0.82, 0.88, 0.96, 0.42), alpha))
 	var shown := display_approach(approach)
 	var t := clampf(shown / GAUGE_MAX, 0.0, 1.0)
 	var nx := gauge_pos.x + GAUGE_WIDTH * t
-	draw_line(Vector2(nx, gauge_pos.y - 4), Vector2(nx, gauge_pos.y + GAUGE_HEIGHT + 4), Color(1, 1, 1), 2.0)
-	draw_string(_font, Vector2(gauge_pos.x, gauge_pos.y - 10), "접근 속도: %d" % int(shown), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.9, 0.9, 0.95))
+	draw_line(Vector2(nx, gauge_pos.y - 5), Vector2(nx, gauge_pos.y + GAUGE_HEIGHT + 5), _fade(Color(1, 1, 1, 0.95), alpha), 2.0)
+	draw_circle(Vector2(nx, gauge_pos.y + GAUGE_HEIGHT * 0.5), 3.5, _fade(Color.WHITE, alpha))
+	UIStyle.draw_text(self, _font, Vector2(gauge_pos.x, gauge_pos.y - 12), "접근 속도: %d" % int(shown), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, _fade(UIStyle.TEXT_COLOR, alpha))
 	var labels := [
 		["안전", 0.0, Tuning.SAFE_MAX],
 		["거친 착륙", Tuning.SAFE_MAX, Tuning.ROUGH_MAX],
@@ -109,9 +120,8 @@ func _draw_approach_gauge(w: float, h: float, approach: float) -> void:
 	for l in labels:
 		var x0: float = gauge_pos.x + GAUGE_WIDTH * (l[1] / GAUGE_MAX)
 		var x1: float = minf(gauge_pos.x + GAUGE_WIDTH * (l[2] / GAUGE_MAX), w - 10.0)
-		# 게임 오버 라벨이 화면 밖으로 잘리지 않게 폭을 보장한다.
 		var width := maxf(x1 - x0, 70.0)
-		draw_string(_font, Vector2(minf(x0, w - 10.0 - width), label_y), l[0], HORIZONTAL_ALIGNMENT_CENTER, width, 14, Color(0.85, 0.85, 0.9))
+		UIStyle.draw_text(self, _font, Vector2(minf(x0, w - 10.0 - width), label_y), l[0], HORIZONTAL_ALIGNMENT_CENTER, width, 13, _fade(UIStyle.MUTED_TEXT, alpha))
 
 
 func _zone(pos: Vector2, from: float, to: float, color: Color) -> void:
@@ -120,9 +130,14 @@ func _zone(pos: Vector2, from: float, to: float, color: Color) -> void:
 	draw_rect(Rect2(Vector2(x, pos.y), Vector2(zone_width, GAUGE_HEIGHT)), color, true)
 
 
+func _fade(color: Color, alpha: float) -> Color:
+	return Color(color.r, color.g, color.b, color.a * alpha)
+
+
 func _draw_offscreen_indicator(w: float, h: float, nearest: Planet, dist: float) -> void:
-	var screen_pos := (nearest.position - camera.position) * camera.zoom + Vector2(w, h) * 0.5
-	if screen_pos.x >= 0.0 and screen_pos.x <= w and screen_pos.y >= 0.0 and screen_pos.y <= h:
+	var screen_pos: Vector2 = get_viewport().get_canvas_transform() * nearest.position
+	var screen_radius := maxf(nearest.data.radius, 1.0) * absf(camera.zoom.x)
+	if screen_pos.x >= -screen_radius and screen_pos.x <= w + screen_radius and screen_pos.y >= -screen_radius and screen_pos.y <= h + screen_radius:
 		return
 	var center := Vector2(w, h) * 0.5
 	var dir := (screen_pos - center).normalized()
@@ -134,20 +149,19 @@ func _draw_offscreen_indicator(w: float, h: float, nearest: Planet, dist: float)
 	var tip := center + dir * minf(tx, ty)
 	tip = _clamp_indicator(tip, w, h)
 	var perp := Vector2(-dir.y, dir.x)
-	var color := Color(1.0, 0.85, 0.3)
 	draw_colored_polygon(PackedVector2Array([
 		tip,
-		tip - dir * 22.0 + perp * 11.0,
-		tip - dir * 22.0 - perp * 11.0,
-	]), color)
-	var text_center := tip - dir * 44.0
-	text_center.x = clampf(text_center.x, 100.0, w - 100.0)
-	text_center.y = clampf(text_center.y, 70.0, h - 150.0)
-	draw_string(_font, Vector2(text_center.x - 90, text_center.y), "%s %d m" % [nearest.data.display_name, int(dist)], HORIZONTAL_ALIGNMENT_CENTER, 180, 18, color)
+		tip - dir * 15.0 + perp * 7.0,
+		tip - dir * 15.0 - perp * 7.0,
+	]), Color(0.90, 0.78, 0.42, 0.85))
+	var label_center := tip - dir * 42.0
+	label_center.x = clampf(label_center.x, 94.0, w - 94.0)
+	label_center.y = clampf(label_center.y, 54.0, h - 142.0)
+	var label_rect := Rect2(label_center - Vector2(88, 17), Vector2(176, 34))
+	UIStyle.draw_panel(self, label_rect, 17, Color(0.025, 0.045, 0.10, 0.90), Color(0.82, 0.88, 0.96, 0.34))
+	UIStyle.draw_text(self, _font, label_rect.position + Vector2(8, 23), "%s %d m" % [nearest.data.display_name, int(dist)], HORIZONTAL_ALIGNMENT_CENTER, 160, 16, Color(0.94, 0.86, 0.58))
 
 
-## 행성 표시가 접근 속도 게이지(하단 중앙)나 조이스틱(좌하단),
-## 브레이크 버튼(우하단) 위에 겹쳐 그리지 않게 화면 가장자리 안쪽으로 클램프한다.
 func _clamp_indicator(tip: Vector2, w: float, h: float) -> Vector2:
 	var gauge_left := (w - GAUGE_WIDTH) * 0.5 - 30.0
 	var gauge_right := (w + GAUGE_WIDTH) * 0.5 + 30.0

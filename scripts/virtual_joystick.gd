@@ -61,10 +61,10 @@ func _end() -> void:
 
 func _draw() -> void:
 	var c := _center if _active else size * 0.5
-	draw_circle(c, BASE_RADIUS, Color(1, 1, 1, 0.07))
-	draw_arc(c, BASE_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 2.0)
-	draw_line(c - Vector2(BASE_RADIUS * 0.5, 0), c + Vector2(BASE_RADIUS * 0.5, 0), Color(1, 1, 1, 0.12), 1.0)
-	draw_line(c - Vector2(0, BASE_RADIUS * 0.5), c + Vector2(0, BASE_RADIUS * 0.5), Color(1, 1, 1, 0.12), 1.0)
+	draw_circle(c, BASE_RADIUS, Color(0.025, 0.045, 0.10, 0.48))
+	draw_arc(c, BASE_RADIUS, 0.0, TAU, 48, Color(0.72, 0.82, 0.95, 0.38), 2.0)
+	draw_line(c - Vector2(BASE_RADIUS * 0.5, 0), c + Vector2(BASE_RADIUS * 0.5, 0), Color(0.72, 0.82, 0.95, 0.14), 1.0)
+	draw_line(c - Vector2(0, BASE_RADIUS * 0.5), c + Vector2(0, BASE_RADIUS * 0.5), Color(0.72, 0.82, 0.95, 0.14), 1.0)
 	var knob := c + _knob_offset
-	draw_circle(knob, KNOB_RADIUS, Color(1, 1, 1, 0.3))
-	draw_arc(knob, KNOB_RADIUS, 0.0, TAU, 32, Color(1, 1, 1, 0.6), 2.0)
+	draw_circle(knob, KNOB_RADIUS, Color(0.30, 0.45, 0.65, 0.48))
+	draw_arc(knob, KNOB_RADIUS, 0.0, TAU, 32, Color(0.82, 0.90, 1.0, 0.68), 2.0)

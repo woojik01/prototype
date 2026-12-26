@@ -34,13 +34,16 @@ var height_samples := PackedFloat32Array()
 var features: Array = []
 var landmarks: Array = []
 var textures: Array = []
+var surface_patches: Array = []
+var surface_specks: Array = []
+var strata_offsets := PackedFloat32Array()
 
 const DEFAULTS := [
 	{
 		"id": "kerban", "name": "케르반", "kind": Kind.ICE,
-		"surface": Color(0.55, 0.8, 0.85), "surface2": Color(0.9, 0.97, 1.0),
-		"accent": Color(0.75, 0.95, 1.0), "atmo": Color(0.6, 0.9, 1.0),
-		"sky_top": Color(0.015, 0.025, 0.06), "sky_bottom": Color(0.3, 0.55, 0.68),
+		"surface": Color(0.43, 0.72, 0.73), "surface2": Color(0.84, 0.96, 0.97),
+		"accent": Color(0.88, 0.98, 1.0), "atmo": Color(0.48, 0.76, 0.92),
+		"sky_top": Color(0.012, 0.022, 0.055), "sky_bottom": Color(0.20, 0.38, 0.50),
 		"radius": 70.0, "gravity": 0.8, "seed": 11, "pos": Vector2(520, 340),
 		"landmarks": [
 			{"angle": 0.15, "kind": "ice_cliff", "size": 1.2},
@@ -51,9 +54,9 @@ const DEFAULTS := [
 	},
 	{
 		"id": "metia", "name": "메티아", "kind": Kind.METHANE,
-		"surface": Color(0.38, 0.68, 0.52), "surface2": Color(0.65, 0.85, 0.45),
-		"accent": Color(0.7, 1.0, 0.72), "atmo": Color(0.45, 0.85, 0.6),
-		"sky_top": Color(0.01, 0.03, 0.04), "sky_bottom": Color(0.25, 0.5, 0.36),
+		"surface": Color(0.32, 0.62, 0.43), "surface2": Color(0.62, 0.88, 0.68),
+		"accent": Color(0.62, 0.94, 0.72), "atmo": Color(0.42, 0.72, 0.55),
+		"sky_top": Color(0.008, 0.025, 0.035), "sky_bottom": Color(0.18, 0.38, 0.29),
 		"radius": 95.0, "gravity": 0.65, "seed": 23, "pos": Vector2(1500, 640),
 		"landmarks": [
 			{"angle": 0.65, "kind": "vent", "size": 1.2},
@@ -64,9 +67,9 @@ const DEFAULTS := [
 	},
 	{
 		"id": "roca", "name": "로카", "kind": Kind.ROCKY,
-		"surface": Color(0.65, 0.4, 0.25), "surface2": Color(0.45, 0.28, 0.16),
-		"accent": Color(1.0, 0.78, 0.5), "atmo": Color(1.0, 0.6, 0.35),
-		"sky_top": Color(0.03, 0.015, 0.02), "sky_bottom": Color(0.55, 0.3, 0.2),
+		"surface": Color(0.62, 0.39, 0.25), "surface2": Color(0.82, 0.67, 0.47),
+		"accent": Color(0.90, 0.72, 0.50), "atmo": Color(0.82, 0.55, 0.38),
+		"sky_top": Color(0.025, 0.014, 0.022), "sky_bottom": Color(0.42, 0.27, 0.22),
 		"radius": 120.0, "gravity": 1.1, "seed": 37, "pos": Vector2(2350, 260),
 		"landmarks": [
 			{"angle": 0.35, "kind": "crater_rim", "size": 1.25},
@@ -103,6 +106,7 @@ func _init(def: Dictionary = {}) -> void:
 	_generate_height_samples()
 	_generate_features()
 	_generate_textures()
+	_generate_surface_details()
 
 
 func sample_height_at(angle: float) -> float:
@@ -277,3 +281,29 @@ func _generate_textures() -> void:
 			"kind": pool[i % pool.size()],
 			"size": rng.randf_range(0.55, 1.0),
 		})
+
+
+func _generate_surface_details() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain_seed * 37 + 19
+	surface_patches.clear()
+	surface_specks.clear()
+	strata_offsets.clear()
+	for i in 14:
+		surface_patches.append({
+			"angle": rng.randf() * TAU,
+			"radial": rng.randf_range(0.18, 0.76),
+			"depth": rng.randf_range(8.0, 30.0),
+			"size": rng.randf_range(12.0, 28.0),
+			"tone": i % 2,
+		})
+	for i in 46:
+		surface_specks.append({
+			"angle": rng.randf() * TAU,
+			"radial": rng.randf_range(0.12, 0.82),
+			"depth": rng.randf_range(3.0, 24.0),
+			"size": rng.randf_range(1.2, 3.8),
+			"tone": i % 3,
+		})
+	for i in 5:
+		strata_offsets.append(rng.randf_range(10.0, 34.0))

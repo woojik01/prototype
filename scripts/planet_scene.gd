@@ -4,6 +4,7 @@ const ImpactEffect = preload("res://scripts/impact_effect.gd")
 const ResourceNodeScript = preload("res://scripts/resource_node.gd")
 const MiningControllerScript = preload("res://scripts/mining_controller.gd")
 const MiningEffectScript = preload("res://scripts/mining_effect.gd")
+const UIStyle = preload("res://scripts/ui_style.gd")
 const INTERACT_RANGE := 110.0
 const VISIBLE_ARC := 1.0
 
@@ -42,20 +43,28 @@ var _ship_base_rotation := 0.0
 var _starfield_start := Vector2.ZERO
 var _explore_blend := 0.0
 var _prompt: Label
+var _prompt_panel: PanelContainer
+var _name_panel: PanelContainer
+var _jump_button: Button
+var _interact_button: Button
+var _touch_input_active := false
 var _dust: Node2D
 var _ui_layer: CanvasLayer
 var _resource_nodes: Array = []
 var _mining_controller: MiningController
 var _mining_effect: MiningEffect
 var _mining_button: Button
+var _mining_progress_bar: ProgressBar
 var _mining_button_pressed := false
 var _mining_input := 0.0
 var _jump_button_requested := false
 var _pickup_label: Label
 var _pickup_time := 0.0
+var _pickup_duration := 1.0
 
 
 func _ready() -> void:
+	_touch_input_active = OS.has_feature("mobile")
 	data = GameState.planets[GameState.current_planet]
 	_landing_angle = fposmod(GameState.handoff_ship_angle, TAU)
 	_focus_angle = fposmod(GameState.handoff_angle, TAU)
@@ -77,12 +86,39 @@ func _ready() -> void:
 	_place_ship()
 	_build_ui()
 	_build_mining_system()
-	resource_hud.panel_offset = Vector2(16, 52)
+	resource_hud.panel_offset = Vector2(16, 68)
 	resource_hud.set_active_planet(GameState.current_planet)
+	resource_hud.visible = false
+	_ui_layer.visible = false
 	camera.make_current()
 	_set_camera_for_focus(_focus_angle, 1.0)
 	sky.atmosphere_strength = 0.85
 	_spawn_landing_dust()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_set_touch_input(true)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		_set_touch_input(false)
+
+
+func _set_touch_input(value: bool) -> void:
+	if _touch_input_active == value:
+		return
+	_touch_input_active = value
+	_apply_input_mode()
+	_update_prompt()
+
+
+func _apply_input_mode() -> void:
+	var exploring := _phase == Phase.EXPLORE
+	if joystick != null:
+		joystick.visible = _touch_input_active and exploring
+	if _jump_button != null:
+		_jump_button.visible = _touch_input_active and exploring
+	if _interact_button != null:
+		_interact_button.visible = _touch_input_active and exploring
 
 
 func _build_resource_nodes() -> void:
@@ -183,6 +219,7 @@ func _process(delta: float) -> void:
 			_update_takeoff(delta)
 	_update_sky()
 	_update_prompt()
+	_update_mining_visual()
 	_update_pickup(delta)
 	queue_redraw()
 
@@ -205,6 +242,9 @@ func _finish_landing() -> void:
 	astronaut.physics_enabled = true
 	_mining_controller.set_enabled(true)
 	_explore_blend = 0.0
+	_ui_layer.visible = true
+	resource_hud.visible = true
+	_apply_input_mode()
 
 
 func _update_explore(delta: float) -> void:
@@ -240,28 +280,43 @@ func _read_move_axis() -> float:
 
 
 func _update_prompt() -> void:
-	if _prompt == null or _mining_button == null:
+	if _prompt == null or _mining_button == null or _prompt_panel == null:
 		return
 	if _phase != Phase.EXPLORE:
 		_prompt.visible = false
+		_prompt_panel.visible = false
 		_mining_button.visible = false
 		_mining_button_pressed = false
 		return
 	var node: ResourceNode = _mining_controller.current_node
 	var can_mine := node != null and not node.is_depleted() and astronaut.on_floor
-	_mining_button.visible = can_mine
+	var can_takeoff := astronaut.position.distance_to(ship.position) <= INTERACT_RANGE
+	var lines: Array[String] = []
 	if can_mine:
-		_prompt.text = "채굴하기 (버튼 길게 누르기)" if _is_touch_layout() else "채굴하기 (F 길게 누르기)"
-		_prompt.visible = true
-		_position_world_label(_prompt, node.get_top_position(), 58.0)
+		lines.append("[채굴] 길게 누르기" if _is_touch_layout() else "[F] 길게 눌러 채굴")
+	if can_takeoff:
+		lines.append("[이륙]" if _is_touch_layout() else "[E] 이륙")
+	_mining_button.visible = can_mine and _touch_input_active
+	if lines.is_empty():
+		_prompt.visible = false
+		_prompt_panel.visible = false
 		return
-	_prompt.text = "이륙하기 (E)"
-	_prompt.visible = astronaut.position.distance_to(ship.position) <= INTERACT_RANGE
-	if _prompt.visible:
-		var outward := ship.position.normalized()
-		if outward.length_squared() < 0.001:
-			outward = Vector2.UP
-		_position_world_label(_prompt, ship.position + outward * 34.0, 42.0)
+	var prompt_text := ""
+	for i in lines.size():
+		if i > 0:
+			prompt_text += "\n"
+		prompt_text += lines[i]
+	_prompt.text = prompt_text
+	_prompt.visible = true
+	_prompt_panel.visible = true
+	_position_prompt_panel()
+
+
+func _position_prompt_panel() -> void:
+	var viewport_size := get_viewport_rect().size
+	var panel_size := _prompt_panel.get_combined_minimum_size()
+	_prompt_panel.size = panel_size
+	_prompt_panel.position = Vector2((viewport_size.x - panel_size.x) * 0.5, viewport_size.y - panel_size.y - 34.0)
 
 
 func _position_world_label(label: Label, world_position: Vector2, outward_distance: float) -> void:
@@ -282,29 +337,57 @@ func _position_world_label(label: Label, world_position: Vector2, outward_distan
 
 
 func _is_touch_layout() -> bool:
-	return DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
+	return _touch_input_active
+
+
+func _update_mining_visual() -> void:
+	for node in _resource_nodes:
+		if is_instance_valid(node):
+			node.set_progress(0.0)
+	var current: ResourceNode = _mining_controller.current_node if _mining_controller != null else null
+	if current != null:
+		current.set_progress(_mining_controller.get_progress_ratio())
+		astronaut.drill_color = current.resource_color
+	if _mining_progress_bar != null:
+		var ratio := _mining_controller.get_progress_ratio() if _mining_controller != null else 0.0
+		_mining_progress_bar.value = ratio * 100.0
+		_mining_progress_bar.visible = _touch_input_active and _phase == Phase.EXPLORE and (ratio > 0.001 or _mining_button_pressed)
 
 
 func _on_resource_collected(node: ResourceNode, _resource_id: String) -> void:
 	if _mining_effect == null:
 		return
 	var top := node.get_top_position()
-	_mining_effect.burst(top, node.resource_color, data.terrain_seed + node.node_index * 17 + node.remaining)
+	var toward_center := -top.normalized()
+	_mining_effect.burst(top, node.resource_color, data.terrain_seed + node.node_index * 17 + node.remaining, toward_center)
 	_mining_effect.collect(top, astronaut.to_global(Vector2(-17, -4)), node.resource_color)
 	_pickup_label.text = "+1 %s" % node.resource_display_name
 	_pickup_label.add_theme_color_override("font_color", node.resource_color.lightened(0.25))
 	_pickup_time = 1.0
+	_pickup_duration = 1.0
 	_pickup_label.visible = true
+	_update_prompt()
+	_update_pickup(0.0)
 
 
 func _update_pickup(delta: float) -> void:
 	if _pickup_time <= 0.0:
 		return
-	_pickup_time -= delta
+	_pickup_time = maxf(_pickup_time - delta, 0.0)
 	if _pickup_time <= 0.0:
 		_pickup_label.visible = false
 		return
-	_position_world_label(_pickup_label, astronaut.position, 88.0)
+	var viewport_size := get_viewport_rect().size
+	var progress := 1.0 - _pickup_time / maxf(_pickup_duration, 0.001)
+	var prompt_top := viewport_size.y - 100.0
+	if _prompt_panel != null and _prompt_panel.visible:
+		prompt_top = _prompt_panel.position.y
+	var label_size := _pickup_label.get_combined_minimum_size()
+	label_size.x = maxf(label_size.x, 240.0)
+	label_size.y = maxf(label_size.y, 40.0)
+	_pickup_label.size = label_size
+	_pickup_label.position = Vector2((viewport_size.x - label_size.x) * 0.5, prompt_top - label_size.y - 14.0 - progress * 28.0)
+	_pickup_label.modulate.a = clampf(_pickup_time * 2.5, 0.0, 1.0)
 
 
 func try_takeoff() -> void:
@@ -315,9 +398,13 @@ func try_takeoff() -> void:
 	_phase = Phase.TAKEOFF
 	_mining_controller.set_enabled(false)
 	_mining_button.visible = false
+	_prompt_panel.visible = false
 	_mining_button_pressed = false
 	_pickup_label.visible = false
 	_pickup_time = 0.0
+	resource_hud.visible = false
+	_ui_layer.visible = false
+	_apply_input_mode()
 	_takeoff_t = 0.0
 	_takeoff_start_theta = astronaut.theta
 	_takeoff_start_position = astronaut.position
@@ -378,10 +465,62 @@ func _draw() -> void:
 	if data == null:
 		return
 	draw_colored_polygon(_surface_points, data.surface_color)
-	draw_polyline(_surface_closed, data.surface_color2, 3.0)
+	_draw_strata()
+	_draw_surface_details()
 	_draw_textures()
+	_draw_ground_shadows()
 	_draw_landmarks()
 	_draw_features()
+	draw_polyline(_surface_closed, Color(data.surface_color.darkened(0.46), 0.82), 5.0)
+	draw_polyline(_surface_closed, Color(data.surface_color2, 0.88), 2.0)
+
+
+func _draw_strata() -> void:
+	for offset in data.strata_offsets:
+		var points := PackedVector2Array()
+		for i in 33:
+			var angle := _focus_angle - VISIBLE_ARC + VISIBLE_ARC * 2.0 * float(i) / 32.0
+			var radius := Tuning.PLANET_SURFACE_RADIUS + data.height_at(angle) - float(offset)
+			points.append(Vector2.from_angle(angle) * radius)
+		draw_polyline(points, Color(data.surface_color.darkened(0.32), 0.20), 1.2)
+
+
+func _draw_surface_details() -> void:
+	for patch in data.surface_patches:
+		var angle: float = patch["angle"]
+		if absf(data.angle_delta(angle, _focus_angle)) > VISIBLE_ARC:
+			continue
+		var direction := Vector2.from_angle(angle)
+		var base := _surface_point(angle) - direction * float(patch["depth"])
+		var tone: int = patch["tone"]
+		var patch_color := data.surface_color2 if tone == 0 else data.surface_color.darkened(0.30)
+		draw_set_transform(base, angle + PI * 0.5, Vector2(1.0, 0.30))
+		draw_circle(Vector2.ZERO, float(patch["size"]), Color(patch_color, 0.16))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	for speck in data.surface_specks:
+		var angle: float = speck["angle"]
+		if absf(data.angle_delta(angle, _focus_angle)) > VISIBLE_ARC:
+			continue
+		var direction := Vector2.from_angle(angle)
+		var base := _surface_point(angle) - direction * float(speck["depth"])
+		var tone: int = speck["tone"]
+		var speck_color := data.surface_color2 if tone == 0 else data.surface_color.darkened(0.38)
+		draw_circle(base, float(speck["size"]), Color(speck_color, 0.28))
+
+
+func _draw_ground_shadows() -> void:
+	var astronaut_ground := _surface_point(astronaut.theta)
+	_draw_ground_shadow(astronaut_ground, astronaut.theta, 18.0, 0.24)
+	var ship_alpha := 0.24
+	if _phase == Phase.TAKEOFF:
+		ship_alpha *= clampf(1.0 - _takeoff_t / Tuning.TAKEOFF_DURATION, 0.0, 1.0)
+	_draw_ground_shadow(_surface_point(_landing_angle), _landing_angle, 27.0, ship_alpha)
+
+
+func _draw_ground_shadow(at: Vector2, angle: float, radius: float, alpha: float) -> void:
+	draw_set_transform(at, angle + PI * 0.5, Vector2(1.0, 0.24))
+	draw_circle(Vector2.ZERO, radius, Color(0.015, 0.035, 0.065, alpha))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_textures() -> void:
@@ -448,10 +587,11 @@ func _draw_landmark_shapes(landmark: Dictionary) -> void:
 			]), light, 2.0)
 		"ice_cluster":
 			for offset in [-15.0, 0.0, 15.0]:
-				var height: float = 38.0 + (15.0 - absf(offset)) * 0.8
+				var height: float = 17.0 + (15.0 - absf(offset)) * 0.35
 				draw_colored_polygon(PackedVector2Array([
-					Vector2(offset - 6, 0), Vector2(offset, -height), Vector2(offset + 6, 0),
-				]), data.accent_color)
+					Vector2(offset - 8, 0), Vector2(offset - 4, -height * 0.65),
+					Vector2(offset + 3, -height), Vector2(offset + 8, 0),
+				]), Color(data.accent_color, 0.58))
 		"frozen_crater", "crater_rim":
 			draw_arc(Vector2(0, 3), 29.0, PI, TAU, 28, Color(light, 0.8), 3.0)
 			draw_arc(Vector2(0, 7), 19.0, 0.0, PI, 24, Color(dark, 0.35), 2.0)
@@ -464,22 +604,23 @@ func _draw_landmark_shapes(landmark: Dictionary) -> void:
 			draw_circle(Vector2(0, -8), 3.0, Color(light, 0.8))
 		"crystal_forest":
 			for offset in [-16.0, 0.0, 16.0]:
-				var height: float = 28.0 + (16.0 - absf(offset)) * 0.7
+				var height: float = 15.0 + (16.0 - absf(offset)) * 0.35
 				draw_colored_polygon(PackedVector2Array([
-					Vector2(offset - 5, 0), Vector2(offset, -height), Vector2(offset + 5, 0),
-				]), data.accent_color)
+					Vector2(offset - 7, 0), Vector2(offset - 3, -height * 0.6),
+					Vector2(offset + 3, -height), Vector2(offset + 7, 0),
+				]), Color(data.accent_color, 0.52))
 		"gas_pool":
 			draw_circle(Vector2(-7, 3), 2.5, Color(data.surface_color2, 0.5))
 			draw_circle(Vector2(0, 5), 1.8, Color(data.atmosphere_color, 0.35))
 			draw_circle(Vector2(7, 3), 1.5, Color(data.surface_color2, 0.45))
 		"rock_spire":
 			draw_colored_polygon(PackedVector2Array([
-				Vector2(-17, 0), Vector2(-10, -25), Vector2(-2, -52),
-				Vector2(8, -30), Vector2(18, 0),
-			]), dark)
+				Vector2(-20, 0), Vector2(-13, -17), Vector2(-2, -30),
+				Vector2(10, -20), Vector2(20, 0),
+			]), Color(dark, 0.72))
 			draw_polyline(PackedVector2Array([
-				Vector2(-9, -24), Vector2(-2, -50), Vector2(7, -29),
-			]), data.surface_color.lightened(0.18), 2.0)
+				Vector2(-11, -16), Vector2(-2, -28), Vector2(8, -19),
+			]), Color(data.surface_color2, 0.48), 2.0)
 		"lava_fissure":
 			draw_polyline(PackedVector2Array([
 				Vector2(-30, 2), Vector2(-18, -3), Vector2(-6, 3),
@@ -504,11 +645,10 @@ func _draw_feature_shapes(feature: Dictionary) -> void:
 	match String(feature["kind"]):
 		PlanetData.FEATURE_CRYSTAL:
 			draw_colored_polygon(PackedVector2Array([
-				Vector2(-7, 0), Vector2(-3, -12), Vector2(0, 0),
-			]), accent.darkened(0.15))
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(-1, 0), Vector2(3, -18), Vector2(7, 0),
-			]), accent)
+				Vector2(-9, 0), Vector2(-5, -5), Vector2(0, -8),
+				Vector2(6, -4), Vector2(9, 0),
+			]), Color(accent, 0.46))
+			draw_arc(Vector2(0, 0), 8.0, PI, TAU, 16, Color(data.surface_color2, 0.42), 1.5)
 		PlanetData.FEATURE_ROCK:
 			draw_colored_polygon(PackedVector2Array([
 				Vector2(-10, 0), Vector2(-6, -7), Vector2(1, -10),
@@ -528,74 +668,64 @@ func _build_ui() -> void:
 	var font := _make_korean_font()
 	_ui_layer = CanvasLayer.new()
 	add_child(_ui_layer)
-	var name_label := Label.new()
-	name_label.text = "%s · %s" % [data.display_name, _kind_text()]
-	name_label.position = Vector2(16, 12)
-	name_label.add_theme_font_override("font", font)
-	name_label.add_theme_font_size_override("font_size", 22)
-	_ui_layer.add_child(name_label)
-	_prompt = Label.new()
-	_prompt.text = "이륙하기 (E)"
+	_name_panel = PanelContainer.new()
+	_name_panel.position = Vector2(16, 12)
+	_name_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_name_panel.add_theme_stylebox_override("panel", UIStyle.panel_style(14))
+	_ui_layer.add_child(_name_panel)
+	var name_label := UIStyle.make_label("%s · %s" % [data.display_name, _kind_text()], font, 20)
+	_name_panel.add_child(name_label)
+	_prompt_panel = PanelContainer.new()
+	_prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prompt_panel.add_theme_stylebox_override("panel", UIStyle.panel_style(14, Color(0.025, 0.045, 0.10, 0.92)))
+	_ui_layer.add_child(_prompt_panel)
+	_prompt = UIStyle.make_label("", font, 20)
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_prompt.add_theme_font_override("font", font)
-	_prompt.add_theme_font_size_override("font_size", 24)
-	_prompt.size = Vector2(340, 42)
-	_ui_layer.add_child(_prompt)
-	_prompt.visible = false
-	var jump_button := Button.new()
-	jump_button.text = "점프"
-	jump_button.focus_mode = Control.FOCUS_NONE
-	jump_button.add_theme_font_override("font", font)
-	jump_button.add_theme_font_size_override("font_size", 20)
-	_ui_layer.add_child(jump_button)
-	jump_button.anchor_left = 1.0
-	jump_button.anchor_right = 1.0
-	jump_button.anchor_top = 1.0
-	jump_button.anchor_bottom = 1.0
-	jump_button.offset_left = -150.0
-	jump_button.offset_right = -20.0
-	jump_button.offset_top = -100.0
-	jump_button.offset_bottom = -40.0
-	jump_button.pressed.connect(_on_jump_pressed)
-	var interact_button := Button.new()
-	interact_button.text = "이륙 (E)"
-	interact_button.focus_mode = Control.FOCUS_NONE
-	interact_button.add_theme_font_override("font", font)
-	interact_button.add_theme_font_size_override("font_size", 20)
-	_ui_layer.add_child(interact_button)
-	interact_button.anchor_left = 1.0
-	interact_button.anchor_right = 1.0
-	interact_button.anchor_top = 1.0
-	interact_button.anchor_bottom = 1.0
-	interact_button.offset_left = -150.0
-	interact_button.offset_right = -20.0
-	interact_button.offset_top = -170.0
-	interact_button.offset_bottom = -110.0
-	interact_button.pressed.connect(try_takeoff)
-	_mining_button = Button.new()
-	_mining_button.text = "채굴 (길게)"
-	_mining_button.focus_mode = Control.FOCUS_NONE
-	_mining_button.add_theme_font_override("font", font)
-	_mining_button.add_theme_font_size_override("font_size", 20)
-	_ui_layer.add_child(_mining_button)
-	_mining_button.anchor_left = 1.0
-	_mining_button.anchor_right = 1.0
-	_mining_button.anchor_top = 1.0
-	_mining_button.anchor_bottom = 1.0
-	_mining_button.offset_left = -190.0
-	_mining_button.offset_right = -20.0
-	_mining_button.offset_top = -250.0
-	_mining_button.offset_bottom = -190.0
+	_prompt_panel.add_child(_prompt)
+	_prompt_panel.visible = false
+	_jump_button = _make_touch_button("점프", font, -96.0)
+	_jump_button.pressed.connect(_on_jump_pressed)
+	_interact_button = _make_touch_button("이륙", font, -164.0)
+	_interact_button.pressed.connect(try_takeoff)
+	_mining_button = _make_touch_button("채굴", font, -232.0)
 	_mining_button.button_down.connect(_on_mining_button_down)
 	_mining_button.button_up.connect(_on_mining_button_up)
+	_mining_progress_bar = ProgressBar.new()
+	_mining_progress_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mining_progress_bar.show_percentage = false
+	_mining_progress_bar.max_value = 100.0
+	_mining_progress_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_mining_progress_bar.add_theme_stylebox_override("background", StyleBoxEmpty.new())
+	_mining_progress_bar.add_theme_stylebox_override("fill", UIStyle.panel_style(14, Color(0.35, 0.68, 0.92, 0.38), Color(0.35, 0.68, 0.92, 0.0)))
+	_mining_button.add_child(_mining_progress_bar)
+	_mining_progress_bar.visible = false
 	_mining_button.visible = false
-	_pickup_label = Label.new()
+	_pickup_label = UIStyle.make_label("", font, 22)
 	_pickup_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_pickup_label.add_theme_font_override("font", font)
-	_pickup_label.add_theme_font_size_override("font_size", 22)
 	_pickup_label.size = Vector2(240, 40)
 	_ui_layer.add_child(_pickup_label)
 	_pickup_label.visible = false
+	_apply_input_mode()
+
+
+func _make_touch_button(text_value: String, font: Font, top: float) -> Button:
+	var button := Button.new()
+	button.text = text_value
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(144, 56)
+	button.add_theme_font_override("font", font)
+	button.add_theme_font_size_override("font_size", 20)
+	UIStyle.style_button(button)
+	_ui_layer.add_child(button)
+	button.anchor_left = 1.0
+	button.anchor_right = 1.0
+	button.anchor_top = 1.0
+	button.anchor_bottom = 1.0
+	button.offset_left = -164.0
+	button.offset_right = -20.0
+	button.offset_top = top
+	button.offset_bottom = top + 56.0
+	return button
 
 
 func _on_jump_pressed() -> void:

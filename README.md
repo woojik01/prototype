@@ -2,7 +2,13 @@
 
 우주 끝까지 항해하는 게임의 프로토타입입니다. 행성에 착륙해 우주비행사가 직접 자원을 캐고, 그 자원으로 산소와 연료를 만들어 다음 행성으로 가는 구조의 게임입니다. 우주 항해는 탑다운, 행성 탐험은 행성 원주를 걷는 극좌표 모드입니다.
 
-## 현재 마일스톤 (M3)
+## 현재 마일스톤 (M3.5)
+
+- 부드러운 플랫 벡터 비주얼: 공통 짙은 남색 패널, 둥근 버튼·바, 행성별 표면 질감, 자원별 결정/암석 노드, 접지 그림자를 적용합니다.
+- 입력에 맞는 UI: 키보드 플레이 시 터치 컨트롤을 숨기고 터치 입력 시 다시 표시합니다. 채굴·이륙 안내는 하나의 패널에 필요한 줄만 표시합니다.
+- `prototype-m3-5.zip` Actions 아티팩트로 배포합니다.
+
+### 유지되는 M3 구조
 
 - 드릴 채굴: 케르반의 얼음, 메티아의 메탄, 로카의 철광석을 행성별 자원 노드에서 캐면 `GameState`에 종류별 개수가 저장됩니다. PC는 F 키, 모바일은 오른쪽 채굴 버튼을 0.9초간 길게 누릅니다.
 - 안정적인 노드: 행성 시드로 원주 전체에 9개를 배치하고 행성 ID와 노드 번호로 상태를 관리합니다. 이착륙 후에도 남은 개수와 다 캔 상태가 유지되며, 게임 오버 후 재시작하면 모두 초기화됩니다.
@@ -22,7 +28,7 @@
 
 ## 다운로드
 
-- **Actions 아티팩트**: [Actions 탭](https://github.com/woojik01/prototype/actions)의 최신 `Package EDGEWARD prototype` 실행에서 `prototype-m3.zip` 아티팩트를 내려받습니다. main 푸시할 때마다 자동 생성됩니다. 프로젝트 파일이 포함되고 `.git`과 `.godot` 캐시는 제외됩니다.
+- **Actions 아티팩트**: [Actions 탭](https://github.com/woojik01/prototype/actions)의 최신 `Package EDGEWARD prototype` 실행에서 `prototype-m3-5.zip` 아티팩트를 내려받습니다. main 푸시할 때마다 자동 생성됩니다. 프로젝트 파일이 포함되고 `.git`과 `.godot` 캐시는 제외됩니다.
 - **main 소스 zip**: [main.zip](https://github.com/woojik01/prototype/archive/refs/heads/main.zip)에서 받습니다. (GitHub 로그인 필요)
 
 ## 실행 방법
@@ -58,8 +64,8 @@
 | PC 채굴 | 자원 노드 근처에서 F 키를 0.9초 길게 누르기 |
 | 모바일 이동 | 왼쪽 아래 가상 조이스틱 x축 |
 | 모바일 점프 | 오른쪽 아래 "점프" 버튼 |
-| 모바일 이륙 | 오른쪽 "이륙 (E)" 버튼 |
-| 모바일 채굴 | 노드 근처에 나타난 오른쪽 "채굴 (길게)" 버튼을 0.9초 누르기 |
+| 모바일 이륙 | 오른쪽 "이륙" 버튼 |
+| 모바일 채굴 | 노드 근처에 나타난 오른쪽 "채굴" 버튼을 0.9초 누르기 |
 
 화면 왼쪽·오른쪽 입력이 접선 방향 이동이 되며, 카메라가 우주비행사를 따라 회전해 우주비행사는 화면에서 항상 똑바로 섭니다. 맵의 왼쪽·오른쪽 벽은 없습니다.
 
@@ -117,6 +123,7 @@ project.godot              Godot 프로젝트 설정
 scenes/space_scene.tscn      우주 항해와 카메라 전용 착륙 전환
 scenes/planet_scene.tscn     극좌표 행성 원주 탐험과 이륙 전환
 scripts/tuning.gd            R, 진폭, 속도, 전환 시간 등 튜닝 값
+scripts/ui_style.gd          공통 패널·버튼·글자 스타일
 scripts/game_state.gd        Autoload: 상태·입력·장면 전환 데이터
 scripts/planet_data.gd       높이 샘플·랜드마크·지면 질감·행성 자원 연결
 scripts/resource_catalog.gd  자원 ID·표시 이름·대표색
@@ -135,5 +142,5 @@ tests/test_runner.gd         헤드리스 로직 테스트
 tests/mining_runner.gd       헤드리스 M3 채굴·상태 테스트
 tests/scene_mining_runner.gd 헤드리스 M3 장면 통합 테스트
 tests/transition_runner.gd   헤드리스 전환·framing 테스트
-.github/workflows/package.yml  main 푸시 시 prototype-m3.zip 생성
+.github/workflows/package.yml  main 푸시 시 prototype-m3-5.zip 생성
 ```

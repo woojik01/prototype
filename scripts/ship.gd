@@ -121,16 +121,17 @@ func _apply_thrust(delta: float) -> void:
 
 func _draw() -> void:
 	if thrusting:
-		# 화염은 실제 추진 출력에 비례해 크기가 변한다.
 		var mag := 0.35 + 0.65 * thrust_power
 		var flicker := (20.0 + sin(_flame_time * 50.0) * 7.0 + sin(_flame_time * 23.0) * 4.0) * mag
 		draw_colored_polygon(PackedVector2Array([
 			Vector2(-24, -7), Vector2(-28 - flicker, 0), Vector2(-24, 7),
-		]), Color(1.0, 0.5, 0.08, 0.9))
+		]), Color(1.0, 0.46, 0.16, 0.82))
 		draw_colored_polygon(PackedVector2Array([
 			Vector2(-24, -3.5), Vector2(-28 - flicker * 0.55, 0), Vector2(-24, 3.5),
-		]), Color(1.0, 0.95, 0.55, 0.95))
-	# 착륙 장비 (착륙 자세에서 땅에 닿는 다리 두 개).
+		]), Color(1.0, 0.91, 0.58, 0.94))
+	var outline := Color(0.16, 0.22, 0.32)
+	draw_line(Vector2(-6, 7), Vector2(-24, 15), outline, 5.0)
+	draw_line(Vector2(-6, -7), Vector2(-24, -15), outline, 5.0)
 	draw_line(Vector2(-6, 7), Vector2(-24, 15), GEAR_COLOR, 3.0)
 	draw_line(Vector2(-6, -7), Vector2(-24, -15), GEAR_COLOR, 3.0)
 	draw_rect(Rect2(-29, 12, 8, 4), GEAR_COLOR)
@@ -141,15 +142,22 @@ func _draw() -> void:
 	var bottom_wing := PackedVector2Array([
 		Vector2(6, 6), Vector2(-14, 26), Vector2(-24, 24), Vector2(-14, 5),
 	])
-	draw_colored_polygon(top_wing, WING_COLOR)
-	draw_colored_polygon(bottom_wing, WING_COLOR)
+	for wing in [top_wing, bottom_wing]:
+		draw_colored_polygon(wing, WING_COLOR)
+		var closed: PackedVector2Array = wing.duplicate()
+		closed.append(wing[0])
+		draw_polyline(closed, outline, 2.0)
 	var body := PackedVector2Array([
 		Vector2(32, 0), Vector2(12, -9), Vector2(-18, -9), Vector2(-26, 0),
 		Vector2(-18, 9), Vector2(12, 9),
 	])
 	draw_colored_polygon(body, HULL_COLOR)
-	draw_polyline(PackedVector2Array([body[0], body[1], body[2], body[3], body[4], body[5], body[0]]), Color(0.25, 0.3, 0.4), 1.5)
-	draw_line(Vector2(-16, -9), Vector2(-16, 9), Color(0.85, 0.35, 0.3), 3.0)
+	draw_polyline(PackedVector2Array([body[0], body[1], body[2], body[3], body[4], body[5], body[0]]), outline, 2.0)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(28, 0), Vector2(12, -6), Vector2(-14, -6), Vector2(-20, 0),
+	]), Color(0.88, 0.91, 0.95, 0.52))
+	draw_line(Vector2(-16, -9), Vector2(-16, 9), Color(0.72, 0.30, 0.28), 3.0)
 	draw_circle(Vector2(14, 0), 6.5, COCKPIT_COLOR)
+	draw_arc(Vector2(14, 0), 6.5, 0.0, TAU, 24, outline, 1.5)
 	draw_circle(Vector2(16, -2), 2.2, Color(0.75, 0.9, 1.0))
 	draw_rect(Rect2(-28, -6, 5, 12), GEAR_COLOR)

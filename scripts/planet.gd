@@ -138,69 +138,48 @@ func _draw() -> void:
 	if data == null:
 		return
 	var r := data.radius
-	draw_circle(Vector2.ZERO, r * 1.35, Color(data.atmosphere_color, 0.08))
-	draw_circle(Vector2.ZERO, r * 1.18, Color(data.atmosphere_color, 0.18))
-	draw_colored_polygon(_outline, data.surface_color)
+	var inverse_zoom := 1.0 / maxf(render_zoom, 0.001)
+	draw_circle(Vector2.ZERO, r, data.surface_color)
+	_draw_space_surface(r)
 	if _lod >= 1:
 		for landmark in data.landmarks:
 			_draw_landmark(landmark)
-	draw_polyline(_outline_closed, data.surface_color2, 3.0 / maxf(render_zoom, 0.001))
+	draw_arc(Vector2.ZERO, r, 0.0, TAU, 128, Color(data.surface_color.darkened(0.42), 0.72), 4.0 * inverse_zoom)
+	draw_arc(Vector2.ZERO, r - 1.5 * inverse_zoom, 0.0, TAU, 128, Color(data.surface_color2, 0.72), 1.6 * inverse_zoom)
+	draw_arc(Vector2.ZERO, r * 1.035, 0.0, TAU, 128, Color(data.atmosphere_color, 0.07), 10.0 * inverse_zoom)
+	draw_arc(Vector2.ZERO, r * 1.065, 0.0, TAU, 128, Color(data.atmosphere_color, 0.38), 1.4 * inverse_zoom)
+
+
+func _draw_space_surface(r: float) -> void:
+	for patch in data.surface_patches:
+		var angle: float = patch["angle"]
+		var radial: float = patch["radial"]
+		var patch_size: float = patch["size"] * r / 100.0
+		var at := Vector2.from_angle(angle) * r * radial
+		if at.length() + patch_size > r * 0.96:
+			continue
+		var tone: int = patch["tone"]
+		var patch_color := data.surface_color2 if tone == 0 else data.surface_color.darkened(0.28)
+		draw_circle(at, patch_size, Color(patch_color, 0.12))
+	for speck in data.surface_specks:
+		var angle: float = speck["angle"]
+		var radial: float = speck["radial"]
+		var at := Vector2.from_angle(angle) * r * radial
+		var speck_size := maxf(0.45, float(speck["size"]) * r / 180.0)
+		if at.length() + speck_size > r * 0.96:
+			continue
+		var tone: int = speck["tone"]
+		var speck_color := data.surface_color2 if tone == 0 else data.surface_color.darkened(0.35)
+		draw_circle(at, speck_size, Color(speck_color, 0.22))
 
 
 func _draw_landmark(landmark: Dictionary) -> void:
 	var angle: float = landmark["angle"]
 	var landmark_size: float = landmark["size"]
-	var landmark_kind: String = landmark["kind"]
 	var direction := Vector2.from_angle(angle)
-	var base := direction * surface_radius_at(angle)
-	draw_set_transform(base, angle, Vector2(landmark_scale, landmark_scale))
-	var dark := data.surface_color.darkened(0.38)
-	var light := data.surface_color2
-	match landmark_kind:
-		"ice_cliff":
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(-5, -13 * landmark_size), Vector2(12 * landmark_size, -9 * landmark_size),
-				Vector2(21 * landmark_size, 0), Vector2(12 * landmark_size, 9 * landmark_size),
-				Vector2(-5, 13 * landmark_size),
-			]), data.surface_color.darkened(0.16))
-			draw_polyline(PackedVector2Array([
-				Vector2(-4, -12 * landmark_size), Vector2(12 * landmark_size, -8 * landmark_size),
-				Vector2(20 * landmark_size, 0),
-			]), light, 1.5 / maxf(render_zoom, 0.001))
-		"ice_cluster":
-			for offset in [-9.0, 0.0, 9.0]:
-				var tangent: float = offset * landmark_size
-				var height: float = (18.0 + absf(offset) * 0.8) * landmark_size
-				draw_colored_polygon(PackedVector2Array([
-					Vector2(-2, tangent - 4), Vector2(height, tangent), Vector2(-2, tangent + 4),
-				]), data.accent_color)
-		"frozen_crater", "crater_rim":
-			draw_set_transform(base - direction * 3.0, angle + PI * 0.5, Vector2(landmark_scale, landmark_scale * 0.45))
-			draw_arc(Vector2.ZERO, 10.0 * landmark_size, PI, TAU, 20, Color(dark, 0.65), 1.5 / maxf(render_zoom, 0.001))
-			draw_arc(Vector2.ZERO, 7.0 * landmark_size, 0.0, PI, 16, Color(light, 0.65), 1.0 / maxf(render_zoom, 0.001))
-		"vent":
-			draw_circle(Vector2(2, 0), 3.5 * landmark_size, dark)
-			draw_line(Vector2(4, 0), Vector2(15 * landmark_size, 0), Color(data.atmosphere_color, 0.8), 2.0 / maxf(render_zoom, 0.001))
-			draw_circle(Vector2(15 * landmark_size, 0), 2.0 * landmark_size, Color(light, 0.8))
-		"crystal_forest":
-			for offset in [-7.0, 0.0, 7.0]:
-				var tangent: float = offset * landmark_size
-				draw_colored_polygon(PackedVector2Array([
-					Vector2(-2, tangent - 3), Vector2(13 * landmark_size, tangent), Vector2(-2, tangent + 3),
-				]), data.accent_color)
-		"gas_pool":
-			draw_circle(Vector2(-5, 0), 2.5 * landmark_size, Color(data.surface_color2, 0.55))
-			draw_circle(Vector2(2, -3), 1.8 * landmark_size, Color(data.atmosphere_color, 0.45))
-			draw_circle(Vector2(6, 2), 1.4 * landmark_size, Color(data.surface_color2, 0.5))
-		"rock_spire":
-			draw_colored_polygon(PackedVector2Array([
-				Vector2(-5, -9 * landmark_size), Vector2(8 * landmark_size, -5 * landmark_size),
-				Vector2(22 * landmark_size, 0), Vector2(8 * landmark_size, 6 * landmark_size),
-				Vector2(-5, 9 * landmark_size),
-			]), dark)
-		"lava_fissure":
-			draw_polyline(PackedVector2Array([
-				Vector2(-3, -10 * landmark_size), Vector2(3, -4 * landmark_size),
-				Vector2(-1, 2 * landmark_size), Vector2(4, 10 * landmark_size),
-			]), Color(data.accent_color, 0.9), 2.5 / maxf(render_zoom, 0.001))
+	var base := direction * data.radius * 0.88
+	var dark := data.surface_color.darkened(0.30)
+	draw_set_transform(base, angle + PI * 0.5, Vector2(landmark_scale, landmark_scale * 0.28))
+	draw_arc(Vector2.ZERO, 15.0 * landmark_size, PI, TAU, 20, Color(dark, 0.28), 2.0 / maxf(render_zoom, 0.001))
+	draw_arc(Vector2.ZERO, 10.0 * landmark_size, 0.0, PI, 16, Color(data.surface_color2, 0.20), 1.2 / maxf(render_zoom, 0.001))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

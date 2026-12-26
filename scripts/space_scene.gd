@@ -1,6 +1,7 @@
 extends Node2D
 
 const ImpactEffect = preload("res://scripts/impact_effect.gd")
+const UIStyle = preload("res://scripts/ui_style.gd")
 const SHIP_START := Vector2(200, 360)
 const RETURN_GRACE := 2.0
 
@@ -17,12 +18,15 @@ enum Phase {
 @onready var ship: Ship = $Ship
 @onready var camera: Camera2D = $Camera
 @onready var hud: Control = $HUDLayer/HUD
+@onready var resource_hud: Control = $ResourceHUDLayer/ResourceHUD
 @onready var joystick: Control = $JoystickLayer/VirtualJoystick
 
 var _planets: Array = []
 var _phase := Phase.PLAYING
 var _landing_grace := 0.0
 var _brake_button_pressed := false
+var _brake_button: Button
+var _touch_input_active := false
 
 var _transition_t := 0.0
 var _transition_planet: Planet
@@ -63,6 +67,7 @@ var _result_detail: Label
 
 
 func _ready() -> void:
+	_touch_input_active = OS.has_feature("mobile")
 	_build_planets()
 	hud.bind(ship, _planets, camera)
 	hud.show_navigation = true
@@ -71,6 +76,9 @@ func _ready() -> void:
 	_build_result_screen()
 	_build_brake_button()
 	_result_root.visible = false
+	resource_hud.visible = true
+	resource_hud.modulate.a = 1.0
+	_apply_input_mode()
 	camera.make_current()
 	camera.zoom = Vector2.ONE
 	camera.rotation = 0.0
@@ -82,6 +90,28 @@ func _ready() -> void:
 		starfield.focus = camera.position
 	ship.fuel = GameState.fuel
 	ship.hull = GameState.hull
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_set_touch_input(true)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		_set_touch_input(false)
+
+
+func _set_touch_input(value: bool) -> void:
+	if _touch_input_active == value:
+		return
+	_touch_input_active = value
+	_apply_input_mode()
+
+
+func _apply_input_mode() -> void:
+	var playing := _phase == Phase.PLAYING
+	if joystick != null:
+		joystick.visible = _touch_input_active and playing
+	if _brake_button != null:
+		_brake_button.visible = _touch_input_active and playing
 
 
 func _build_planets() -> void:
@@ -205,6 +235,8 @@ func _start_transition(planet: Planet, result: Planet.LandingResult, approach: f
 			other.landmark_scale = 1.0
 			other.queue_redraw()
 	hud.show_navigation = false
+	resource_hud.visible = false
+	_apply_input_mode()
 	_spawn_impact_effect(planet, approach)
 
 
@@ -277,6 +309,8 @@ func _finish_transition() -> void:
 	_transition_planet.landmark_scale = _end_landmark_scale
 	_transition_planet.queue_redraw()
 	hud.visible = false
+	resource_hud.visible = false
+	_apply_input_mode()
 	starfield.focus = camera.position
 	GameState.handoff_zoom = 1.0
 	GameState.handoff_angle = _focus_angle
@@ -318,6 +352,9 @@ func _start_return_transition() -> void:
 	hud.visible = true
 	hud.modulate.a = 0.0
 	hud.show_navigation = false
+	resource_hud.visible = true
+	resource_hud.modulate.a = 0.0
+	_apply_input_mode()
 	_landing_grace = RETURN_GRACE
 
 
@@ -334,6 +371,7 @@ func _update_return_transition(delta: float) -> void:
 	ship.scale = Vector2.ONE
 	starfield.focus = _return_starfield_start.lerp(camera.position, e)
 	hud.modulate.a = e
+	resource_hud.modulate.a = e
 	if t >= 1.0:
 		_finish_return_transition()
 
@@ -357,6 +395,9 @@ func _finish_return_transition() -> void:
 	hud.show_navigation = true
 	hud.modulate.a = 1.0
 	hud.visible = true
+	resource_hud.modulate.a = 1.0
+	resource_hud.visible = true
+	_apply_input_mode()
 	starfield.focus = camera.position
 
 
@@ -395,7 +436,10 @@ func restart() -> void:
 	hud.show_navigation = true
 	hud.modulate.a = 1.0
 	hud.visible = true
+	resource_hud.modulate.a = 1.0
+	resource_hud.visible = true
 	_result_root.visible = false
+	_apply_input_mode()
 
 
 func _show_game_over(approach: float, result: Planet.LandingResult) -> void:
@@ -408,27 +452,29 @@ func _show_game_over(approach: float, result: Planet.LandingResult) -> void:
 
 
 func _build_brake_button() -> void:
-	if not DisplayServer.is_touchscreen_available():
-		return
 	var layer := CanvasLayer.new()
 	layer.layer = 5
 	add_child(layer)
-	var button := Button.new()
-	button.text = "브레이크"
+	_brake_button = Button.new()
+	_brake_button.text = "브레이크"
+	_brake_button.focus_mode = Control.FOCUS_NONE
+	_brake_button.custom_minimum_size = Vector2(144, 56)
 	var font := _make_korean_font()
-	button.add_theme_font_override("font", font)
-	button.add_theme_font_size_override("font_size", 20)
-	layer.add_child(button)
-	button.anchor_left = 1.0
-	button.anchor_right = 1.0
-	button.anchor_top = 1.0
-	button.anchor_bottom = 1.0
-	button.offset_left = -180.0
-	button.offset_right = -30.0
-	button.offset_top = -230.0
-	button.offset_bottom = -170.0
-	button.button_down.connect(func() -> void: _brake_button_pressed = true)
-	button.button_up.connect(func() -> void: _brake_button_pressed = false)
+	_brake_button.add_theme_font_override("font", font)
+	_brake_button.add_theme_font_size_override("font_size", 20)
+	UIStyle.style_button(_brake_button)
+	layer.add_child(_brake_button)
+	_brake_button.anchor_left = 1.0
+	_brake_button.anchor_right = 1.0
+	_brake_button.anchor_top = 1.0
+	_brake_button.anchor_bottom = 1.0
+	_brake_button.offset_left = -164.0
+	_brake_button.offset_right = -20.0
+	_brake_button.offset_top = -96.0
+	_brake_button.offset_bottom = -40.0
+	_brake_button.button_down.connect(func() -> void: _brake_button_pressed = true)
+	_brake_button.button_up.connect(func() -> void: _brake_button_pressed = false)
+	_brake_button.visible = false
 
 
 func _build_result_screen() -> void:
@@ -467,6 +513,7 @@ func _build_result_screen() -> void:
 	var button := Button.new()
 	button.text = "다시 시작 (R)"
 	button.custom_minimum_size = Vector2(260, 56)
+	UIStyle.style_button(button)
 	button.add_theme_font_override("font", font)
 	button.add_theme_font_size_override("font_size", 22)
 	button.pressed.connect(restart)

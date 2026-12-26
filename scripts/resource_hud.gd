@@ -2,6 +2,7 @@ class_name ResourceHUD
 extends Control
 
 const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
+const UIStyle = preload("res://scripts/ui_style.gd")
 
 var panel_offset := Vector2(16, 132)
 var active_resource_id := ""
@@ -52,37 +53,50 @@ func _on_resources_reset() -> void:
 func _draw() -> void:
 	if _font == null:
 		return
-	var panel_size := Vector2(190, 122)
-	draw_rect(Rect2(panel_offset, panel_size), Color(0.025, 0.04, 0.08, 0.72), true)
-	draw_rect(Rect2(panel_offset, panel_size), Color(1, 1, 1, 0.18), false, 1.0)
-	draw_string(_font, panel_offset + Vector2(10, 20), "자원", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.85, 0.88, 0.94))
+	var widest_name := 0.0
+	var widest_count := 0.0
+	for resource_id in ResourceCatalogScript.IDS:
+		var info := ResourceCatalogScript.definition(resource_id)
+		widest_name = maxf(widest_name, _font.get_string_size(info["display_name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x)
+		var count_text := str(int(GameState.resource_counts.get(resource_id, 0)))
+		widest_count = maxf(widest_count, _font.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x)
+	var count_width := maxf(42.0, widest_count + 6.0)
+	var panel_width := maxf(widest_name + count_width + 38.0, 164.0)
+	var panel_size := Vector2(panel_width, 112)
+	UIStyle.draw_panel(self, Rect2(panel_offset, panel_size), 14)
+	UIStyle.draw_text(self, _font, panel_offset + Vector2(12, 20), "자원", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UIStyle.MUTED_TEXT)
 	for i in ResourceCatalogScript.IDS.size():
 		var resource_id: String = ResourceCatalogScript.IDS[i]
 		var info := ResourceCatalogScript.definition(resource_id)
 		var active := resource_id == active_resource_id
 		var color: Color = info["color"]
-		color = color.lightened(0.25) if active else color.darkened(0.12)
-		var row := panel_offset + Vector2(0, 43 + i * 27)
-		_draw_icon(row + Vector2(18, 8), resource_id, color)
-		var count := int(GameState.resource_counts.get(resource_id, 0))
+		color = color.lightened(0.18) if active else color.darkened(0.08)
+		var row := panel_offset + Vector2(0, 42 + i * 23)
+		_draw_icon(row + Vector2(15, 7), resource_id, color)
 		var pulse := float(_pulse.get(resource_id, 0.0))
-		var font_size := int(18.0 + pulse * 8.0)
-		draw_string(_font, row + Vector2(36, 17), "%s  %d" % [info["display_name"], count], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+		var count_color := color.lightened(pulse * 0.38)
+		UIStyle.draw_text(self, _font, row + Vector2(28, 15), info["display_name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, count_color)
+		var count := int(GameState.resource_counts.get(resource_id, 0))
+		UIStyle.draw_text(self, _font, row + Vector2(panel_width - count_width - 12, 15), str(count), HORIZONTAL_ALIGNMENT_RIGHT, count_width, 17, count_color)
 
 
 func _draw_icon(at: Vector2, resource_id: String, color: Color) -> void:
 	match resource_id:
 		ResourceCatalogScript.ICE:
 			draw_colored_polygon(PackedVector2Array([
-				at + Vector2(0, -8), at + Vector2(7, 0),
-				at + Vector2(0, 8), at + Vector2(-7, 0),
+				at + Vector2(0, -7), at + Vector2(6, 0),
+				at + Vector2(0, 7), at + Vector2(-6, 0),
 			]), color)
+			draw_line(at + Vector2(0, -6), at + Vector2(0, 6), Color(1, 1, 1, 0.55), 1.0)
 		ResourceCatalogScript.METHANE:
-			draw_circle(at, 7.0, color)
-			draw_circle(at + Vector2(5, -5), 3.0, Color(color, 0.65))
+			draw_colored_polygon(PackedVector2Array([
+				at + Vector2(-6, 5), at + Vector2(-5, -4), at + Vector2(1, -7),
+				at + Vector2(7, -2), at + Vector2(5, 6),
+			]), color)
+			draw_circle(at + Vector2(1, -1), 2.2, color.lightened(0.45))
 		_:
 			draw_colored_polygon(PackedVector2Array([
 				at + Vector2(-7, 6), at + Vector2(-5, -5),
-				at + Vector2(4, -8), at + Vector2(8, 5),
-			]), color)
-			draw_line(at + Vector2(-3, -3), at + Vector2(4, 3), Color(1, 1, 1, 0.55), 1.5)
+				at + Vector2(4, -7), at + Vector2(8, 5),
+			]), color.darkened(0.25))
+			draw_line(at + Vector2(-3, -3), at + Vector2(4, 3), color.lightened(0.25), 1.5)
