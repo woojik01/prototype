@@ -7,6 +7,9 @@ const CelestialBodyScript = preload("res://scripts/celestial_body.gd")
 const GalaxyMapScript = preload("res://scripts/galaxy_map.gd")
 const GalaxyGeneratorScript = preload("res://scripts/galaxy_generator.gd")
 const WarpEffectScript = preload("res://scripts/warp_effect.gd")
+const StoryStateScript = preload("res://scripts/story_state.gd")
+const StoryPanelScript = preload("res://scripts/story_panel.gd")
+const EndingScreenScript = preload("res://scripts/ending_screen.gd")
 const RETURN_GRACE := 2.0
 
 enum Phase {
@@ -16,6 +19,7 @@ enum Phase {
 	CHANGING,
 	GAME_OVER,
 	WARP,
+	ENDING,
 }
 
 @onready var starfield: Control = $StarfieldLayer/Starfield
@@ -48,6 +52,12 @@ var _warp_effect: Control
 var _warp_target_id := ""
 var _warp_elapsed := 0.0
 var _warp_cost := 0.0
+var _boundary_crossing := false
+var _story_panel: Control
+var _story_layer: CanvasLayer
+var _story_target: Node
+var _ending_screen: Control
+var _ending_layer: CanvasLayer
 
 var _transition_t := 0.0
 var _transition_planet: Planet
@@ -104,6 +114,8 @@ func _ready() -> void:
 	_build_crafting_panel()
 	_build_galaxy_map()
 	_build_warp_effect()
+	_build_story_panel()
+	_build_ending_screen()
 	_result_root.visible = false
 	resource_hud.visible = true
 	resource_hud.modulate.a = 1.0
@@ -119,9 +131,21 @@ func _ready() -> void:
 		starfield.focus = camera.position
 	ship.fuel = GameState.fuel
 	ship.hull = GameState.hull
+	_show_intro_if_needed()
 
 
 func _input(event: InputEvent) -> void:
+	if _phase == Phase.ENDING:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R and _ending_screen.can_restart():
+			restart()
+			get_viewport().set_input_as_handled()
+		return
+	if _is_story_open():
+		if event is InputEventKey and event.pressed and not event.echo:
+			_set_touch_input(false)
+			if _story_panel.handle_input(event):
+				get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		_set_touch_input(true)
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -159,6 +183,160 @@ func _input(event: InputEvent) -> void:
 
 
 
+func _build_story_panel() -> void:
+	_story_layer = CanvasLayer.new()
+	_story_layer.layer = 30
+	add_child(_story_layer)
+	_story_panel = StoryPanelScript.new()
+	_story_layer.add_child(_story_panel)
+	_story_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_story_panel.action_selected.connect(_on_story_action)
+
+
+func _build_ending_screen() -> void:
+	_ending_layer = CanvasLayer.new()
+	_ending_layer.layer = 40
+	add_child(_ending_layer)
+	_ending_screen = EndingScreenScript.new()
+	_ending_layer.add_child(_ending_screen)
+	_ending_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ending_screen.whiteout_reached.connect(_on_ending_whiteout)
+
+
+func _show_intro_if_needed() -> void:
+	if GameState.story.intro_seen or get_tree().current_scene != self:
+		return
+	GameState.story.intro_seen = true
+	_open_story_record(
+		"지구 수신 기록",
+		"신호의 방향은 확인됐지만, 발신지는 현재 항법 좌표계 바깥으로 계산됩니다.\n우선 신호를 따라 갈 수 있는 곳까지 항해합니다.",
+		"확인"
+	)
+
+
+func _is_story_open() -> bool:
+	return _story_panel != null and _story_panel.visible
+
+
+func _open_story_record(title_text: String, body_text: String, button_text: String = "확인") -> void:
+	_prepare_story_panel()
+	_story_panel.open_record(title_text, body_text, button_text)
+	_apply_input_mode()
+
+
+func _open_story_choice(title_text: String, body_text: String, confirm_text: String, confirm_action: String, cancel_text: String = "취소") -> void:
+	_prepare_story_panel()
+	_story_panel.open_choice(title_text, body_text, confirm_text, confirm_action, cancel_text)
+	_apply_input_mode()
+
+
+func _prepare_story_panel() -> void:
+	ship.set_stick(Vector2.ZERO)
+	ship.braking = false
+	ship.thrusting = false
+
+
+func _close_story_panel() -> void:
+	if _story_panel != null:
+		_story_panel.close_panel()
+	_apply_input_mode()
+
+
+func _on_story_action(action: String) -> void:
+	match action:
+		"install_drive":
+			if GameState.story.install_boundary_drive():
+				if is_instance_valid(_story_target):
+					_story_target.data.reward_claimed = true
+					_story_target.queue_redraw()
+				hud.show_notice("경계 드라이브 연결 · 1회용")
+				_galaxy_map.queue_redraw()
+		"cross_boundary":
+			_begin_boundary_crossing()
+		"cancel":
+			if GameState.story.stage == StoryStateScript.Stage.MATERIAL_FOUND:
+				hud.show_notice("지구 신호 손실 · 이카루스에서 다시 연결할 수 있습니다")
+		"close":
+			pass
+	_apply_input_mode()
+
+
+func _request_boundary_crossing() -> void:
+	if _phase != Phase.PLAYING or not GameState.player_in_ship or _is_crafting_open() or _is_story_open():
+		return
+	if not GameState.story.boundary_signal_visible():
+		hud.show_notice("아직 경계 신호가 확인되지 않았습니다")
+		return
+	if GameState.current_system_id != GameState.story.story_system_id:
+		hud.show_notice("경계 접근계에서만 실행할 수 있습니다")
+		return
+	if not GameState.story.can_cross_boundary(GameState.current_system_id):
+		hud.show_notice("경계 드라이브가 준비되지 않았습니다")
+		return
+	_open_story_choice(
+		"경계 신호",
+		"지구와의 통신이 끊겼습니다.\n경계 너머로 이동하면 돌아올 수 없습니다.\n경계를 넘하시겠습니까?",
+		"경계를 넘기",
+		"cross_boundary",
+		"돌아가기"
+	)
+
+
+func _begin_boundary_crossing() -> void:
+	if not GameState.story.begin_boundary_crossing(GameState.current_system_id):
+		hud.show_notice("경계 워프를 실행할 수 없습니다")
+		return
+	_boundary_crossing = true
+	_warp_target_id = StoryStateScript.BOUNDARY_ID
+	_warp_elapsed = 0.0
+	_warp_cost = 0.0
+	ship.velocity = Vector2.ZERO
+	ship.control_enabled = false
+	ship.thrusting = false
+	_close_galaxy_map()
+	_close_crafting()
+	_phase = Phase.WARP
+	_warp_effect.visible = true
+	_warp_effect.set_progress(0.0)
+	_apply_input_mode()
+
+
+func _begin_ending() -> void:
+	_phase = Phase.ENDING
+	_boundary_crossing = false
+	_warp_effect.visible = false
+	ship.velocity = Vector2.ZERO
+	ship.control_enabled = false
+	ship.thrusting = false
+	_ending_screen.start()
+	_apply_input_mode()
+
+
+func _on_ending_whiteout() -> void:
+	ship.thrusting = false
+	ship.thrust_power = 0.0
+	ship.velocity = Vector2.ZERO
+	starfield.visible = false
+	planet_root.visible = false
+	ship.visible = false
+	hud.visible = false
+	resource_hud.visible = false
+	GameState.story.finish_ending()
+	_apply_input_mode()
+
+
+func _earth_link_notice(link: int) -> String:
+	match link:
+		StoryStateScript.EarthLink.DELAYED:
+			return "지구 회신이 늦어지고 있습니다"
+		StoryStateScript.EarthLink.ONE_WAY:
+			return "지구 자동 송신만 수신됩니다 · 응답을 기다리고 있습니다"
+		StoryStateScript.EarthLink.LOST:
+			return "지구 신호 손실"
+		_:
+			return ""
+
+
 func _build_galaxy_map() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 20
@@ -181,7 +359,7 @@ func _build_warp_effect() -> void:
 
 
 func _open_galaxy_map() -> void:
-	if _phase != Phase.PLAYING or _is_crafting_open() or not GameState.player_in_ship:
+	if _phase != Phase.PLAYING or _is_crafting_open() or _is_story_open() or not GameState.player_in_ship:
 		return
 	ship.set_stick(Vector2.ZERO)
 	ship.braking = false
@@ -200,7 +378,10 @@ func _close_galaxy_map() -> void:
 
 
 func _request_warp(system_id: String) -> void:
-	if _phase != Phase.PLAYING or not GameState.player_in_ship or _is_crafting_open():
+	if system_id == StoryStateScript.BOUNDARY_ID:
+		_request_boundary_crossing()
+		return
+	if _phase != Phase.PLAYING or not GameState.player_in_ship or _is_crafting_open() or _is_story_open():
 		return
 	var current := GameState.get_system_by_id(GameState.current_system_id)
 	var target := GameState.get_system_by_id(system_id)
@@ -236,8 +417,12 @@ func _update_warp(delta: float) -> void:
 	_warp_effect.set_progress(progress)
 	if progress < 1.0:
 		return
+	if _boundary_crossing:
+		_begin_ending()
+		return
 	var remaining_fuel := ship.fuel
 	var remaining_hull := ship.hull
+	var previous_earth_link: int = GameState.story.earth_link
 	if GameState.switch_system(_warp_target_id):
 		_current_zone = ""
 		_pending_zone = ""
@@ -257,7 +442,11 @@ func _update_warp(delta: float) -> void:
 		starfield.set_system_tint(GameState.get_system_by_id(GameState.current_system_id).star_color)
 		_collision_invulnerability = 1.0
 		var arrived := GameState.get_system_by_id(GameState.current_system_id)
-		hud.show_notice("%s 항성계 · %s" % [String(arrived.name), _system_type_label(String(arrived.type))])
+		var arrival_notice := "%s 항성계 · %s" % [String(arrived.name), _system_type_label(String(arrived.type))]
+		var link_notice := _earth_link_notice(GameState.story.earth_link)
+		if previous_earth_link != GameState.story.earth_link and not link_notice.is_empty():
+			arrival_notice += " · " + link_notice
+		hud.show_notice(arrival_notice)
 	else:
 		ship.control_enabled = true
 		ship.velocity = Vector2.ZERO
@@ -299,7 +488,7 @@ func _set_touch_input(value: bool) -> void:
 
 
 func _apply_input_mode() -> void:
-	var playing := _phase == Phase.PLAYING and not _is_crafting_open()
+	var playing := _phase == Phase.PLAYING and not _is_crafting_open() and not _is_story_open()
 	if joystick != null:
 		joystick.visible = _touch_input_active and playing
 	if _brake_button != null:
@@ -313,7 +502,7 @@ func _is_crafting_open() -> bool:
 
 
 func _toggle_crafting() -> void:
-	if _phase != Phase.PLAYING:
+	if _phase != Phase.PLAYING or _is_story_open():
 		return
 	if _is_crafting_open():
 		_close_crafting()
@@ -322,7 +511,7 @@ func _toggle_crafting() -> void:
 
 
 func _open_crafting() -> void:
-	if _is_crafting_open() or not GameState.player_in_ship:
+	if _is_crafting_open() or _is_story_open() or not GameState.player_in_ship:
 		return
 	ship.set_stick(Vector2.ZERO)
 	ship.braking = false
@@ -430,12 +619,14 @@ func _process(delta: float) -> void:
 			_update_return_transition(delta)
 		Phase.WARP:
 			_update_warp(delta)
-	if _phase != Phase.RETURN_TRANSITION:
+		Phase.ENDING:
+			pass
+	if _phase != Phase.RETURN_TRANSITION and _phase != Phase.ENDING:
 		starfield.focus = camera.position
 
 
 func _physics_process(delta: float) -> void:
-	if _is_crafting_open() or _galaxy_map.visible or _phase == Phase.WARP:
+	if _is_crafting_open() or _is_story_open() or _galaxy_map.visible or _phase == Phase.WARP or _phase == Phase.ENDING:
 		ship.set_stick(Vector2.ZERO)
 		ship.braking = false
 		ship.thrusting = false
@@ -529,7 +720,7 @@ func _nearest_dockable():
 
 
 func _try_docking() -> void:
-	if _phase != Phase.PLAYING or _is_crafting_open():
+	if _phase != Phase.PLAYING or _is_crafting_open() or _is_story_open():
 		return
 	var target = _nearest_dockable()
 	if target == null:
@@ -540,6 +731,10 @@ func _try_docking() -> void:
 		return
 	if ship.velocity.length() > Tuning.DOCKING_MAX_SPEED:
 		hud.show_notice("속도를 낮춘 후 도킹하세요")
+		return
+	if target.data.story_role == StoryStateScript.MATERIAL_ROLE:
+		_try_story_docking(target)
+		ship.velocity = Vector2.ZERO
 		return
 	if not target.data.reward_claimed:
 		for resource_id in ["ice", "methane", "iron_ore"]:
@@ -552,6 +747,34 @@ func _try_docking() -> void:
 	else:
 		hud.show_notice("이미 보상을 획득한 폐우주선입니다")
 	ship.velocity = Vector2.ZERO
+
+
+func _try_story_docking(target: Node) -> void:
+	_story_target = target
+	match GameState.story.stage:
+		StoryStateScript.Stage.SEARCHING:
+			GameState.story.on_material_discovered()
+			target.data.reward_claimed = true
+			target.queue_redraw()
+			_open_story_choice(
+				"폐우주선 이카루스",
+				"엔진 잔해에서 기존 물질과 반응하는 미지의 결정이 발견됩니다.\n분석할 시간은 없습니다. 무모한 선택이라는 것도 알고 있습니다.\n지금 할 수 있는 것은 직접 연결하는 것뿐입니다.",
+				"엔진에 연결",
+				"install_drive",
+				"연결하지 않음"
+			)
+		StoryStateScript.Stage.MATERIAL_FOUND:
+			_open_story_choice(
+				"폐우주선 이카루스",
+				"미지의 결정은 아직 엔진에 연결되지 않았습니다.\n지구 신호는 이미 끊겼습니다. 지금 연결하시겠습니까?",
+				"엔진에 연결",
+				"install_drive",
+				"연결하지 않음"
+			)
+		StoryStateScript.Stage.DRIVE_READY:
+			hud.show_notice("이미 경계 드라이브가 연결되었습니다")
+		_:
+			pass
 
 
 func _update_environment(delta: float = 0.5) -> void:
@@ -887,7 +1110,15 @@ func _is_skip_event(event: InputEvent) -> bool:
 
 
 func restart() -> void:
+	_close_story_panel()
 	_close_crafting()
+	if _ending_screen != null:
+		_ending_screen.reset()
+	_boundary_crossing = false
+	_story_target = null
+	starfield.visible = true
+	planet_root.visible = true
+	ship.visible = true
 	GameState.restart_universe()
 	var initial_system := GameState.get_system_by_id(GameState.current_system_id)
 	if not initial_system.is_empty():
@@ -922,6 +1153,7 @@ func restart() -> void:
 	_warp_target_id = ""
 	_warp_cost = 0.0
 	_apply_input_mode()
+	_show_intro_if_needed()
 
 
 func _show_game_over(approach: float, result: Planet.LandingResult) -> void:

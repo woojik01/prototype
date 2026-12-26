@@ -6,6 +6,7 @@ const UIStyle = preload("res://scripts/ui_style.gd")
 const ResourceIconsScript = preload("res://scripts/resource_icons.gd")
 const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const GalaxyGeneratorScript = preload("res://scripts/galaxy_generator.gd")
+const StoryStateScript = preload("res://scripts/story_state.gd")
 const WARP_BUTTON_SIZE := Vector2(220.0, 48.0)
 const MAP_MARGIN := 42.0
 
@@ -64,6 +65,8 @@ func _draw() -> void:
 			draw_line(_map_point(current.position), _map_point(system.position), Color(0.48, 0.70, 0.92, 0.22), 1.2)
 	for system in GameState.galaxy_systems:
 		_draw_system(system, current)
+	if GameState.story.boundary_signal_visible():
+		_draw_boundary_signal(current)
 	_draw_info_panel(current)
 
 
@@ -76,7 +79,10 @@ func _draw_ellipse(rect: Rect2, center: Vector2, color: Color) -> void:
 
 
 func _map_point(point: Vector2) -> Vector2:
-	var normalized := (point + Vector2.ONE * GalaxyGeneratorScript.MAP_RADIUS) / (GalaxyGeneratorScript.MAP_RADIUS * 2.0)
+	var map_radius := GalaxyGeneratorScript.MAP_RADIUS
+	if GameState.story.boundary_signal_visible():
+		map_radius += Tuning.STORY_BOUNDARY_OFFSET
+	var normalized := (point + Vector2.ONE * map_radius) / (map_radius * 2.0)
 	return _map_rect.position + Vector2(normalized.x * _map_rect.size.x, normalized.y * _map_rect.size.y)
 
 
@@ -93,12 +99,26 @@ func _draw_system(system: Dictionary, current: Dictionary) -> void:
 	draw_circle(at, 5.0 if not is_current else 7.0, color)
 	if system.visited:
 		draw_circle(at + Vector2(9, -8), 2.2, Color(0.44, 0.88, 0.68))
-	var label := String(system.name) + " 항성계" if known else "미확인 신호"
+	var label := String(system.name) + " 항성계" if known else "미탐사 항성계"
 	var label_offset := Vector2(26, 5) if is_selected else Vector2(10, 19)
 	UIStyle.draw_text(self, _font, at + label_offset, label, HORIZONTAL_ALIGNMENT_LEFT, 150, 12, Color(0.82, 0.87, 0.95, 0.85))
 
 
+func _draw_boundary_signal(current: Dictionary) -> void:
+	var at := _map_point(GameState.story.boundary_position)
+	var story_system := GameState.get_system_by_id(GameState.story.story_system_id)
+	if not story_system.is_empty():
+		draw_line(_map_point(story_system.position), at, Color(0.82, 0.90, 1.0, 0.42), 1.4)
+	var selected := selected_system_id == StoryStateScript.BOUNDARY_ID
+	draw_circle(at, 6.0, Color(0.90, 0.95, 1.0, 0.95))
+	draw_arc(at, 14.0 if not selected else 20.0, 0.0, TAU, 48, Color(0.82, 0.90, 1.0, 0.90), 2.0)
+	UIStyle.draw_text(self, _font, at + Vector2(12, -12), "경계 신호", HORIZONTAL_ALIGNMENT_LEFT, 120, 13, Color(0.88, 0.93, 1.0))
+
+
 func _draw_info_panel(current: Dictionary) -> void:
+	if selected_system_id == StoryStateScript.BOUNDARY_ID and GameState.story.boundary_signal_visible():
+		_draw_boundary_info(current)
+		return
 	var selected := GameState.get_system_by_id(selected_system_id)
 	if selected.is_empty():
 		selected = current
@@ -110,7 +130,7 @@ func _draw_info_panel(current: Dictionary) -> void:
 	}
 	var y := _info_rect.position.y + 42.0
 	UIStyle.draw_text(self, _font, _info_rect.position + Vector2(18, 28), "항성계 정보", HORIZONTAL_ALIGNMENT_LEFT, 250, 18)
-	var title := String(selected.name) + " 항성계" if known else "미확인 신호"
+	var title := String(selected.name) + " 항성계" if known else "미탐사 항성계"
 	UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y + 34), title, HORIZONTAL_ALIGNMENT_LEFT, 260, 20)
 	y += 58.0
 	if known:
@@ -150,6 +170,23 @@ func _draw_info_panel(current: Dictionary) -> void:
 		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, _warp_rect.position.y - 34), "귀환 연료 부족 가능", HORIZONTAL_ALIGNMENT_CENTER, 260, 12, Color(1.0, 0.66, 0.42))
 
 
+func _draw_boundary_info(current: Dictionary) -> void:
+	var y := _info_rect.position.y + 42.0
+	UIStyle.draw_text(self, _font, _info_rect.position + Vector2(18, 28), "경계 신호", HORIZONTAL_ALIGNMENT_LEFT, 250, 18)
+	UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y + 34), "항법 좌표계 밖", HORIZONTAL_ALIGNMENT_LEFT, 260, 20)
+	y += 72.0
+	for line in ["지구 통신: 단절", "경계 드라이브: 1회", "왕복 항로: 없음"]:
+		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), line, HORIZONTAL_ALIGNMENT_LEFT, 260, 15, UIStyle.MUTED_TEXT)
+		y += 30.0
+	_warp_rect = Rect2(Vector2(_info_rect.position.x + 38, _info_rect.end.y - 82.0), WARP_BUTTON_SIZE)
+	var in_position: bool = String(current.id) == GameState.story.story_system_id
+	var can_cross: bool = GameState.story.can_cross_boundary(GameState.current_system_id)
+	var button_color := Color(0.20, 0.43, 0.64, 0.95) if can_cross else Color(0.15, 0.19, 0.27, 0.9)
+	UIStyle.draw_panel(self, _warp_rect, 12, button_color, Color(0.64, 0.78, 0.94, 0.36))
+	var button_text := "경계 워프" if can_cross else ("경계 접근계 필요" if not in_position else "경계 워프 불가")
+	UIStyle.draw_text(self, _font, _warp_rect.position + Vector2(0, 30), button_text, HORIZONTAL_ALIGNMENT_CENTER, _warp_rect.size.x, 17)
+
+
 func _draw_resource_row(at: Vector2, resource_id: String, label: String, count: int, color: Color) -> void:
 	ResourceIconsScript.draw_resource(self, at, resource_id, color, 0.8)
 	UIStyle.draw_text(self, _font, at + Vector2(12, 5), "%s  행성 %d" % [label, count], HORIZONTAL_ALIGNMENT_LEFT, 200, 13)
@@ -174,6 +211,11 @@ func _gui_input(event: InputEvent) -> void:
 		if _warp_rect.has_point(event.position):
 			if not selected_system_id.is_empty():
 				warp_requested.emit(selected_system_id)
+			accept_event()
+			return
+		if GameState.story.boundary_signal_visible() and event.position.distance_to(_map_point(GameState.story.boundary_position)) <= 22.0:
+			selected_system_id = StoryStateScript.BOUNDARY_ID
+			queue_redraw()
 			accept_event()
 			return
 		if _map_rect.has_point(event.position):

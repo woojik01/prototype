@@ -41,6 +41,7 @@ var dockable := false
 var collidable := false
 var node_count := 9
 var reward_claimed := false
+var story_role := ""
 var angular_speed := 0.0
 var velocity := Vector2.ZERO
 var shape_seed := 0
@@ -131,6 +132,7 @@ func _init(def: Dictionary = {}) -> void:
 	collidable = bool(def.get("collidable", body_type == "asteroid" or body_type == "derelict"))
 	node_count = int(def.get("node_count", 9 if landable else 0))
 	reward_claimed = bool(def.get("reward_claimed", false))
+	story_role = str(def.get("story_role", ""))
 	angular_speed = float(def.get("angular_speed", 0.0))
 	velocity = def.get("velocity", Vector2.ZERO)
 	shape_seed = int(def.get("shape_seed", terrain_seed))
@@ -151,6 +153,8 @@ func _init(def: Dictionary = {}) -> void:
 
 
 func kind_text() -> String:
+	if story_role == "material_source":
+		return "폐우주선 · 신호 반응"
 	match body_type:
 		"star":
 			return "항성"

@@ -34,6 +34,8 @@ func generate(seed_value: int = UNIVERSE_SEED, system_config: Dictionary = {}) -
 	_rng.seed = used_seed
 	print("EDGEWARD UNIVERSE_SEED=%d" % used_seed)
 	_create_star()
+	if bool(_config.get("story_site", false)):
+		_create_story_derelict()
 	_create_guaranteed_planets()
 	_create_remaining_planets()
 	_create_moons()
@@ -225,10 +227,26 @@ func _create_comets() -> void:
 		_register(PlanetDataScript.new(template))
 
 
+func _create_story_derelict() -> void:
+	var placement := _find_band_position(Tuning.DERELICT_BAND, -999.0, PI, 30.0, false, true)
+	if placement.is_empty():
+		var fallback_radius := float(Tuning.DERELICT_BAND["min_radius"])
+		placement = {"pos": Vector2(fallback_radius, 0.0), "angle": 0.0, "radius": fallback_radius}
+	_register(PlanetDataScript.new({
+		"id": _body_id("story_icarus"), "name": "폐우주선 이카루스", "body_type": "derelict", "resource": "",
+		"pos": placement["pos"], "orbit_radius": placement["radius"], "orbit_angle": placement["angle"],
+		"radius": 30.0, "landable": false, "dockable": true, "collidable": true,
+		"node_count": 0, "zone": "derelict", "seed": _rng.randi(), "story_role": "material_source",
+	}))
+
+
 func _create_derelicts() -> void:
-	var names := ["폐우주선 아르고", "폐우주선 세렌", "폐우주선 노바", "폐우주선 이카루스", "폐우주선 벡터"]
-	var ids := ["argo", "seren", "nova", "icarus", "vector"]
-	for i in int(_config.get("derelict_count", Tuning.DERELICT_COUNT)):
+	var names := ["폐우주선 아르고", "폐우주선 세렌", "폐우주선 노바", "폐우주선 패스파인더", "폐우주선 벡터"]
+	var ids := ["argo", "seren", "nova", "pathfinder", "vector"]
+	var count := int(_config.get("derelict_count", Tuning.DERELICT_COUNT))
+	if bool(_config.get("story_site", false)):
+		count = maxi(count - 1, 0)
+	for i in count:
 		var placement := _find_band_position(Tuning.DERELICT_BAND, -999.0, PI, 28.0, false, true)
 		if placement.is_empty():
 			continue

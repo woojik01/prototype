@@ -37,6 +37,14 @@ const GALAXY_WARP_FUEL_BASE := 8.0
 const GALAXY_WARP_FUEL_PER_DISTANCE := 0.45
 const GALAXY_WARP_DURATION := 1.5
 const GALAXY_ARRIVAL_CLEARANCE := 250.0
+const STORY_MAX_WARP_HOPS := 3
+const STORY_BOUNDARY_OFFSET := 18.0
+const STORY_ENDING_FADE_DURATION := 1.5
+const STORY_ENDING_WHITEOUT_TIME := 1.5
+const STORY_ENDING_FIRST_LINE_TIME := 1.8
+const STORY_ENDING_LINE_INTERVAL := 0.65
+const STORY_ENDING_TITLE_TIME := 4.0
+const STORY_ENDING_RESTART_TIME := 5.5
 const UNIVERSE_CENTER := Vector2.ZERO
 const ORBIT_ZONES := {
 	"inner": {"min_radius": 600.0, "max_radius": 950.0, "resource": "iron_ore", "planet_count": 4, "node_count": 9},

@@ -1,6 +1,7 @@
 extends Control
 
 const UIStyle = preload("res://scripts/ui_style.gd")
+const StoryStateScript = preload("res://scripts/story_state.gd")
 
 const BAR_WIDTH := 240.0
 const BAR_HEIGHT := 16.0
@@ -8,7 +9,7 @@ const GAUGE_WIDTH := 440.0
 const GAUGE_HEIGHT := 22.0
 const GAUGE_MAX := 520.0
 const EDGE_MARGIN := 42.0
-const STAT_PANEL_HEIGHT := 174.0
+const STAT_PANEL_HEIGHT := 206.0
 
 var ship: Ship
 var planets: Array = []
@@ -97,6 +98,15 @@ func _draw() -> void:
 	var w := size.x if size.x > 0.0 else viewport_size.x
 	var h := size.y if size.y > 0.0 else viewport_size.y
 	UIStyle.draw_panel(self, Rect2(8, 8, BAR_WIDTH + 16, STAT_PANEL_HEIGHT), 14)
+	var link_color := UIStyle.MUTED_TEXT
+	match GameState.story.earth_link:
+		StoryStateScript.EarthLink.DELAYED:
+			link_color = Color(0.90, 0.74, 0.38)
+		StoryStateScript.EarthLink.ONE_WAY:
+			link_color = Color(0.94, 0.56, 0.34)
+		StoryStateScript.EarthLink.LOST:
+			link_color = Color(1.0, 0.42, 0.40)
+	UIStyle.draw_text(self, _font, Vector2(16, 194), "지구 통신: " + GameState.story.earth_link_text(), HORIZONTAL_ALIGNMENT_LEFT, 240, 14, link_color)
 	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / Ship.MAX_FUEL, int(ship.fuel), Color(0.35, 0.62, 0.88))
 	_draw_stat_bar(Vector2(16, 72), "선체", ship.hull / Ship.MAX_HULL, int(ship.hull), Color(0.42, 0.76, 0.55))
 	var oxygen_color := Color(0.90, 0.30, 0.32) if oxygen_warning_active() else Color(0.35, 0.75, 0.88)

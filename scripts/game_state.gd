@@ -14,6 +14,7 @@ const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const ResourceNodeScript = preload("res://scripts/resource_node.gd")
 const UniverseGeneratorScript = preload("res://scripts/universe_generator.gd")
 const GalaxyGeneratorScript = preload("res://scripts/galaxy_generator.gd")
+const StoryStateScript = preload("res://scripts/story_state.gd")
 
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
 const PLANET_SCENE_PATH := "res://scenes/planet_scene.tscn"
@@ -43,6 +44,7 @@ var _saved_body_states: Dictionary = {}
 var ship_start := Vector2(1200, 0)
 var resource_counts: Dictionary = {}
 var resource_node_states: Dictionary = {}
+var story = StoryStateScript.new()
 
 var auto_change_scenes := true
 
@@ -62,6 +64,7 @@ func generate_universe(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
 		return
 	galaxy_seed = int(galaxy_result["seed"])
 	galaxy_systems = galaxy_result["systems"]
+	story.configure(galaxy_systems)
 	_saved_body_states.clear()
 	for index in galaxy_systems.size():
 		var system: Dictionary = galaxy_systems[index]
@@ -94,6 +97,7 @@ func _system_generation_config(system: Dictionary, index: int) -> Dictionary:
 		"comet_count": 2,
 		"derelict_count": 2,
 		"nebula_count": 2,
+		"story_site": String(system["id"]) == story.story_system_id,
 	}
 	if index > 0:
 		match kind:
@@ -192,6 +196,7 @@ func switch_system(system_id: String) -> bool:
 	if not _load_system(destination):
 		return false
 	current_system_id = system_id
+	story.on_normal_warp_completed(system_id)
 	destination["visited"] = true
 	current_planet = 0
 	return_planet_index = 0
@@ -220,6 +225,7 @@ func get_landable_index(body_id: String) -> int:
 
 
 func reset_progress() -> void:
+	story.reset_progress()
 	fuel = ShipScript.MAX_FUEL
 	hull = ShipScript.MAX_HULL
 	oxygen = Tuning.OXYGEN_START

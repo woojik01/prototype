@@ -2,6 +2,7 @@ class_name CelestialBody
 extends Node2D
 
 var data: PlanetData
+var _signal_time := 0.0
 
 
 func setup(body_data: PlanetData) -> void:
@@ -25,6 +26,9 @@ func gravity_radius() -> float:
 func _process(delta: float) -> void:
 	if data == null:
 		return
+	if data.story_role == "material_source" and not data.reward_claimed:
+		_signal_time += delta
+		queue_redraw()
 	if data.body_type == "asteroid":
 		rotation += data.angular_speed * delta
 		_update_culling()
@@ -90,6 +94,10 @@ func _draw_derelict() -> void:
 	draw_line(Vector2(-12, -10), Vector2(-12, 10), edge, 2.0)
 	draw_circle(Vector2(8, 0), 4.0, Color(edge, 0.65))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if data.story_role == "material_source" and not data.reward_claimed:
+		var pulse := 0.5 + 0.5 * sin(_signal_time * 2.4)
+		draw_arc(Vector2.ZERO, 40.0 + pulse * 5.0, 0.0, TAU, 48, Color(0.62, 0.84, 1.0, 0.18 + pulse * 0.28), 1.5)
+		draw_circle(Vector2(8, 0), 6.0 + pulse * 2.0, Color(0.72, 0.90, 1.0, 0.35 + pulse * 0.35))
 
 
 func _draw_nebula() -> void:
