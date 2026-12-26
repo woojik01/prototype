@@ -212,7 +212,7 @@ func _create_comets() -> void:
 		template["pos"] = placement["pos"]
 		template["orbit_radius"] = float(placement["radius"])
 		template["orbit_angle"] = float(placement["angle"])
-		template["radius"] = Tuning.COMET_RADIUS * _rng.randf_range(0.6, 0.9) * float(_config.get("comet_scale", 1.0))
+		template["radius"] = float(template["radius"]) * _rng.randf_range(0.35, 0.5) * float(_config.get("comet_scale", 1.0))
 		template["gravity"] = 0.55
 		template["node_count"] = int(round(float(Tuning.COMET_NODE_COUNT) * float(_config.get("node_multiplier", 1.0))))
 		template["seed"] = _rng.randi()
