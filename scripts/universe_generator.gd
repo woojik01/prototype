@@ -171,8 +171,7 @@ func _create_moons() -> void:
 		_register(PlanetDataScript.new(template))
 
 
-func _find_moon_position(parent: PlanetData) -> Dictionary:
-	var moon_radius := clampf(parent.radius * 0.42, 28.0, 48.0)
+func _find_moon_position(parent: PlanetData, moon_radius: float) -> Dictionary:
 	for attempt in 1800:
 		var orbit := _rng.randf_range(Tuning.MOON_ORBIT_MIN, Tuning.MOON_ORBIT_MAX)
 		var angle := _rng.randf() * TAU
@@ -208,7 +207,7 @@ func _create_comets() -> void:
 		template["pos"] = placement["pos"]
 		template["orbit_radius"] = float(placement["radius"])
 		template["orbit_angle"] = float(placement["angle"])
-		template["radius"] = Tuning.COMET_RADIUS * float(_config.get("comet_scale", 1.0))
+		template["radius"] = Tuning.COMET_RADIUS * _rng.randf_range(0.6, 0.9) * float(_config.get("comet_scale", 1.0))
 		template["gravity"] = 0.55
 		template["node_count"] = Tuning.COMET_NODE_COUNT
 		template["seed"] = _rng.randi()
