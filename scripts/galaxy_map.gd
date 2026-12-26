@@ -4,6 +4,7 @@ signal warp_requested(system_id: String)
 
 const UIStyle = preload("res://scripts/ui_style.gd")
 const ResourceIconsScript = preload("res://scripts/resource_icons.gd")
+const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const GalaxyGeneratorScript = preload("res://scripts/galaxy_generator.gd")
 const WARP_BUTTON_SIZE := Vector2(220.0, 48.0)
 const MAP_MARGIN := 42.0
@@ -127,9 +128,9 @@ func _draw_info_panel(current: Dictionary) -> void:
 		var counts: Dictionary = selected.config.get("planet_counts", {})
 		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), "주요 자원", HORIZONTAL_ALIGNMENT_LEFT, 250, 14, UIStyle.MUTED_TEXT)
 		y += 22.0
-		_draw_resource_row(Vector2(_info_rect.position.x + 22, y), "iron_ore", "철광석", int(counts.get("iron_ore", 0)), Color("#d58b58"))
-		_draw_resource_row(Vector2(_info_rect.position.x + 22, y + 26), "methane", "메탄", int(counts.get("methane", 0)), Color("#9bca78"))
-		_draw_resource_row(Vector2(_info_rect.position.x + 22, y + 52), "ice", "얼음", int(counts.get("ice", 0)), Color("#7fc8e8"))
+		_draw_resource_row(Vector2(_info_rect.position.x + 22, y), "iron_ore", "철광석", int(counts.get("iron_ore", 0)), ResourceCatalogScript.color("iron_ore"))
+		_draw_resource_row(Vector2(_info_rect.position.x + 22, y + 26), "methane", "메탄", int(counts.get("methane", 0)), ResourceCatalogScript.color("methane"))
+		_draw_resource_row(Vector2(_info_rect.position.x + 22, y + 52), "ice", "얼음", int(counts.get("ice", 0)), ResourceCatalogScript.color("ice"))
 		y += 88.0
 		var risk := _risk_label(selected)
 		var risk_color := Color("#e46d61") if risk == "높음" else (Color("#d8b66d") if risk == "보통" else Color("#72bd91"))
