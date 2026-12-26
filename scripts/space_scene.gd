@@ -4,6 +4,8 @@ const ImpactEffect = preload("res://scripts/impact_effect.gd")
 const UIStyle = preload("res://scripts/ui_style.gd")
 const CraftingPanelScript = preload("res://scripts/crafting_panel.gd")
 const CelestialBodyScript = preload("res://scripts/celestial_body.gd")
+const GalaxyMapScript = preload("res://scripts/galaxy_map.gd")
+const WarpEffectScript = preload("res://scripts/warp_effect.gd")
 const RETURN_GRACE := 2.0
 
 enum Phase {
@@ -12,6 +14,7 @@ enum Phase {
 	RETURN_TRANSITION,
 	CHANGING,
 	GAME_OVER,
+	WARP,
 }
 
 @onready var starfield: Control = $StarfieldLayer/Starfield
@@ -37,6 +40,10 @@ var _craft_button: Button
 var _crafting_panel: Control
 var _crafting_layer: CanvasLayer
 var _touch_input_active := false
+var _galaxy_map: Control
+var _warp_effect: Control
+var _warp_target_id := ""
+var _warp_elapsed := 0.0
 
 var _transition_t := 0.0
 var _transition_planet: Planet
@@ -88,6 +95,8 @@ func _ready() -> void:
 	_build_brake_button()
 	_build_craft_button()
 	_build_crafting_panel()
+	_build_galaxy_map()
+	_build_warp_effect()
 	_result_root.visible = false
 	resource_hud.visible = true
 	resource_hud.modulate.a = 1.0
@@ -110,18 +119,155 @@ func _input(event: InputEvent) -> void:
 		_set_touch_input(true)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		_set_touch_input(false)
+		if event.keycode == KEY_M:
+			if _galaxy_map.visible:
+				_close_galaxy_map()
+			else:
+				_open_galaxy_map()
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_ESCAPE:
+			if _galaxy_map.visible:
+				_close_galaxy_map()
+				get_viewport().set_input_as_handled()
+				return
+			if _is_crafting_open():
+				_close_crafting()
+				get_viewport().set_input_as_handled()
+				return
+		if _galaxy_map.visible:
+			if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
+				_request_warp(_galaxy_map.selected_system_id)
+				get_viewport().set_input_as_handled()
+			return
 		if event.is_action_pressed("mine"):
 			_try_docking()
 			get_viewport().set_input_as_handled()
 		elif event.is_action_pressed("craft"):
 			_toggle_crafting()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_ESCAPE and _is_crafting_open():
-			_close_crafting()
-			get_viewport().set_input_as_handled()
 		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_3:
 			_craft_recipe(event.keycode - KEY_1)
 			get_viewport().set_input_as_handled()
+
+
+
+func _build_galaxy_map() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	_galaxy_map = GalaxyMapScript.new()
+	_galaxy_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_galaxy_map.visible = false
+	layer.add_child(_galaxy_map)
+	_galaxy_map.warp_requested.connect(_request_warp)
+
+
+func _build_warp_effect() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 19
+	add_child(layer)
+	_warp_effect = WarpEffectScript.new()
+	_warp_effect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_warp_effect.visible = false
+	layer.add_child(_warp_effect)
+
+
+func _open_galaxy_map() -> void:
+	if _phase != Phase.PLAYING or _is_crafting_open() or not GameState.player_in_ship:
+		return
+	ship.set_stick(Vector2.ZERO)
+	ship.braking = false
+	ship.thrusting = false
+	_galaxy_map.visible = true
+	_galaxy_map.selected_system_id = GameState.current_system_id
+	_galaxy_map.queue_redraw()
+	_apply_input_mode()
+
+
+func _close_galaxy_map() -> void:
+	if _galaxy_map == null:
+		return
+	_galaxy_map.visible = false
+	_apply_input_mode()
+
+
+func _request_warp(system_id: String) -> void:
+	if _phase != Phase.PLAYING or not GameState.player_in_ship or _is_crafting_open():
+		return
+	var current := GameState.get_system_by_id(GameState.current_system_id)
+	var target := GameState.get_system_by_id(system_id)
+	if current.is_empty() or target.is_empty() or system_id == GameState.current_system_id:
+		return
+	var distance: float = current.position.distance_to(target.position)
+	if distance > GalaxyGenerator.WARP_RANGE:
+		hud.show_notice("워프 범위를 벗어났습니다")
+		return
+	var cost := int(round(8.0 + distance * 0.45))
+	if ship.fuel < cost:
+		hud.show_notice("연료가 %d 부족합니다" % int(ceil(float(cost) - ship.fuel)))
+		_galaxy_map.queue_redraw()
+		return
+	_warp_target_id = system_id
+	_warp_elapsed = 0.0
+	ship.fuel -= float(cost)
+	GameState.fuel = ship.fuel
+	ship.velocity = Vector2.ZERO
+	ship.control_enabled = false
+	ship.thrusting = false
+	_close_galaxy_map()
+	_phase = Phase.WARP
+	_warp_effect.visible = true
+	_warp_effect.set_progress(0.0)
+	_apply_input_mode()
+
+
+func _update_warp(delta: float) -> void:
+	_warp_elapsed += delta
+	var progress := clampf(_warp_elapsed / 1.5, 0.0, 1.0)
+	_warp_effect.set_progress(progress)
+	if progress < 1.0:
+		return
+	var remaining_fuel := ship.fuel
+	var remaining_hull := ship.hull
+	if GameState.switch_system(_warp_target_id):
+		_build_planets()
+		ship.reset(GameState.ship_start)
+		ship.fuel = remaining_fuel
+		ship.hull = remaining_hull
+		GameState.fuel = remaining_fuel
+		GameState.hull = remaining_hull
+		camera.position = ship.position
+		camera.zoom = Vector2.ONE
+		camera.rotation = 0.0
+		starfield.focus = camera.position
+		_collision_invulnerability = 1.0
+		var arrived := GameState.get_system_by_id(GameState.current_system_id)
+		hud.show_notice("%s 항성계 · %s" % [String(arrived.name), _system_type_label(String(arrived.type))])
+	_phase = Phase.PLAYING
+	_warp_effect.visible = false
+	_warp_target_id = ""
+	_apply_input_mode()
+
+
+func _system_type_label(system_type: String) -> String:
+	match system_type:
+		"start":
+			return "시작계"
+		"ice":
+			return "얼음계"
+		"methane":
+			return "메탄계"
+		"metal":
+			return "금속계"
+		"mixed":
+			return "혼합계"
+		"ruin":
+			return "폐허계"
+		"nebula":
+			return "성운계"
+		_:
+			return "미확인"
 
 
 func _set_touch_input(value: bool) -> void:
@@ -222,6 +368,8 @@ func _build_crafting_panel() -> void:
 
 
 func _build_planets() -> void:
+	for child in planet_root.get_children():
+		child.queue_free()
 	_planets.clear()
 	_body_nodes.clear()
 	_scan_bodies.clear()
@@ -241,7 +389,11 @@ func _build_planets() -> void:
 				_scan_bodies.append(body)
 		planet_root.add_child(node)
 		_body_nodes.append(node)
-	_star_body = GameState.get_body_by_id("star")
+	_star_body = null
+	for body_data in GameState.bodies:
+		if body_data.body_type == "star":
+			_star_body = GameState.get_body_by_id(body_data.id)
+			break
 	hud.bind(ship, _planets, camera, _scan_bodies)
 	queue_redraw()
 
@@ -255,12 +407,14 @@ func _process(delta: float) -> void:
 			_update_transition(delta)
 		Phase.RETURN_TRANSITION:
 			_update_return_transition(delta)
+		Phase.WARP:
+			_update_warp(delta)
 	if _phase != Phase.RETURN_TRANSITION:
 		starfield.focus = camera.position
 
 
 func _physics_process(delta: float) -> void:
-	if _is_crafting_open():
+	if _is_crafting_open() or _galaxy_map.visible or _phase == Phase.WARP:
 		ship.set_stick(Vector2.ZERO)
 		ship.braking = false
 		ship.thrusting = false
