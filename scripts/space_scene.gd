@@ -5,6 +5,7 @@ const UIStyle = preload("res://scripts/ui_style.gd")
 const CraftingPanelScript = preload("res://scripts/crafting_panel.gd")
 const CelestialBodyScript = preload("res://scripts/celestial_body.gd")
 const GalaxyMapScript = preload("res://scripts/galaxy_map.gd")
+const GalaxyGeneratorScript = preload("res://scripts/galaxy_generator.gd")
 const WarpEffectScript = preload("res://scripts/warp_effect.gd")
 const RETURN_GRACE := 2.0
 
@@ -200,7 +201,7 @@ func _request_warp(system_id: String) -> void:
 	if current.is_empty() or target.is_empty() or system_id == GameState.current_system_id:
 		return
 	var distance: float = current.position.distance_to(target.position)
-	if distance > GalaxyGenerator.WARP_RANGE:
+	if distance > GalaxyGeneratorScript.WARP_RANGE:
 		hud.show_notice("워프 범위를 벗어났습니다")
 		return
 	var cost := int(round(8.0 + distance * 0.45))
