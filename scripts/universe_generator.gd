@@ -107,7 +107,7 @@ func _make_planet(spec: Dictionary, placement: Dictionary) -> PlanetData:
 	template["pos"] = placement["pos"]
 	template["orbit_radius"] = float(placement["radius"])
 	template["orbit_angle"] = float(placement["angle"])
-	template["node_count"] = int(Tuning.ORBIT_ZONES[String(spec["zone"])]["node_count"])
+	template["node_count"] = int(round(float(Tuning.ORBIT_ZONES[String(spec["zone"])]["node_count"]) * float(_config.get("node_multiplier", 1.0))))
 	template["seed"] = _rng.randi()
 	template["guaranteed"] = spec.has("id") and (spec["id"] == "kerban" or spec["id"] == "metia" or spec["id"] == "roca")
 	template["landable"] = true
