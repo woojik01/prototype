@@ -243,7 +243,7 @@ func _create_nebulae() -> void:
 			var candidate := _find_band_position(Tuning.NEBULA_BAND, -999.0, PI, nebula_radius, true, true)
 			if candidate.is_empty():
 				continue
-			if candidate["pos"].distance_to(ship_start) < nebula_radius + 250.0:
+			if candidate["pos"].distance_to(ship_start) < nebula_radius + Tuning.GALAXY_ARRIVAL_CLEARANCE:
 				continue
 			placement = candidate
 			break
@@ -330,7 +330,7 @@ func _create_ship_start() -> void:
 
 func _arrival_position_clear(pos: Vector2) -> bool:
 	for body in bodies:
-		var clearance := float(body.radius) + 250.0
+		var clearance := float(body.radius) + Tuning.GALAXY_ARRIVAL_CLEARANCE
 		if pos.distance_to(body.space_position) < clearance:
 			return false
 	return true
