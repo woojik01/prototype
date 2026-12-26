@@ -131,7 +131,10 @@ func _draw_info_panel(current: Dictionary) -> void:
 		_draw_resource_row(Vector2(_info_rect.position.x + 22, y + 26), "methane", "메탄", int(counts.get("methane", 0)), Color("#9bca78"))
 		_draw_resource_row(Vector2(_info_rect.position.x + 22, y + 52), "ice", "얼음", int(counts.get("ice", 0)), Color("#7fc8e8"))
 		y += 88.0
-		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), "위험도  " + _risk_label(selected), HORIZONTAL_ALIGNMENT_LEFT, 250, 15)
+		var risk := _risk_label(selected)
+		var risk_color := Color("#e46d61") if risk == "높음" else (Color("#d8b66d") if risk == "보통" else Color("#72bd91"))
+		draw_circle(Vector2(_info_rect.position.x + 24, y - 5), 5.0, risk_color)
+		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 38, y), "위험도  " + risk, HORIZONTAL_ALIGNMENT_LEFT, 230, 15, risk_color)
 		y += 28.0
 	else:
 		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), "종류와 자원 정보 범위 밖", HORIZONTAL_ALIGNMENT_LEFT, 260, 13, UIStyle.MUTED_TEXT)
