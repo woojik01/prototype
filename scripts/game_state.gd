@@ -131,10 +131,10 @@ func _system_generation_config(system: Dictionary, index: int) -> Dictionary:
 				config["nebula_count"] = 4
 		config["guaranteed_planets"] = false
 	var distance := Vector2(system["position"]).distance_to(Vector2(galaxy_systems[0]["position"]))
-	if distance >= 90.0:
-		config["node_multiplier"] = 1.5
-	elif distance >= 45.0:
-		config["node_multiplier"] = 1.25
+	if distance > Tuning.GALAXY_NODE_DISTANCE_FAR:
+		config["node_multiplier"] = Tuning.GALAXY_NODE_MULTIPLIER_FAR
+	elif distance >= Tuning.GALAXY_NODE_DISTANCE_MID:
+		config["node_multiplier"] = Tuning.GALAXY_NODE_MULTIPLIER_MID
 	config["planet_counts"] = counts
 	if int(config["moon_count"]) < 0:
 		config.erase("moon_count")
