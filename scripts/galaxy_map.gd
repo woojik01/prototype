@@ -87,7 +87,7 @@ func _draw_system(system: Dictionary, current: Dictionary) -> void:
 	var at := _map_point(system.position)
 	var is_current: bool = system.id == current.id
 	var is_selected: bool = system.id == selected_system_id
-	var known := system.visited or current.position.distance_to(system.position) <= 55.0 or is_current
+	var known := system.visited or current.position.distance_to(system.position) <= Tuning.GALAXY_SCAN_REVEAL_DISTANCE or is_current
 	var color: Color = system.star_color if known else Color(0.48, 0.56, 0.68)
 	if is_current:
 		draw_arc(at, 15.0, 0.0, TAU, 48, Color(0.52, 0.82, 1.0, 0.95), 2.0)
@@ -105,7 +105,7 @@ func _draw_info_panel(current: Dictionary) -> void:
 	if selected.is_empty():
 		selected = current
 	var distance: float = current.position.distance_to(selected.position)
-	var known := selected.visited or distance <= 55.0 or selected.id == current.id
+	var known := selected.visited or distance <= Tuning.GALAXY_SCAN_REVEAL_DISTANCE or selected.id == current.id
 	var kind_names := {
 		"start": "시작계", "ice": "얼음계", "methane": "메탄계",
 		"metal": "금속계", "mixed": "혼합계", "ruin": "폐허계", "nebula": "성운계",
@@ -120,7 +120,7 @@ func _draw_info_panel(current: Dictionary) -> void:
 		y += 30.0
 	UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), "지도 거리  %.1f" % distance, HORIZONTAL_ALIGNMENT_LEFT, 260, 15)
 	y += 28.0
-	var cost := int(round(8.0 + distance * 0.45))
+	var cost := int(round(Tuning.GALAXY_WARP_FUEL_BASE + distance * Tuning.GALAXY_WARP_FUEL_PER_DISTANCE))
 	UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), "워프 연료  %d" % cost, HORIZONTAL_ALIGNMENT_LEFT, 260, 15)
 	y += 34.0
 	if known:
