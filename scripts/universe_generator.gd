@@ -39,9 +39,14 @@ func generate(seed_value: int = UNIVERSE_SEED, system_config: Dictionary = {}) -
 	_create_moons()
 	_create_comets()
 	_create_derelicts()
-	_create_ship_start()
-	_create_nebulae()
-	_create_asteroids()
+	if bool(_config.get("guaranteed_planets", true)):
+		_create_nebulae()
+		_create_asteroids()
+		_create_ship_start()
+	else:
+		_create_ship_start()
+		_create_nebulae()
+		_create_asteroids()
 	return {
 		"bodies": bodies,
 		"planets": planets,
