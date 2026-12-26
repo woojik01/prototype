@@ -2,6 +2,17 @@ class_name Tuning
 extends RefCounted
 
 const INPUT_DEADZONE := 0.15
+const SHIP_INTERACT_RANGE := 110.0
+const OXYGEN_MAX := 100.0
+const OXYGEN_START := 100.0
+const OXYGEN_DRAIN_RATE := 0.6
+const OXYGEN_LOW_THRESHOLD := 30.0
+const OXYGEN_EMERGENCY := 25.0
+const CRAFTING_RECIPES := [
+	{"stat": "oxygen", "stat_label": "산소", "resource_id": "ice", "resource_amount": 1, "restore": 40.0, "feedback": "산소 +40"},
+	{"stat": "fuel", "stat_label": "연료", "resource_id": "methane", "resource_amount": 1, "restore": 15.0, "feedback": "연료 +15"},
+	{"stat": "hull", "stat_label": "선체", "resource_id": "iron_ore", "resource_amount": 1, "restore": 12.0, "feedback": "선체 +12"},
+]
 const MAX_TURN_SPEED := PI
 const THRUST_ACCEL := 160.0
 const SOFT_SPEED_CAP := 460.0

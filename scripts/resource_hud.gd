@@ -4,7 +4,7 @@ extends Control
 const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const UIStyle = preload("res://scripts/ui_style.gd")
 
-var panel_offset := Vector2(16, 132)
+var panel_offset := Vector2(16, 190)
 var active_resource_id := ""
 
 var _font: Font
@@ -26,6 +26,8 @@ func _ready() -> void:
 		GameState.resource_gained.connect(_on_resource_gained)
 	if not GameState.resources_reset.is_connected(_on_resources_reset):
 		GameState.resources_reset.connect(_on_resources_reset)
+	if not GameState.resource_counts_changed.is_connected(_on_resource_counts_changed):
+		GameState.resource_counts_changed.connect(_on_resource_counts_changed)
 
 
 func set_active_planet(index: int) -> void:
@@ -48,6 +50,10 @@ func _on_resource_gained(resource_id: String, _amount: int) -> void:
 func _on_resources_reset() -> void:
 	for resource_id in ResourceCatalogScript.IDS:
 		_pulse[resource_id] = 0.0
+
+
+func _on_resource_counts_changed() -> void:
+	queue_redraw()
 
 
 func _draw() -> void:
