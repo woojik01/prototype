@@ -57,10 +57,10 @@ func _draw() -> void:
 
 func _draw_star() -> void:
 	var r := data.radius
-	draw_circle(Vector2.ZERO, r * 1.35, Color(1.0, 0.72, 0.30, 0.025))
-	draw_circle(Vector2.ZERO, r * 1.12, Color(1.0, 0.78, 0.38, 0.055))
-	draw_circle(Vector2.ZERO, r, Color(0.98, 0.72, 0.32, 0.92))
-	draw_arc(Vector2.ZERO, r, 0.0, TAU, 96, Color(1.0, 0.92, 0.66, 0.72), 3.0)
+	draw_circle(Vector2.ZERO, r * 1.42, Color(data.star_color, 0.035))
+	draw_circle(Vector2.ZERO, r * 1.16, Color(data.star_color, 0.10))
+	draw_circle(Vector2.ZERO, r, Color(data.star_color, 0.94))
+	draw_arc(Vector2.ZERO, r, 0.0, TAU, 96, Color(data.star_color.lightened(0.28), 0.78), 3.0)
 
 
 func _draw_asteroid() -> void:

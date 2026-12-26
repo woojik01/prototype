@@ -15,9 +15,11 @@ var ship_start := Vector2.ZERO
 var _rng: RandomNumberGenerator
 var _used_names: Dictionary = {}
 var _serial := 0
+var _config: Dictionary = {}
 
 
-func generate(seed_value: int = UNIVERSE_SEED) -> Dictionary:
+func generate(seed_value: int = UNIVERSE_SEED, system_config: Dictionary = {}) -> Dictionary:
+	_config = system_config.duplicate(true)
 	bodies.clear()
 	planets.clear()
 	landable_bodies.clear()
@@ -37,9 +39,14 @@ func generate(seed_value: int = UNIVERSE_SEED) -> Dictionary:
 	_create_moons()
 	_create_comets()
 	_create_derelicts()
-	_create_nebulae()
-	_create_asteroids()
-	_create_ship_start()
+	if bool(_config.get("guaranteed_planets", true)):
+		_create_nebulae()
+		_create_asteroids()
+		_create_ship_start()
+	else:
+		_create_ship_start()
+		_create_nebulae()
+		_create_asteroids()
 	return {
 		"bodies": bodies,
 		"planets": planets,
@@ -51,8 +58,9 @@ func generate(seed_value: int = UNIVERSE_SEED) -> Dictionary:
 
 func _create_star() -> void:
 	var body := PlanetDataScript.new({
-		"id": "star", "name": "항성", "body_type": "star", "resource": "",
-		"pos": Tuning.UNIVERSE_CENTER, "radius": Tuning.STAR_RADIUS,
+		"id": _body_id("star"), "name": String(_config.get("star_name", "항성")), "body_type": "star", "resource": "",
+		"pos": Tuning.UNIVERSE_CENTER, "radius": Tuning.STAR_RADIUS * float(_config.get("star_scale", 1.0)),
+		"star_color": _config.get("star_color", Color(1.0, 0.78, 0.42)),
 		"landable": false, "dockable": false, "collidable": false,
 		"node_count": 0, "zone": "star", "seed": 1,
 	})
@@ -60,6 +68,8 @@ func _create_star() -> void:
 
 
 func _create_guaranteed_planets() -> void:
+	if not bool(_config.get("guaranteed_planets", true)):
+		return
 	var specs := [
 		{"id": "kerban", "name": "케르반", "resource": "ice", "zone": "outer", "angle": deg_to_rad(20.0)},
 		{"id": "metia", "name": "메티아", "resource": "methane", "zone": "middle", "angle": 0.0},
@@ -80,7 +90,8 @@ func _create_remaining_planets() -> void:
 		var zone: Dictionary = Tuning.ORBIT_ZONES[zone_id]
 		var resource_id := String(zone["resource"])
 		var pool: Array = Tuning.PLANET_NAME_POOLS[resource_id]
-		var target := int(zone["planet_count"])
+		var counts: Dictionary = _config.get("planet_counts", {})
+		var target := int(counts.get(resource_id, zone["planet_count"]))
 		while _count_planets_in_zone(zone_id) < target:
 			var display_name := _next_name(pool)
 			var placement := _find_annulus_position(zone_id, -999.0, PI, true)
@@ -99,7 +110,7 @@ func _create_remaining_planets() -> void:
 func _make_planet(spec: Dictionary, placement: Dictionary) -> PlanetData:
 	var resource_id := String(spec["resource"])
 	var template := _template_for_resource(resource_id).duplicate(true)
-	template["id"] = String(spec["id"])
+	template["id"] = _body_id(String(spec["id"]))
 	template["name"] = String(spec["name"])
 	template["resource"] = resource_id
 	template["body_type"] = "planet"
@@ -107,9 +118,10 @@ func _make_planet(spec: Dictionary, placement: Dictionary) -> PlanetData:
 	template["pos"] = placement["pos"]
 	template["orbit_radius"] = float(placement["radius"])
 	template["orbit_angle"] = float(placement["angle"])
-	template["node_count"] = int(Tuning.ORBIT_ZONES[String(spec["zone"])]["node_count"])
+	template["node_count"] = int(round(float(Tuning.ORBIT_ZONES[String(spec["zone"])]["node_count"]) * float(_config.get("node_multiplier", 1.0))))
 	template["seed"] = _rng.randi()
-	template["guaranteed"] = spec.has("id") and (spec["id"] == "kerban" or spec["id"] == "metia" or spec["id"] == "roca")
+	template["radius"] = float(template["radius"]) * _rng.randf_range(float(_config.get("planet_scale_min", 1.0)), float(_config.get("planet_scale_max", 1.0)))
+	template["guaranteed"] = bool(_config.get("guaranteed_planets", true)) and (spec["id"] == "kerban" or spec["id"] == "metia" or spec["id"] == "roca")
 	template["landable"] = true
 	template["dockable"] = false
 	template["collidable"] = false
@@ -130,7 +142,7 @@ func _template_for_resource(resource_id: String) -> Dictionary:
 func _create_moons() -> void:
 	if planets.is_empty():
 		return
-	var target := _rng.randi_range(Tuning.MOON_MIN_COUNT, Tuning.MOON_MAX_COUNT)
+	var target := int(_config.get("moon_count", _rng.randi_range(Tuning.MOON_MIN_COUNT, Tuning.MOON_MAX_COUNT)))
 	var chosen: Array = [planets[0]]
 	while chosen.size() < target:
 		var candidate = planets[_rng.randi_range(0, planets.size() - 1)]
@@ -139,11 +151,11 @@ func _create_moons() -> void:
 	for parent in chosen:
 		if _moon_count_for_parent(String(parent.id)) > 0:
 			continue
-		var placement := _find_moon_position(parent)
+		var moon_radius := float(parent.radius) * _rng.randf_range(0.45, 0.65)
+		var placement := _find_moon_position(parent, moon_radius)
 		if placement.is_empty():
 			continue
 		var resource_id := _moon_resource(String(parent.resource_id))
-		var moon_radius := clampf(float(parent.radius) * 0.42, 28.0, 48.0)
 		var template := _template_for_resource(resource_id).duplicate(true)
 		template["id"] = "%s_moon" % parent.id
 		template["name"] = "%s의 위성" % parent.display_name
@@ -156,7 +168,7 @@ func _create_moons() -> void:
 		template["orbit_angle"] = float(placement["angle"])
 		template["radius"] = moon_radius
 		template["gravity"] = 0.45
-		template["node_count"] = Tuning.MOON_NODE_COUNT
+		template["node_count"] = int(round(float(Tuning.MOON_NODE_COUNT) * float(_config.get("node_multiplier", 1.0))))
 		template["seed"] = _rng.randi()
 		template["landable"] = true
 		template["dockable"] = false
@@ -164,10 +176,10 @@ func _create_moons() -> void:
 		_register(PlanetDataScript.new(template))
 
 
-func _find_moon_position(parent: PlanetData) -> Dictionary:
-	var moon_radius := clampf(parent.radius * 0.42, 28.0, 48.0)
+func _find_moon_position(parent: PlanetData, moon_radius: float) -> Dictionary:
 	for attempt in 1800:
-		var orbit := _rng.randf_range(Tuning.MOON_ORBIT_MIN, Tuning.MOON_ORBIT_MAX)
+		var min_orbit := maxf(Tuning.MOON_ORBIT_MIN, float(parent.radius) + moon_radius + 35.0)
+		var orbit := _rng.randf_range(min_orbit, Tuning.MOON_ORBIT_MAX)
 		var angle := _rng.randf() * TAU
 		var pos: Vector2 = parent.space_position + Vector2.from_angle(angle) * orbit
 		if _position_clear(pos, moon_radius, true):
@@ -186,24 +198,24 @@ func _moon_resource(parent_resource: String) -> String:
 
 
 func _create_comets() -> void:
-	var names := ["벨라", "오르핀"]
-	for i in Tuning.COMET_COUNT:
+	var names := ["벨라", "오르핀", "카론", "세레스"]
+	for i in int(_config.get("comet_count", Tuning.COMET_COUNT)):
 		var placement := _find_band_position(Tuning.ORBIT_ZONES["outer"], -999.0, PI, Tuning.COMET_RADIUS, false, true)
 		if placement.is_empty():
 			continue
 		var direction := 1.0 if _rng.randf() < 0.5 else -1.0
 		var angular_speed := _rng.randf_range(Tuning.COMET_ANGULAR_SPEED_MIN, Tuning.COMET_ANGULAR_SPEED_MAX) * direction
 		var template := _template_for_resource(ResourceCatalogScript.ICE).duplicate(true)
-		template["id"] = "comet_%d" % i
+		template["id"] = _body_id("comet_%d" % i)
 		template["name"] = names[i]
 		template["body_type"] = "comet"
 		template["zone"] = "outer"
 		template["pos"] = placement["pos"]
 		template["orbit_radius"] = float(placement["radius"])
 		template["orbit_angle"] = float(placement["angle"])
-		template["radius"] = Tuning.COMET_RADIUS
+		template["radius"] = float(template["radius"]) * _rng.randf_range(0.35, 0.5) * float(_config.get("comet_scale", 1.0))
 		template["gravity"] = 0.55
-		template["node_count"] = Tuning.COMET_NODE_COUNT
+		template["node_count"] = int(round(float(Tuning.COMET_NODE_COUNT) * float(_config.get("node_multiplier", 1.0))))
 		template["seed"] = _rng.randi()
 		template["angular_speed"] = angular_speed
 		template["velocity"] = Vector2.from_angle(float(placement["angle"]) + signf(angular_speed) * PI * 0.5) * (float(placement["radius"]) * absf(angular_speed))
@@ -214,14 +226,14 @@ func _create_comets() -> void:
 
 
 func _create_derelicts() -> void:
-	var names := ["폐우주선 아르고", "폐우주선 세렌"]
-	var ids := ["argo", "seren"]
-	for i in Tuning.DERELICT_COUNT:
+	var names := ["폐우주선 아르고", "폐우주선 세렌", "폐우주선 노바", "폐우주선 이카루스", "폐우주선 벡터"]
+	var ids := ["argo", "seren", "nova", "icarus", "vector"]
+	for i in int(_config.get("derelict_count", Tuning.DERELICT_COUNT)):
 		var placement := _find_band_position(Tuning.DERELICT_BAND, -999.0, PI, 28.0, false, true)
 		if placement.is_empty():
 			continue
 		_register(PlanetDataScript.new({
-			"id": ids[i], "name": names[i], "body_type": "derelict", "resource": "",
+			"id": _body_id(ids[i]), "name": names[i], "body_type": "derelict", "resource": "",
 			"pos": placement["pos"], "orbit_radius": float(placement["radius"]),
 			"orbit_angle": float(placement["angle"]), "radius": 28.0,
 			"landable": false, "dockable": true, "collidable": true,
@@ -230,21 +242,31 @@ func _create_derelicts() -> void:
 
 
 func _create_nebulae() -> void:
-	for i in Tuning.NEBULA_COUNT:
-		var placement := _find_band_position(Tuning.NEBULA_BAND, -999.0, PI, 0.0, true, false)
+	for i in int(_config.get("nebula_count", Tuning.NEBULA_COUNT)):
+		var nebula_radius := _rng.randf_range(Tuning.NEBULA_RADIUS_MIN, Tuning.NEBULA_RADIUS_MAX)
+		var placement: Dictionary = {}
+		for attempt in 120:
+			var candidate := _find_band_position(Tuning.NEBULA_BAND, -999.0, PI, nebula_radius, true, false)
+			if candidate.is_empty():
+				continue
+			if candidate["pos"].distance_to(ship_start) < nebula_radius + Tuning.GALAXY_ARRIVAL_CLEARANCE:
+				continue
+			placement = candidate
+			break
 		if placement.is_empty():
 			continue
 		_register(PlanetDataScript.new({
-			"id": "nebula_%d" % i, "name": "성운 %d" % (i + 1), "body_type": "nebula", "resource": "",
+			"id": _body_id("nebula_%d" % i), "name": "성운 %d" % (i + 1), "body_type": "nebula", "resource": "",
 			"pos": placement["pos"], "orbit_radius": float(placement["radius"]),
-			"orbit_angle": float(placement["angle"]), "radius": _rng.randf_range(Tuning.NEBULA_RADIUS_MIN, Tuning.NEBULA_RADIUS_MAX),
+			"orbit_angle": float(placement["angle"]), "radius": nebula_radius,
 			"landable": false, "dockable": false, "collidable": false,
 			"node_count": 0, "zone": "nebula", "seed": _rng.randi(),
 		}))
 
 
 func _create_asteroids() -> void:
-	var count := _rng.randi_range(Tuning.ASTEROID_MIN_COUNT, Tuning.ASTEROID_MAX_COUNT)
+	var density := float(_config.get("asteroid_multiplier", 1.0))
+	var count := int(round(float(_rng.randi_range(Tuning.ASTEROID_MIN_COUNT, Tuning.ASTEROID_MAX_COUNT)) * density))
 	for i in count:
 		var placed := false
 		for attempt in 500:
@@ -262,7 +284,7 @@ func _create_asteroids() -> void:
 				var point_angle := TAU * float(j) / float(vertices)
 				points.append(Vector2.from_angle(point_angle) * radius * _rng.randf_range(0.78, 1.15))
 			_register(PlanetDataScript.new({
-				"id": "asteroid_%02d" % i, "name": "소행성 %d" % (i + 1), "body_type": "asteroid", "resource": "",
+				"id": _body_id("asteroid_%02d" % i), "name": "소행성 %d" % (i + 1), "body_type": "asteroid", "resource": "",
 				"pos": pos, "orbit_radius": radial, "orbit_angle": angle, "radius": radius,
 				"landable": false, "dockable": false, "collidable": true,
 				"node_count": 0, "zone": "asteroid_belt", "seed": _rng.randi(),
@@ -276,9 +298,19 @@ func _create_asteroids() -> void:
 
 
 func _create_ship_start() -> void:
+	if _config.has("arrival_position"):
+		ship_start = _config["arrival_position"]
+		return
 	var metia = _find_body_by_name("메티아")
 	if metia == null:
-		ship_start = Vector2(1200, 0)
+		for attempt in 8000:
+			var angle := _rng.randf() * TAU
+			var radial := _rng.randf_range(1550.0, 1800.0)
+			var candidate := Vector2.from_angle(angle) * radial
+			if _arrival_position_clear(candidate):
+				ship_start = candidate
+				return
+		ship_start = Vector2(1675.0, 0.0)
 		return
 	for attempt in 5000:
 		var distance := _rng.randf_range(250.0, 350.0)
@@ -300,6 +332,14 @@ func _create_ship_start() -> void:
 				ship_start = pos
 				return
 	ship_start = metia.space_position + Vector2.from_angle(metia.orbit_angle + PI * 0.5) * 300.0
+
+
+func _arrival_position_clear(pos: Vector2) -> bool:
+	for body in bodies:
+		var clearance := float(body.radius) + Tuning.GALAXY_ARRIVAL_CLEARANCE
+		if pos.distance_to(body.space_position) < clearance:
+			return false
+	return true
 
 
 func _ship_position_clear(pos: Vector2) -> bool:
@@ -411,6 +451,11 @@ func _moon_count_for_parent(parent_id: String) -> int:
 		if body.body_type == "moon" and body.parent_id == parent_id:
 			count += 1
 	return count
+
+
+func _body_id(local_id: String) -> String:
+	var prefix := String(_config.get("id_prefix", ""))
+	return local_id if prefix.is_empty() else "%s_%s" % [prefix, local_id]
 
 
 static func _angle_delta(angle: float, center: float) -> float:
