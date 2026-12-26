@@ -146,7 +146,7 @@ func _draw_info_panel(current: Dictionary) -> void:
 	if GameState.fuel < cost:
 		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, _warp_rect.position.y - 16), "연료 %d 부족" % int(ceil(float(cost) - GameState.fuel)), HORIZONTAL_ALIGNMENT_CENTER, 260, 12, Color(1.0, 0.56, 0.46))
 	if selected.id != current.id and distance <= GalaxyGeneratorScript.WARP_RANGE and GameState.fuel - cost < cost:
-		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, _warp_rect.position.y - 16), "귀환 연료 부족 가능", HORIZONTAL_ALIGNMENT_CENTER, 260, 12, Color(1.0, 0.66, 0.42))
+		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, _warp_rect.position.y - 34), "귀환 연료 부족 가능", HORIZONTAL_ALIGNMENT_CENTER, 260, 12, Color(1.0, 0.66, 0.42))
 
 
 func _draw_resource_row(at: Vector2, resource_id: String, label: String, count: int, color: Color) -> void:
