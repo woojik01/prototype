@@ -3,6 +3,7 @@ extends Control
 signal warp_requested(system_id: String)
 
 const UIStyle = preload("res://scripts/ui_style.gd")
+const ResourceIconsScript = preload("res://scripts/resource_icons.gd")
 const GalaxyGeneratorScript = preload("res://scripts/galaxy_generator.gd")
 const WARP_BUTTON_SIZE := Vector2(220.0, 48.0)
 const MAP_MARGIN := 42.0
@@ -126,9 +127,9 @@ func _draw_info_panel(current: Dictionary) -> void:
 		var counts: Dictionary = selected.config.get("planet_counts", {})
 		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), "주요 자원", HORIZONTAL_ALIGNMENT_LEFT, 250, 14, UIStyle.MUTED_TEXT)
 		y += 22.0
-		_draw_resource_row(Vector2(_info_rect.position.x + 22, y), "철광석", int(counts.get("iron_ore", 0)), Color("#d58b58"))
-		_draw_resource_row(Vector2(_info_rect.position.x + 22, y + 26), "메탄", int(counts.get("methane", 0)), Color("#9bca78"))
-		_draw_resource_row(Vector2(_info_rect.position.x + 22, y + 52), "얼음", int(counts.get("ice", 0)), Color("#7fc8e8"))
+		_draw_resource_row(Vector2(_info_rect.position.x + 22, y), "iron_ore", "철광석", int(counts.get("iron_ore", 0)), Color("#d58b58"))
+		_draw_resource_row(Vector2(_info_rect.position.x + 22, y + 26), "methane", "메탄", int(counts.get("methane", 0)), Color("#9bca78"))
+		_draw_resource_row(Vector2(_info_rect.position.x + 22, y + 52), "ice", "얼음", int(counts.get("ice", 0)), Color("#7fc8e8"))
 		y += 88.0
 		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), "위험도  " + _risk_label(selected), HORIZONTAL_ALIGNMENT_LEFT, 250, 15)
 		y += 28.0
@@ -146,8 +147,8 @@ func _draw_info_panel(current: Dictionary) -> void:
 		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, _warp_rect.position.y - 16), "귀환 연료 부족 가능", HORIZONTAL_ALIGNMENT_CENTER, 260, 12, Color(1.0, 0.66, 0.42))
 
 
-func _draw_resource_row(at: Vector2, label: String, count: int, color: Color) -> void:
-	draw_circle(at, 5.0, color)
+func _draw_resource_row(at: Vector2, resource_id: String, label: String, count: int, color: Color) -> void:
+	ResourceIconsScript.draw_resource(self, at, resource_id, color, 0.8)
 	UIStyle.draw_text(self, _font, at + Vector2(12, 5), "%s  행성 %d" % [label, count], HORIZONTAL_ALIGNMENT_LEFT, 200, 13)
 
 
