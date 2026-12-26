@@ -23,9 +23,17 @@ func _run() -> void:
 		var counts := {"iron_ore": 0, "methane": 0, "ice": 0}
 		for planet in result.planets:
 			counts[planet.resource_id] += 1
-			var multiplier := float(system.config.get("node_multiplier", 1.0))
-			var base_nodes := float(Tuning.ORBIT_ZONES[planet.zone].node_count)
-			assert(planet.node_count == int(round(base_nodes * multiplier)))
+		var multiplier := float(system.config.get("node_multiplier", 1.0))
+		for body in result.landable_bodies:
+			var base_nodes := 0.0
+			match body.body_type:
+				"planet":
+					base_nodes = float(Tuning.ORBIT_ZONES[body.zone].node_count)
+				"moon":
+					base_nodes = float(Tuning.MOON_NODE_COUNT)
+				"comet":
+					base_nodes = float(Tuning.COMET_NODE_COUNT)
+			assert(body.node_count == int(round(base_nodes * multiplier)))
 		for resource_id in counts:
 			assert(counts[resource_id] == int(system.config.planet_counts[resource_id]))
 		if index == 0:
