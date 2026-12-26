@@ -209,7 +209,7 @@ func _request_warp(system_id: String) -> void:
 	if distance > GalaxyGeneratorScript.WARP_RANGE:
 		hud.show_notice("워프 범위를 벗어났습니다")
 		return
-	var cost := int(round(8.0 + distance * 0.45))
+	var cost := int(round(Tuning.GALAXY_WARP_FUEL_BASE + distance * Tuning.GALAXY_WARP_FUEL_PER_DISTANCE))
 	if ship.fuel < cost:
 		hud.show_notice("연료가 %d 부족합니다" % int(ceil(float(cost) - ship.fuel)))
 		_galaxy_map.queue_redraw()
@@ -230,7 +230,7 @@ func _request_warp(system_id: String) -> void:
 
 func _update_warp(delta: float) -> void:
 	_warp_elapsed += delta
-	var progress := clampf(_warp_elapsed / 1.5, 0.0, 1.0)
+	var progress := clampf(_warp_elapsed / Tuning.GALAXY_WARP_DURATION, 0.0, 1.0)
 	_warp_effect.set_progress(progress)
 	if progress < 1.0:
 		return
