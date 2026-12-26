@@ -90,6 +90,9 @@ func _ready() -> void:
 	_touch_input_active = OS.has_feature("mobile")
 	GameState.player_in_ship = true
 	_build_planets()
+	var initial_system := GameState.get_system_by_id(GameState.current_system_id)
+	if not initial_system.is_empty():
+		starfield.set_system_tint(initial_system.star_color)
 	hud.bind(ship, _planets, camera, _scan_bodies)
 	hud.show_navigation = true
 	hud.visible = true
@@ -249,6 +252,7 @@ func _update_warp(delta: float) -> void:
 		camera.zoom = Vector2.ONE
 		camera.rotation = 0.0
 		starfield.focus = camera.position
+		starfield.set_system_tint(GameState.get_system_by_id(GameState.current_system_id).star_color)
 		_collision_invulnerability = 1.0
 		var arrived := GameState.get_system_by_id(GameState.current_system_id)
 		hud.show_notice("%s 항성계 · %s" % [String(arrived.name), _system_type_label(String(arrived.type))])
