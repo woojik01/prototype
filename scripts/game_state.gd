@@ -68,7 +68,9 @@ func generate_universe(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
 		system["config"] = _system_generation_config(system, index)
 		system["visited"] = index == 0
 	current_system_id = String(galaxy_systems[0]["id"])
-	_load_system(galaxy_systems[0])
+	if not _load_system(galaxy_systems[0]):
+		push_error("Failed to load starting star system")
+		return
 	universe_seed = galaxy_seed
 	current_planet = 0
 	return_planet_index = 0
@@ -138,12 +140,12 @@ func _system_generation_config(system: Dictionary, index: int) -> Dictionary:
 	return config
 
 
-func _load_system(system: Dictionary) -> void:
+func _load_system(system: Dictionary) -> bool:
 	var generator := UniverseGeneratorScript.new()
 	var result: Dictionary = generator.generate(int(system["seed"]), system["config"])
 	if result.is_empty():
 		push_error("Failed to generate star system %s" % String(system["id"]))
-		return
+		return false
 	bodies = result["bodies"]
 	planets = result["planets"]
 	landable_bodies = result["landable_bodies"]
@@ -159,6 +161,7 @@ func _load_system(system: Dictionary) -> void:
 			body.reward_claimed = bool(state.get("reward_claimed", false))
 			body.node_states = state.get("node_states", {}).duplicate(true)
 	universe_seed = int(system["seed"])
+	return true
 
 
 func _save_current_system_state() -> void:
@@ -185,7 +188,8 @@ func switch_system(system_id: String) -> bool:
 	if destination.is_empty():
 		return false
 	_save_current_system_state()
-	_load_system(destination)
+	if not _load_system(destination):
+		return false
 	current_system_id = system_id
 	destination["visited"] = true
 	current_planet = 0
