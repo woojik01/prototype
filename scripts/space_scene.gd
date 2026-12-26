@@ -32,6 +32,8 @@ var _scan_bodies: Array = []
 var _star_body: PlanetData
 var _collision_invulnerability := 0.0
 var _current_zone := ""
+var _pending_zone := ""
+var _pending_zone_time := 0.0
 var _nebula_active := false
 var _phase := Phase.PLAYING
 var _landing_grace := 0.0
@@ -403,7 +405,7 @@ func _process(delta: float) -> void:
 	match _phase:
 		Phase.PLAYING:
 			_follow_ship(delta)
-			_update_environment()
+			_update_environment(delta)
 		Phase.TRANSITION:
 			_update_transition(delta)
 		Phase.RETURN_TRANSITION:
@@ -534,7 +536,7 @@ func _try_docking() -> void:
 	ship.velocity = Vector2.ZERO
 
 
-func _update_environment() -> void:
+func _update_environment(delta: float) -> void:
 	var was_inside := _nebula_active
 	var inside_nebula := false
 	for node in _body_nodes:
@@ -544,10 +546,20 @@ func _update_environment() -> void:
 	_nebula_active = inside_nebula
 	hud.nebula_active = inside_nebula
 	var next_zone := _zone_for_position(ship.position)
-	if next_zone != _current_zone:
-		_current_zone = next_zone
-		if not next_zone.is_empty() and not inside_nebula:
-			hud.show_notice(_zone_label(next_zone))
+	if next_zone == _current_zone:
+		_pending_zone = ""
+		_pending_zone_time = 0.0
+	elif next_zone != _pending_zone:
+		_pending_zone = next_zone
+		_pending_zone_time = 0.0
+	else:
+		_pending_zone_time += delta
+		if _pending_zone_time >= 0.5:
+			_current_zone = _pending_zone
+			_pending_zone = ""
+			_pending_zone_time = 0.0
+			if not _current_zone.is_empty() and not inside_nebula:
+				hud.show_notice(_zone_label(_current_zone))
 	if inside_nebula and not was_inside:
 		hud.show_notice("성운 진입")
 
