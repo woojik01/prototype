@@ -894,6 +894,8 @@ func restart() -> void:
 	_landing_grace = 0.0
 	_collision_invulnerability = 0.0
 	_current_zone = ""
+	_pending_zone = ""
+	_pending_zone_time = 0.0
 	_nebula_active = false
 	hud.star_warning = false
 	hud.nebula_active = false
@@ -908,7 +910,6 @@ func restart() -> void:
 	resource_hud.visible = true
 	_result_root.visible = false
 	_apply_input_mode()
-	_update_environment(delta)
 
 
 func _show_game_over(approach: float, result: Planet.LandingResult) -> void:
