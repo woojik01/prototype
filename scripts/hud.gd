@@ -200,7 +200,7 @@ func _draw_world_labels(w: float, h: float) -> void:
 	var candidates: Array = []
 	for node in scan_bodies:
 		var dist: float = node.position.distance_to(ship.position)
-		if dist > 1500.0:
+		if dist > 350.0:
 			continue
 		var screen_pos: Vector2 = get_viewport().get_canvas_transform() * node.position
 		var radius := maxf(node.data.radius, 1.0) * absf(camera.zoom.x)
@@ -208,12 +208,21 @@ func _draw_world_labels(w: float, h: float) -> void:
 			continue
 		candidates.append({"node": node, "screen": screen_pos, "radius": radius, "distance": dist})
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["distance"]) < float(b["distance"]))
-	for i in mini(candidates.size(), 6):
-		var candidate: Dictionary = candidates[i]
+	var occupied: Array[Rect2] = []
+	for candidate in candidates:
 		var node: Node2D = candidate["node"]
 		var at: Vector2 = candidate["screen"] + Vector2(float(candidate["radius"]) + 10.0, -float(candidate["radius"]) - 8.0)
-		at.x = clampf(at.x, 110.0, w - 110.0)
-		at.y = clampf(at.y, 190.0, h - 150.0)
+		at.x = clampf(at.x, 120.0, w - 120.0)
+		at.y = clampf(at.y, 198.0, h - 150.0)
+		var rect := Rect2(at - Vector2(110.0, 20.0), Vector2(220.0, 28.0))
+		var overlaps := false
+		for existing in occupied:
+			if existing.intersects(rect):
+				overlaps = true
+				break
+		if overlaps:
+			continue
+		occupied.append(rect)
 		var color: Color = Color(0.72, 0.76, 0.82) if node.data.body_type == "derelict" else node.data.resource_color
 		UIStyle.draw_text(self, _font, at, "%s · %s" % [node.data.display_name, node.data.kind_text()], HORIZONTAL_ALIGNMENT_CENTER, 220, 14, color)
 
@@ -231,9 +240,25 @@ func _draw_scan_indicators(w: float, h: float) -> void:
 			continue
 		candidates.append({"node": node, "screen": screen_pos, "distance": dist})
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["distance"]) < float(b["distance"]))
-	for i in mini(candidates.size(), 5):
-		var candidate: Dictionary = candidates[i]
-		_draw_scan_indicator(candidate["node"], float(candidate["distance"]), candidate["screen"], center, w, h, i)
+	var occupied: Array[Vector2] = []
+	for candidate in candidates:
+		if occupied.size() >= 5:
+			break
+		var node: Node2D = candidate["node"]
+		var direction: Vector2 = (candidate["screen"] - center).normalized()
+		var half := Vector2(w, h) * 0.5 - Vector2(EDGE_MARGIN, EDGE_MARGIN)
+		var tx := half.x / absf(direction.x) if absf(direction.x) > 0.001 else INF
+		var ty := half.y / absf(direction.y) if absf(direction.y) > 0.001 else INF
+		var tip := _clamp_indicator(center + direction * minf(tx, ty), w, h)
+		var crowded := false
+		for existing in occupied:
+			if existing.distance_to(tip) < 38.0:
+				crowded = true
+				break
+		if crowded:
+			continue
+		occupied.append(tip)
+		_draw_scan_indicator(node, float(candidate["distance"]), candidate["screen"], center, w, h, occupied.size() - 1)
 
 
 func _draw_scan_indicator(node: Node2D, dist: float, screen_pos: Vector2, center: Vector2, w: float, h: float, index: int) -> void:
@@ -247,20 +272,18 @@ func _draw_scan_indicator(node: Node2D, dist: float, screen_pos: Vector2, center
 	var color: Color = Color(0.72, 0.76, 0.82) if node.data.body_type == "derelict" else node.data.resource_color
 	match node.data.body_type:
 		"planet":
-			draw_circle(tip, 7.0, color)
+			draw_circle(tip, 6.0, color)
 		"moon":
 			draw_circle(tip, 4.0, color)
 		"comet":
-			draw_line(tip - dir * 13.0, tip, Color(color, 0.45), 3.0)
-			draw_circle(tip, 3.5, color)
+			draw_line(tip - dir * 10.0, tip, Color(color, 0.45), 2.0)
+			draw_circle(tip, 3.0, color)
 		"derelict":
-			draw_rect(Rect2(tip - Vector2(7, 5), Vector2(14, 10)), color)
-	var label_center := tip - dir * 44.0
-	label_center.x = clampf(label_center.x, 110.0, w - 110.0)
-	label_center.y = clampf(label_center.y + (index % 3 - 1) * 30.0, 190.0, h - 150.0)
-	var label_rect := Rect2(label_center - Vector2(100, 17), Vector2(200, 34))
-	UIStyle.draw_panel(self, label_rect, 17, Color(0.025, 0.045, 0.10, 0.90), Color(color, 0.42))
-	UIStyle.draw_text(self, _font, label_rect.position + Vector2(8, 23), "%s %d m" % [node.data.display_name, int(dist)], HORIZONTAL_ALIGNMENT_CENTER, 184, 15, color)
+			draw_rect(Rect2(tip - Vector2(5, 4), Vector2(10, 8)), color)
+	var distance_at := tip - dir * 16.0 + Vector2(0.0, float(index % 2) * 14.0)
+	distance_at.x = clampf(distance_at.x, 92.0, w - 92.0)
+	distance_at.y = clampf(distance_at.y, 202.0, h - 150.0)
+	UIStyle.draw_text(self, _font, distance_at, "%d m" % int(dist), HORIZONTAL_ALIGNMENT_CENTER, 72, 12, Color(color, 0.92))
 
 
 func _clamp_indicator(tip: Vector2, w: float, h: float) -> Vector2:
@@ -273,4 +296,8 @@ func _clamp_indicator(tip: Vector2, w: float, h: float) -> Vector2:
 		tip.x = 320.0
 	if tip.y > h - 260.0 and tip.x > w - 220.0:
 		tip.x = w - 220.0
+	if tip.x < 280.0 and tip.y < 190.0:
+		tip.x = 300.0
+	if tip.x > w - 570.0 and tip.y < 76.0:
+		tip.y = 88.0
 	return tip
