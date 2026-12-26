@@ -35,6 +35,10 @@ func _spawn_space() -> Node:
 func _spawn_planet() -> Node:
 	var planet_scene = load("res://scenes/planet_scene.tscn").instantiate()
 	root.add_child(planet_scene)
+	# 핸드오프 직후 상태를 측정하므로 착륙 바운스 프레임이 진행되기 전에 정지한다.
+	planet_scene.set_process(false)
+	planet_scene.set_physics_process(false)
+	planet_scene.astronaut.set_physics_process(false)
 	return planet_scene
 
 

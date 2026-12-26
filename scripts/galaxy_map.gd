@@ -84,7 +84,7 @@ func _draw_system(system: Dictionary, current: Dictionary) -> void:
 	var at := _map_point(system.position)
 	var is_current: bool = system.id == current.id
 	var is_selected: bool = system.id == selected_system_id
-	var known: bool = bool(system.visited) or current.position.distance_to(system.position) <= Tuning.GALAXY_SCAN_REVEAL_DISTANCE or is_current
+	var known: bool = GalaxyGeneratorScript.is_system_known(system, current)
 	var color: Color = system.star_color if known else Color(0.48, 0.56, 0.68)
 	if is_current:
 		draw_arc(at, 15.0, 0.0, TAU, 48, Color(0.52, 0.82, 1.0, 0.95), 2.0)
@@ -94,7 +94,8 @@ func _draw_system(system: Dictionary, current: Dictionary) -> void:
 	if system.visited:
 		draw_circle(at + Vector2(9, -8), 2.2, Color(0.44, 0.88, 0.68))
 	var label := String(system.name) + " 항성계" if known else "미확인 신호"
-	UIStyle.draw_text(self, _font, at + Vector2(10, 19), label, HORIZONTAL_ALIGNMENT_LEFT, 150, 12, Color(0.82, 0.87, 0.95, 0.85))
+	var label_offset := Vector2(26, 5) if is_selected else Vector2(10, 19)
+	UIStyle.draw_text(self, _font, at + label_offset, label, HORIZONTAL_ALIGNMENT_LEFT, 150, 12, Color(0.82, 0.87, 0.95, 0.85))
 
 
 func _draw_info_panel(current: Dictionary) -> void:
@@ -102,7 +103,7 @@ func _draw_info_panel(current: Dictionary) -> void:
 	if selected.is_empty():
 		selected = current
 	var distance: float = current.position.distance_to(selected.position)
-	var known: bool = bool(selected.visited) or distance <= Tuning.GALAXY_SCAN_REVEAL_DISTANCE or selected.id == current.id
+	var known: bool = GalaxyGeneratorScript.is_system_known(selected, current)
 	var kind_names := {
 		"start": "시작계", "ice": "얼음계", "methane": "메탄계",
 		"metal": "금속계", "mixed": "혼합계", "ruin": "폐허계", "nebula": "성운계",
@@ -117,7 +118,7 @@ func _draw_info_panel(current: Dictionary) -> void:
 		y += 30.0
 	UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), "지도 거리  %.1f" % distance, HORIZONTAL_ALIGNMENT_LEFT, 260, 15)
 	y += 28.0
-	var cost := int(round(Tuning.GALAXY_WARP_FUEL_BASE + distance * Tuning.GALAXY_WARP_FUEL_PER_DISTANCE))
+	var cost := GalaxyGeneratorScript.warp_fuel_cost(distance)
 	UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, y), "워프 연료  %d" % cost, HORIZONTAL_ALIGNMENT_LEFT, 260, 15)
 	y += 34.0
 	if known:
@@ -145,7 +146,7 @@ func _draw_info_panel(current: Dictionary) -> void:
 	UIStyle.draw_text(self, _font, _warp_rect.position + Vector2(0, 30), button_text, HORIZONTAL_ALIGNMENT_CENTER, _warp_rect.size.x, 17)
 	if GameState.fuel < cost:
 		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, _warp_rect.position.y - 16), "연료 %d 부족" % int(ceil(float(cost) - GameState.fuel)), HORIZONTAL_ALIGNMENT_CENTER, 260, 12, Color(1.0, 0.56, 0.46))
-	if selected.id != current.id and distance <= GalaxyGeneratorScript.WARP_RANGE and GameState.fuel - cost < cost:
+	if selected.id != current.id and distance <= GalaxyGeneratorScript.WARP_RANGE and GalaxyGeneratorScript.warp_return_risky(GameState.fuel, cost):
 		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, _warp_rect.position.y - 34), "귀환 연료 부족 가능", HORIZONTAL_ALIGNMENT_CENTER, 260, 12, Color(1.0, 0.66, 0.42))
 
 

@@ -110,6 +110,24 @@ func _update_distances() -> void:
 		system.distance_from_start = start_position.distance_to(system.position)
 
 
+static func warp_fuel_cost(distance: float) -> int:
+	return int(round(Tuning.GALAXY_WARP_FUEL_BASE + distance * Tuning.GALAXY_WARP_FUEL_PER_DISTANCE))
+
+
+static func is_system_known(system: Dictionary, current: Dictionary) -> bool:
+	if system.is_empty() or current.is_empty():
+		return false
+	if String(system.id) == String(current.id):
+		return true
+	if bool(system.visited):
+		return true
+	return Vector2(current.position).distance_to(Vector2(system.position)) <= Tuning.GALAXY_SCAN_REVEAL_DISTANCE
+
+
+static func warp_return_risky(fuel: float, cost: int) -> bool:
+	return fuel - float(cost) < float(cost)
+
+
 static func validate_layout(candidate_systems: Array) -> bool:
 	if candidate_systems.size() != SYSTEM_COUNT:
 		return false

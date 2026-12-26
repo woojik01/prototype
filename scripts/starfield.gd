@@ -1,6 +1,8 @@
 extends Control
 
 const TILE := Vector2(1600, 900)
+const SYSTEM_TINT_STRENGTH := 0.09
+const DEFAULT_TINT := Color(0.055, 0.035, 0.075)
 const LAYER_SPECS := [
 	{"count": 150, "parallax": 0.08, "min_size": 0.45, "max_size": 1.15, "alpha": 0.42},
 	{"count": 70, "parallax": 0.2, "min_size": 0.7, "max_size": 1.65, "alpha": 0.68},
@@ -8,7 +10,7 @@ const LAYER_SPECS := [
 ]
 
 var focus := Vector2.ZERO
-var system_tint := Color(0.055, 0.035, 0.075)
+var system_tint := DEFAULT_TINT
 
 var _layers: Array = []
 var _nebula_rect: ColorRect
@@ -78,9 +80,14 @@ func _process(_delta: float) -> void:
 
 
 func set_system_tint(color: Color) -> void:
-	system_tint = color
+	# 항성 색의 색상만 아주 옅게 배경에 반영한다 (밝기 정규화 후 강도 제한).
+	var brightest := maxf(color.r, maxf(color.g, color.b))
+	if brightest > 0.001:
+		system_tint = Color(color.r / brightest, color.g / brightest, color.b / brightest) * SYSTEM_TINT_STRENGTH
+	else:
+		system_tint = DEFAULT_TINT
 	if _nebula_material != null:
-		_nebula_material.set_shader_parameter("system_tint", Vector3(color.r, color.g, color.b))
+		_nebula_material.set_shader_parameter("system_tint", Vector3(system_tint.r, system_tint.g, system_tint.b))
 	queue_redraw()
 
 

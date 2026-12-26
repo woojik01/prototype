@@ -303,4 +303,8 @@ func _clamp_indicator(tip: Vector2, w: float, h: float) -> Vector2:
 		tip.x = 300.0
 	if tip.x > w - 570.0 and tip.y < 76.0:
 		tip.y = 88.0
+	if notice_time > 0.0 and not notice_text.is_empty():
+		var notice_rect := Rect2((w - 520.0) * 0.5, 68, 520, 40)
+		if notice_rect.grow(8.0).has_point(tip):
+			tip.y = notice_rect.end.y + 16.0
 	return tip
