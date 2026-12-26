@@ -555,7 +555,7 @@ func _try_docking() -> void:
 	ship.velocity = Vector2.ZERO
 
 
-func _update_environment(delta: float) -> void:
+func _update_environment(delta: float = 0.5) -> void:
 	var was_inside := _nebula_active
 	var inside_nebula := false
 	for node in _body_nodes:
