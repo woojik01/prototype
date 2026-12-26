@@ -47,6 +47,7 @@ var _galaxy_map: Control
 var _warp_effect: Control
 var _warp_target_id := ""
 var _warp_elapsed := 0.0
+var _warp_cost := 0.0
 
 var _transition_t := 0.0
 var _transition_planet: Planet
@@ -216,7 +217,8 @@ func _request_warp(system_id: String) -> void:
 		return
 	_warp_target_id = system_id
 	_warp_elapsed = 0.0
-	ship.fuel -= float(cost)
+	_warp_cost = float(cost)
+	ship.fuel -= _warp_cost
 	GameState.fuel = ship.fuel
 	ship.velocity = Vector2.ZERO
 	ship.control_enabled = false
@@ -259,10 +261,13 @@ func _update_warp(delta: float) -> void:
 	else:
 		ship.control_enabled = true
 		ship.velocity = Vector2.ZERO
-		hud.show_notice("워프 실패: 현재 항성계 유지")
+		ship.fuel = minf(ship.fuel + _warp_cost, Ship.MAX_FUEL)
+		GameState.fuel = ship.fuel
+		hud.show_notice("워프 실패: 연료 반환")
 	_phase = Phase.PLAYING
 	_warp_effect.visible = false
 	_warp_target_id = ""
+	_warp_cost = 0.0
 	_apply_input_mode()
 
 
