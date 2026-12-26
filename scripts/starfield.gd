@@ -8,6 +8,7 @@ const LAYER_SPECS := [
 ]
 
 var focus := Vector2.ZERO
+var system_tint := Color(0.055, 0.035, 0.075)
 
 var _layers: Array = []
 var _nebula_rect: ColorRect
@@ -41,6 +42,7 @@ func _build_nebula() -> void:
 	shader.code = """
 shader_type canvas_item;
 uniform vec2 focus = vec2(0.0);
+uniform vec3 system_tint = vec3(0.055, 0.035, 0.075);
 
 vec3 soft_blob(vec2 uv, vec2 center, vec2 radius, vec3 tint) {
 	vec2 q = (uv - center) / radius;
@@ -56,6 +58,7 @@ void fragment() {
 	color += soft_blob(uv, vec2(0.76, 0.22) - drift * 0.7, vec2(0.38, 0.34), vec3(0.03, 0.06, 0.09));
 	color += soft_blob(uv, vec2(0.58, 0.82) + drift * 0.4, vec2(0.42, 0.30), vec3(0.07, 0.035, 0.06));
 	color += soft_blob(uv, vec2(0.06, 0.88) - drift * 0.5, vec2(0.30, 0.36), vec3(0.025, 0.065, 0.075));
+	color += system_tint * 0.18;
 	float grain = fract(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453);
 	color += (grain - 0.5) * 0.006;
 	COLOR = vec4(color, 1.0);
@@ -70,6 +73,14 @@ void fragment() {
 func _process(_delta: float) -> void:
 	if _nebula_material != null:
 		_nebula_material.set_shader_parameter("focus", focus)
+		_nebula_material.set_shader_parameter("system_tint", Vector3(system_tint.r, system_tint.g, system_tint.b))
+	queue_redraw()
+
+
+func set_system_tint(color: Color) -> void:
+	system_tint = color
+	if _nebula_material != null:
+		_nebula_material.set_shader_parameter("system_tint", Vector3(color.r, color.g, color.b))
 	queue_redraw()
 
 
