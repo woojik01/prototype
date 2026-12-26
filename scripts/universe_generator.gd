@@ -152,7 +152,7 @@ func _create_moons() -> void:
 			continue
 		var resource_id := _moon_resource(String(parent.resource_id))
 		var template := _template_for_resource(resource_id).duplicate(true)
-		template["id"] = _body_id("%s_moon" % parent.id)
+		template["id"] = "%s_moon" % parent.id
 		template["name"] = "%s의 위성" % parent.display_name
 		template["resource"] = resource_id
 		template["body_type"] = "moon"
@@ -163,7 +163,7 @@ func _create_moons() -> void:
 		template["orbit_angle"] = float(placement["angle"])
 		template["radius"] = moon_radius
 		template["gravity"] = 0.45
-		template["node_count"] = Tuning.MOON_NODE_COUNT
+		template["node_count"] = int(round(float(Tuning.MOON_NODE_COUNT) * float(_config.get("node_multiplier", 1.0))))
 		template["seed"] = _rng.randi()
 		template["landable"] = true
 		template["dockable"] = false
@@ -209,7 +209,7 @@ func _create_comets() -> void:
 		template["orbit_angle"] = float(placement["angle"])
 		template["radius"] = Tuning.COMET_RADIUS * _rng.randf_range(0.6, 0.9) * float(_config.get("comet_scale", 1.0))
 		template["gravity"] = 0.55
-		template["node_count"] = Tuning.COMET_NODE_COUNT
+		template["node_count"] = int(round(float(Tuning.COMET_NODE_COUNT) * float(_config.get("node_multiplier", 1.0))))
 		template["seed"] = _rng.randi()
 		template["angular_speed"] = angular_speed
 		template["velocity"] = Vector2.from_angle(float(placement["angle"]) + signf(angular_speed) * PI * 0.5) * (float(placement["radius"]) * absf(angular_speed))
