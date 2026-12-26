@@ -29,21 +29,27 @@ func generate(seed_value: int = 0) -> Dictionary:
 		used_seed = int(_rng.randi())
 	else:
 		used_seed = seed_value
-	_rng.seed = used_seed
-	var start_angle := _rng.randf() * TAU
-	var start_position := Vector2.from_angle(start_angle) * _rng.randf_range(START_DISTANCE_MIN, START_DISTANCE_MAX)
-	systems.append(_make_system(0, "start", start_position, 0))
-	for index in range(1, SYSTEM_COUNT):
-		var position := _place_connected_position()
-		if position == Vector2.INF:
-			return {}
-		systems.append(_make_system(index, "", position, index))
-	_assign_balanced_types()
-	_update_distances()
-	if not validate_layout(systems):
-		return {}
-	print("EDGEWARD GALAXY_SEED=%d" % used_seed)
-	return {"seed": used_seed, "systems": systems.duplicate(true)}
+	for layout_attempt in 8:
+		systems.clear()
+		_rng.seed = used_seed + layout_attempt * 104729
+		var start_angle := _rng.randf() * TAU
+		var start_position := Vector2.from_angle(start_angle) * _rng.randf_range(START_DISTANCE_MIN, START_DISTANCE_MAX)
+		systems.append(_make_system(0, "start", start_position, 0))
+		var placement_failed := false
+		for index in range(1, SYSTEM_COUNT):
+			var position := _place_connected_position()
+			if position == Vector2.INF:
+				placement_failed = true
+				break
+			systems.append(_make_system(index, "", position, index))
+		if placement_failed:
+			continue
+		_assign_balanced_types()
+		_update_distances()
+		if validate_layout(systems):
+			print("EDGEWARD GALAXY_SEED=%d" % used_seed)
+			return {"seed": used_seed, "systems": systems.duplicate(true)}
+	return {}
 
 
 func _place_connected_position() -> Vector2:
