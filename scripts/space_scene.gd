@@ -889,6 +889,9 @@ func _is_skip_event(event: InputEvent) -> bool:
 func restart() -> void:
 	_close_crafting()
 	GameState.restart_universe()
+	var initial_system := GameState.get_system_by_id(GameState.current_system_id)
+	if not initial_system.is_empty():
+		starfield.set_system_tint(initial_system.star_color)
 	for node in _body_nodes:
 		node.queue_free()
 	_build_planets()
@@ -914,6 +917,10 @@ func restart() -> void:
 	resource_hud.modulate.a = 1.0
 	resource_hud.visible = true
 	_result_root.visible = false
+	_galaxy_map.visible = false
+	_warp_effect.visible = false
+	_warp_target_id = ""
+	_warp_cost = 0.0
 	_apply_input_mode()
 
 
