@@ -18,16 +18,19 @@ func _run() -> void:
 		assert(GalaxyGeneratorScript.validate_layout(systems))
 		if seed_value == 1:
 			for system in systems:
-				baseline[system.id] = system.position
+				baseline[system.id] = {"position": system.position, "type": system.type, "seed": system.seed, "star_color": system.star_color}
 	var same_generator := GalaxyGeneratorScript.new()
 	var same_result: Dictionary = same_generator.generate(1)
 	for system in same_result.systems:
-		assert(baseline[system.id].distance_to(system.position) < 0.0001)
+		assert(baseline[system.id].position.distance_to(system.position) < 0.0001)
+		assert(baseline[system.id].type == system.type)
+		assert(baseline[system.id].seed == system.seed)
+		assert(baseline[system.id].star_color == system.star_color)
 	var other_generator := GalaxyGeneratorScript.new()
 	var other_result: Dictionary = other_generator.generate(2)
 	var changed := false
 	for system in other_result.systems:
-		if baseline[system.id].distance_to(system.position) > 0.001:
+		if baseline[system.id].position.distance_to(system.position) > 0.001:
 			changed = true
 			break
 	assert(changed, "different seeds should change layout")
