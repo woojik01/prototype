@@ -55,6 +55,7 @@ func _create_star() -> void:
 	var body := PlanetDataScript.new({
 		"id": _body_id("star"), "name": String(_config.get("star_name", "항성")), "body_type": "star", "resource": "",
 		"pos": Tuning.UNIVERSE_CENTER, "radius": Tuning.STAR_RADIUS * float(_config.get("star_scale", 1.0)),
+		"star_color": _config.get("star_color", Color(1.0, 0.78, 0.42)),
 		"landable": false, "dockable": false, "collidable": false,
 		"node_count": 0, "zone": "star", "seed": 1,
 	})
