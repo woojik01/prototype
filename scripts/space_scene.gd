@@ -503,9 +503,10 @@ func _check_obstacle_collisions() -> void:
 			ship.velocity = normal * maxf(speed * 0.5, 20.0)
 			continue
 		if _collision_invulnerability <= 0.0:
-			var damage := clampf((speed - Tuning.COLLISION_MIN_SPEED) * Tuning.COLLISION_DAMAGE_SCALE, 2.0, Tuning.OBSTACLE_COLLISION_DAMAGE_MAX)
+			var damage_cap := Tuning.ASTEROID_COLLISION_DAMAGE_MAX if body_data.body_type == "asteroid" else Tuning.OBSTACLE_COLLISION_DAMAGE_MAX
+			var damage := clampf((speed - Tuning.COLLISION_MIN_SPEED) * Tuning.COLLISION_DAMAGE_SCALE, 2.0, damage_cap)
 			ship.hull = maxf(ship.hull - damage, 0.0)
-			_collision_invulnerability = Tuning.COLLISION_INVULNERABILITY
+			_collision_invulnerability = Tuning.ASTEROID_COLLISION_INVULNERABILITY if body_data.body_type == "asteroid" else Tuning.COLLISION_INVULNERABILITY
 			if ship.hull <= 0.0:
 				GameState.hull = 0.0
 				_phase = Phase.GAME_OVER
