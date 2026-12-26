@@ -81,6 +81,7 @@ func _system_generation_config(system: Dictionary, index: int) -> Dictionary:
 		"id_prefix": "" if index == 0 else String(system["id"]),
 		"star_name": String(system["name"]),
 		"star_scale": float(system["star_scale"]),
+		"star_color": system["star_color"],
 		"guaranteed_planets": index == 0,
 		"planet_counts": counts,
 		"planet_scale_min": 0.85,
