@@ -3,6 +3,7 @@ extends Control
 signal warp_requested(system_id: String)
 
 const UIStyle = preload("res://scripts/ui_style.gd")
+const GalaxyGeneratorScript = preload("res://scripts/galaxy_generator.gd")
 const WARP_BUTTON_SIZE := Vector2(220.0, 48.0)
 const MAP_MARGIN := 42.0
 
@@ -57,7 +58,7 @@ func _draw() -> void:
 		if system.id == current.id:
 			continue
 		var distance: float = current.position.distance_to(system.position)
-		if distance <= GalaxyGenerator.WARP_RANGE:
+		if distance <= GalaxyGeneratorScript.WARP_RANGE:
 			draw_line(_map_point(current.position), _map_point(system.position), Color(0.48, 0.70, 0.92, 0.22), 1.2)
 	for system in GameState.galaxy_systems:
 		_draw_system(system, current)
@@ -77,7 +78,7 @@ func draw_ellipse(rect: Rect2, center: Vector2, color: Color) -> void:
 
 
 func _map_point(point: Vector2) -> Vector2:
-	var normalized := (point + Vector2.ONE * GalaxyGenerator.MAP_RADIUS) / (GalaxyGenerator.MAP_RADIUS * 2.0)
+	var normalized := (point + Vector2.ONE * GalaxyGeneratorScript.MAP_RADIUS) / (GalaxyGenerator.MAP_RADIUS * 2.0)
 	return _map_rect.position + Vector2(normalized.x * _map_rect.size.x, normalized.y * _map_rect.size.y)
 
 
