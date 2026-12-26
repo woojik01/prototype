@@ -39,9 +39,9 @@ func generate(seed_value: int = UNIVERSE_SEED, system_config: Dictionary = {}) -
 	_create_moons()
 	_create_comets()
 	_create_derelicts()
+	_create_ship_start()
 	_create_nebulae()
 	_create_asteroids()
-	_create_ship_start()
 	return {
 		"bodies": bodies,
 		"planets": planets,
@@ -237,13 +237,22 @@ func _create_derelicts() -> void:
 
 func _create_nebulae() -> void:
 	for i in int(_config.get("nebula_count", Tuning.NEBULA_COUNT)):
-		var placement := _find_band_position(Tuning.NEBULA_BAND, -999.0, PI, 0.0, true, false)
+		var nebula_radius := _rng.randf_range(Tuning.NEBULA_RADIUS_MIN, Tuning.NEBULA_RADIUS_MAX)
+		var placement: Dictionary = {}
+		for attempt in Tuning.PLANET_PLACEMENT_ATTEMPTS:
+			var candidate := _find_band_position(Tuning.NEBULA_BAND, -999.0, PI, nebula_radius, true, true)
+			if candidate.is_empty():
+				continue
+			if candidate["pos"].distance_to(ship_start) < nebula_radius + 250.0:
+				continue
+			placement = candidate
+			break
 		if placement.is_empty():
 			continue
 		_register(PlanetDataScript.new({
 			"id": _body_id("nebula_%d" % i), "name": "성운 %d" % (i + 1), "body_type": "nebula", "resource": "",
 			"pos": placement["pos"], "orbit_radius": float(placement["radius"]),
-			"orbit_angle": float(placement["angle"]), "radius": _rng.randf_range(Tuning.NEBULA_RADIUS_MIN, Tuning.NEBULA_RADIUS_MAX),
+			"orbit_angle": float(placement["angle"]), "radius": nebula_radius,
 			"landable": false, "dockable": false, "collidable": false,
 			"node_count": 0, "zone": "nebula", "seed": _rng.randi(),
 		}))
