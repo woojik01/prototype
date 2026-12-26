@@ -44,6 +44,12 @@ func _run() -> void:
 			assert(_count_type(result.bodies, "planet") == counts.iron_ore + counts.methane + counts.ice)
 			assert(_count_type(result.bodies, "derelict") == int(system.config.derelict_count))
 			assert(_count_type(result.bodies, "nebula") == int(system.config.nebula_count))
+			assert(_count_type(result.bodies, "comet") == int(system.config.comet_count))
+			assert(_find_named(result.bodies, "로카") == null)
+			assert(_find_named(result.bodies, "메티아") == null)
+			assert(_find_named(result.bodies, "케르반") == null)
+			if system.type == "mixed":
+				assert(_count_type(result.bodies, "moon") == 6)
 			for body in result.bodies:
 				assert(result.ship_start.distance_to(body.space_position) >= body.radius + 250.0 - 0.01)
 	assert(type_counts.ice >= 2)
