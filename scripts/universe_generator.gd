@@ -146,11 +146,11 @@ func _create_moons() -> void:
 	for parent in chosen:
 		if _moon_count_for_parent(String(parent.id)) > 0:
 			continue
-		var placement := _find_moon_position(parent)
+		var moon_radius := float(parent.radius) * _rng.randf_range(0.45, 0.65)
+		var placement := _find_moon_position(parent, moon_radius)
 		if placement.is_empty():
 			continue
 		var resource_id := _moon_resource(String(parent.resource_id))
-		var moon_radius := clampf(float(parent.radius) * 0.42, 28.0, 48.0)
 		var template := _template_for_resource(resource_id).duplicate(true)
 		template["id"] = _body_id("%s_moon" % parent.id)
 		template["name"] = "%s의 위성" % parent.display_name
@@ -288,7 +288,14 @@ func _create_ship_start() -> void:
 		return
 	var metia = _find_body_by_name("메티아")
 	if metia == null:
-		ship_start = Vector2(1200, 0)
+		for attempt in 1200:
+			var angle := _rng.randf() * TAU
+			var radial := _rng.randf_range(1600.0, 1700.0)
+			var candidate := Vector2.from_angle(angle) * radial
+			if _ship_position_clear(candidate):
+				ship_start = candidate
+				return
+		ship_start = Vector2(1650.0, 0.0)
 		return
 	for attempt in 5000:
 		var distance := _rng.randf_range(250.0, 350.0)
