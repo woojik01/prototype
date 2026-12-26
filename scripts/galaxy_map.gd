@@ -143,6 +143,8 @@ func _draw_info_panel(current: Dictionary) -> void:
 	UIStyle.draw_panel(self, _warp_rect, 12, button_color, Color(0.64, 0.78, 0.94, 0.36))
 	var button_text := "워프" if can_warp else ("연료 부족" if GameState.fuel < cost else "워프 범위 밖")
 	UIStyle.draw_text(self, _font, _warp_rect.position + Vector2(0, 30), button_text, HORIZONTAL_ALIGNMENT_CENTER, _warp_rect.size.x, 17)
+	if GameState.fuel < cost:
+		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, _warp_rect.position.y - 16), "연료 %d 부족" % int(ceil(float(cost) - GameState.fuel)), HORIZONTAL_ALIGNMENT_CENTER, 260, 12, Color(1.0, 0.56, 0.46))
 	if selected.id != current.id and distance <= GalaxyGeneratorScript.WARP_RANGE and GameState.fuel - cost < cost:
 		UIStyle.draw_text(self, _font, Vector2(_info_rect.position.x + 18, _warp_rect.position.y - 16), "귀환 연료 부족 가능", HORIZONTAL_ALIGNMENT_CENTER, 260, 12, Color(1.0, 0.66, 0.42))
 
