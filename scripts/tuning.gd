@@ -12,8 +12,17 @@ const CRAFTING_RECIPES := [
 	{"stat": "oxygen", "stat_label": "산소", "resource_id": "ice", "resource_amount": 1, "restore": 40.0, "feedback": "산소 +40"},
 	{"stat": "fuel", "stat_label": "연료", "resource_id": "methane", "resource_amount": 1, "restore": 15.0, "feedback": "연료 +15"},
 	{"stat": "hull", "stat_label": "선체", "resource_id": "iron_ore", "resource_amount": 1, "restore": 12.0, "feedback": "선체 +12"},
-	{"stat": "drive", "stat_label": "경계 드라이브", "resource_id": "exium", "resource_amount": 2, "restore": 1.0, "feedback": "경계 드라이브 제작 · 초고속 항해 가능"},
+	{"stat": "decoder", "stat_label": "신호 해독기", "resource_id": "iron_ore", "resource_amount": 2, "restore": 1.0, "feedback": "신호 해독기 완성 · 엑시움 신호 해독 가능"},
+	{"stat": "drive", "stat_label": "경계 드라이브", "resource_id": "exium", "resource_amount": 2, "restore": 1.0, "feedback": "경계 드라이브 제작 완료 · Q 키(모바일: 드라이브 버튼)로 켜기"},
 ]
+# M8 핵심 루프: 해독기(선행 제작) 없이는 엑시움 신호를 회수할 수 없고,
+# 아르고 항법 기록·착륙·채굴 없이는 해독기를 만들 수 없다.
+const DECODER_RECIPE_INDEX := 3
+const DRIVE_RECIPE_INDEX := 4
+const DECODER_SEARCH_ITEM := "argo_log"
+const REQUIRED_LANDINGS := 1
+const REQUIRED_MINING := 1
+const EXIUM_PER_DRIVE := 2
 const MAX_TURN_SPEED := PI
 const THRUST_ACCEL := 160.0
 const SOFT_SPEED_CAP := 460.0
@@ -21,11 +30,80 @@ const SOFT_CAP_PULL := 3.0
 const BRAKE_ALIGN_COS := 0.94
 const BRAKE_STOP_SPEED := 20.0
 const FUEL_BURN_RATE := 1.2
-const DRIVE_THRUST_ACCEL := 2200.0
-const DRIVE_SPEED_CAP := 12000.0
+const DRIVE_THRUST_ACCEL := 1400.0
+# M8: 300,000을 "25초 직선 가속"이 아니라 약 60초 이상의 조향·통과 구간으로 만들기 위해
+# 최고 속도를 4,500으로 낮췄다(기본 460의 약 9.8배). 거리를 늘려 시간을 채우지 않는다.
+const DRIVE_SPEED_CAP := 4500.0
 const DRIVE_FUEL_BURN_RATE := 0.35
 const DRIVE_CRUISE_SPEED := 900.0
 const UNIVERSE_EDGE_DISTANCE := 300000.0
+
+# M8 항법 관문(경계 관문): 지구에서 바깥으로 뻗은 항로에 결정론적으로 놓인다.
+const NAV_GATE_MIN_CLEARED := 3
+# M8.2: 첫 관문을 24,000→8,000으로 당겨 "관문을 통과하라"는 안내 직후에도
+# 관문이 보이지 않는 구간을 줄였다. 항로 유도 화살표·거리 표시와 함께 사용한다.
+const NAV_GATE_FIRST_DISTANCE := 8000.0
+const NAV_GATE_SPACING := 16500.0
+const NAV_GATE_CAPTURE_RADIUS := 620.0
+const NAV_GATE_OFFSET_MIN := 420.0
+const NAV_GATE_OFFSET_MAX := 980.0
+const NAV_GATE_LOOKAHEAD := 70000.0
+const NAV_GATE_VISUAL_RADIUS := 620.0
+const NAV_GATE_CLEAR_FUEL := 4.0
+const NAV_GATE_MISS_SLOW := 0.45
+const NAV_GATE_MISS_FUEL := 7.0
+const NAV_GATE_MISS_HULL := 6.0
+const NAV_GATE_FAIRNESS_MARGIN := 0.6
+const HIGH_SPEED_SURFACE_DAMAGE := 30.0
+const HIGH_SPEED_SURFACE_SLOW := 0.35
+
+# --- M8.1 조작 신뢰성·카메라·온보딩 ---------------------------------------
+# 경계 드라이브 실시간 토글. 제작(drive_ready)과 가동(drive_active)은 분리된다.
+const DRIVE_TOGGLE_COOLDOWN := 0.25
+# 고속에서 OFF로 전환할 때 적용하는 완만한 감속률. 기존 SOFT_CAP_PULL(3.0)은
+# 4,500→460을 1.5초 만에 끝내 불공정한 충돌을 만들 수 있어, 전환 구간에만
+# 이 값을 사용해 약 4~5초에 걸쳐 자연스럽게 일반 속도 범위로 돌아오게 한다.
+const DRIVE_OFF_CAP_PULL := 0.9
+const DRIVE_OFF_CAP_PULL_EXIT := 1.05  # 캡의 이 배수 아래로 내려오면 기본 감쇠로 복귀
+
+# 속도 비례 자동 카메라 줌. Godot Camera2D는 zoom이 작을수록 멀리 보인다.
+const CAMERA_ZOOM_CLOSE := 1.0
+const CAMERA_ZOOM_FAR := 0.52
+const CAMERA_ZOOM_SPEED_START := 300.0
+const CAMERA_ZOOM_SPEED_END := 4200.0
+const CAMERA_ZOOM_SMOOTH := 2.2
+# 카메라 추적. smoothing lag이 화면 밖으로 우주선을 밀어내지 않도록
+# 강한 추적 + 전방 look-ahead + 화면 안전 영역 하드 클램프를 함께 사용한다.
+const CAMERA_FOLLOW_STIFFNESS := 9.0
+const CAMERA_LOOKAHEAD_TIME := 0.35
+const CAMERA_LOOKAHEAD_MAX := 260.0
+const CAMERA_SAFE_SCREEN_FRACTION := 0.62
+
+# 충돌 끼임 방지. 접촉 응답 후 스킨 만큼 바깥에 놓아 "떠나는 중" 판정이
+# 다음 프레임의 swept 접촉으로 다시 걸리지 않게 한다.
+const COLLISION_SKIN := 1.5
+const COLLISION_RESTITUTION := 0.35
+const COLLISION_MIN_ESCAPE_SPEED := 30.0
+const STAR_COLLISION_SKIN := 2.0
+const STAR_CONTACT_DAMP := 0.92
+# 고속 표면 접촉 판정 속도. 드라이브 ON/OFF와 무관하게 이 속도 이상이면
+# 착륙 장면 대신 손상·급감속으로 처리한다(고속 OFF 전환 중 즉사 방지).
+const HIGH_SPEED_IMPACT_SPEED := 900.0
+# 충돌 후 갇힘 의심 계측(로컬 opt-in 계측에서만 기록).
+const TRAP_SUSPECT_SPEED := 8.0
+const TRAP_SUSPECT_TIME := 2.5
+const TRAP_SUSPECT_RANGE := 10.0
+
+# M8 생존 경제: 기본 모드에서는 위기 자원을 자동 생성하지 않는다.
+const ASSISTED_MODE_DEFAULT := false
+const ASSISTED_FLAG := "--m8-assisted"
+const TELEMETRY_FLAG := "--m8-telemetry"
+const OXYGEN_RESCUE_FUEL_COST := 8.0
+const OXYGEN_RESCUE_HULL_COST := 10.0
+const OXYGEN_RESCUE_ESCALATION := 1.0
+const OXYGEN_RESCUE_KEEP_RATIO := 0.5
+# 연료가 0이어도 완전히 멈춰 진행이 막히지 않도록 남기는 잔여 추력 비율.
+const EMPTY_TANK_THRUST_RATIO := 0.12
 const EARTH_LINK_DELAY_DISTANCE := 1200.0
 const EARTH_LINK_ONE_WAY_DISTANCE := 6000.0
 const EARTH_LAUNCH_DURATION := 3.2
@@ -92,7 +170,7 @@ const ASTEROID_MIN_COUNT := 60
 const ASTEROID_MAX_COUNT := 90
 const ASTEROID_START_HALF_ANGLE := PI / 12.0
 const ASTEROID_START_ACCEPTANCE := 0.25
-const DOCKING_RANGE := 150.0
+const DOCKING_RANGE := 70.0
 const DOCKING_MAX_SPEED := 70.0
 const COLLISION_INVULNERABILITY := 0.65
 const ASTEROID_COLLISION_INVULNERABILITY := 1.0

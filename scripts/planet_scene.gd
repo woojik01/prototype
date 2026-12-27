@@ -147,7 +147,7 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_ESCAPE and _is_crafting_open():
 			_close_crafting()
 			get_viewport().set_input_as_handled()
-		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_4:
+		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_5:
 			_craft_recipe(event.keycode - KEY_1)
 			get_viewport().set_input_as_handled()
 
@@ -314,6 +314,10 @@ func _finish_landing() -> void:
 	_status_hud.visible = true
 	resource_hud.visible = true
 	_apply_input_mode()
+	# M8.2: 산소가 표면에서만 소모되는 규칙을 처음 착륙할 때 한 번 설명해
+	# "우주에서는 안 줄고 표면에서만 준다"는 오해(버그처럼 보임)를 없앤다.
+	if GameState.landing_count <= 1:
+		_show_notice("산소는 표면을 걸어 다니는 동안만 소모됩니다")
 
 
 func _update_explore(delta: float) -> void:
@@ -403,6 +407,8 @@ func _craft_recipe(recipe_index: int) -> void:
 	ship.hull = GameState.hull
 	if bool(result["success"]):
 		_crafting_panel.show_feedback(String(result["feedback"]))
+		if GameState.decoder_ready and recipe_index == Tuning.DECODER_RECIPE_INDEX:
+			_show_notice("신호 해독기 완성 · 엑시움 신호 해독 가능")
 	else:
 		_crafting_panel.show_feedback(String(result["reason"]))
 	_crafting_panel.refresh()

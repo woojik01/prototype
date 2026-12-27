@@ -13,6 +13,8 @@ const NAME_PREFIXES := ["아", "벨", "카", "드", "에", "프", "기", "노", 
 const NAME_SUFFIXES := ["론", "리아", "카이", "테", "미르", "온", "바", "엑스", "니", "울"]
 
 var used_seed := 0
+## M8: 위기 자원 자동 생성은 기본으로 꺼져 있다. 접근성/테스트에서만 명시적으로 켠다.
+var assisted_mode := Tuning.ASSISTED_MODE_DEFAULT
 var bodies: Array = []
 var planets: Array = []
 var landable_bodies: Array = []
@@ -143,9 +145,14 @@ func _create_starting_region() -> void:
 		"atmo": Color(0.30, 0.62, 1.0), "star_color": Color(0.55, 0.78, 1.0),
 	}))
 	_store_body(_make_star("starting_star", "태양", Vector2(1450.0, -1750.0), 135.0, 91))
-	_store_body(_make_derelict("starting_derelict", "폐우주선 아르고", Vector2(650.0, -420.0), 92))
+	var argo := _make_derelict("starting_derelict", "폐우주선 아르고", Vector2(650.0, -420.0), 92)
+	argo.story_role = "argo"
+	_store_body(argo)
 	_store_body(_make_nebula("starting_nebula", "먼 성운", Vector2(-1050.0, -350.0), 330.0, 92))
-	_store_body(_make_exotic("tutorial_exium", Vector2(40.0, -1420.0), 93, false))
+	var boundary := _make_exotic("tutorial_exium", Vector2(40.0, -1420.0), 93, false)
+	boundary.story_role = "boundary_signal"
+	boundary.display_name = "경계 신호 · 엑시움"
+	_store_body(boundary)
 	for index in 12:
 		var angle := TAU * float(index) / 12.0
 		var pos := Vector2.from_angle(angle) * _rng.randf_range(780.0, 980.0) + Vector2(0.0, -700.0)
@@ -179,28 +186,69 @@ func _generate_chunk(coord: Vector2i) -> void:
 func _generate_star_system(coord: Vector2i, center: Vector2, prefix: String, rng: RandomNumberGenerator) -> void:
 	var star_pos := _random_position(center, 420.0, rng)
 	var star_radius := rng.randf_range(95.0, 155.0)
-	_store_body(_make_star("%s_star" % prefix, _random_name(rng), star_pos, star_radius, rng.randi()))
+	var star_body := _make_star("%s_star" % prefix, _random_name(rng), star_pos, star_radius, rng.randi())
+	_store_body(star_body)
+	# M8.2: 생성 천체 겹침 방지. 이미 배치된 천체(같은 청크+이웃 청크+시작 지역)와
+	# 반지름 합+여유 이상 떨어진 위치만 채택한다. "행성이 두 개 겹쳐 보이는" 버그의 근본 원인이다.
+	var placed: Array = _clearance_bodies()
+	placed.append(star_body)
 	var planet_count := rng.randi_range(2, 4)
 	for index in planet_count:
-		var angle := rng.randf() * TAU
-		var distance := rng.randf_range(330.0, 780.0)
-		var pos := star_pos + Vector2.from_angle(angle) * distance
-		var resource_id := _random_resource(rng)
-		var body := _make_planet("%s_planet_%d" % [prefix, index], _random_name(rng), resource_id, pos, rng.randf_range(58.0, 112.0), rng.randi(), rng.randi_range(7, 12))
-		body.orbit_radius = distance
-		body.orbit_angle = angle
-		body.parent_id = "%s_star" % prefix
+		var body: PlanetData = null
+		for attempt in 16:
+			var angle := rng.randf() * TAU
+			var distance := rng.randf_range(330.0, 780.0)
+			var pos := star_pos + Vector2.from_angle(angle) * distance
+			var radius := rng.randf_range(58.0, 112.0)
+			if not _position_clear_of(pos, radius, placed):
+				continue
+			var resource_id := _random_resource(rng)
+			body = _make_planet("%s_planet_%d" % [prefix, index], _random_name(rng), resource_id, pos, radius, rng.randi(), rng.randi_range(7, 12))
+			body.orbit_radius = distance
+			body.orbit_angle = angle
+			body.parent_id = "%s_star" % prefix
+			break
+		if body == null:
+			continue
 		_store_body(body)
+		placed.append(body)
 		if index == 0 and rng.randf() < 0.65:
-			var moon_resource := _moon_resource(resource_id)
-			var moon_pos := pos + Vector2.from_angle(angle + 1.4) * rng.randf_range(150.0, 210.0)
-			var moon := _make_planet("%s_moon" % prefix, "%s의 위성" % body.display_name, moon_resource, moon_pos, body.radius * 0.42, rng.randi(), 5)
-			moon.body_type = "moon"
-			moon.parent_id = body.id
-			moon.gravity_scale = 0.45
-			_store_body(moon)
+			var moon_resource := _moon_resource(String(body.resource_id))
+			var moon_radius: float = body.radius * 0.42
+			# 위성도 모행성뿐 아니라 형제 행성·항성·이웃 청크 천체와 겹치지 않게 배치한다.
+			for attempt in 12:
+				var moon_angle: float = body.orbit_angle + 1.4 + rng.randf_range(-0.6, 0.6)
+				var moon_distance: float = body.radius + moon_radius + rng.randf_range(36.0, 96.0)
+				var moon_pos: Vector2 = body.space_position + Vector2.from_angle(moon_angle) * moon_distance
+				if not _position_clear_of(moon_pos, moon_radius, placed):
+					continue
+				var moon := _make_planet("%s_moon" % prefix, "%s의 위성" % body.display_name, moon_resource, moon_pos, moon_radius, rng.randi(), 5)
+				moon.body_type = "moon"
+				moon.parent_id = body.id
+				moon.gravity_scale = 0.45
+				_store_body(moon)
+				placed.append(moon)
+				break
 	if rng.randf() < 0.55:
 		_store_body(_make_nebula("%s_nebula" % prefix, _random_name(rng), _random_position(center, 300.0, rng), rng.randf_range(240.0, 390.0), rng.randi()))
+
+
+## M8.2: 겹침 검사에 쓸 이미 저장된 천체 목록(전 청크+시작 지역).
+func _clearance_bodies() -> Array:
+	var all: Array = []
+	for chunk_bodies in _chunks.values():
+		for body in chunk_bodies:
+			all.append(body)
+	return all
+
+
+## 후보 위치가 배치된 천체들과 반지름 합+여유 이상 떨어져 있는지 검사한다.
+func _position_clear_of(pos: Vector2, radius: float, placed: Array) -> bool:
+	for other in placed:
+		var min_dist: float = radius + float(other.radius) + 24.0
+		if pos.distance_to(other.space_position) < min_dist:
+			return false
+	return true
 
 
 func _generate_cluster(coord: Vector2i, center: Vector2, prefix: String, rng: RandomNumberGenerator) -> void:
@@ -236,9 +284,21 @@ func _generate_meteor_field(coord: Vector2i, center: Vector2, prefix: String, rn
 
 
 func _generate_rogue_planets(coord: Vector2i, center: Vector2, prefix: String, rng: RandomNumberGenerator) -> void:
+	# M8.2: 로그 행성끼리 겹쳐 생성되지 않게 배치 여유를 검사한다.
+	var placed: Array = _clearance_bodies()
 	for index in rng.randi_range(1, 3):
 		var resource_id := _random_resource(rng)
-		_store_body(_make_planet("%s_rogue_%d" % [prefix, index], _random_name(rng), resource_id, _random_position(center, 300.0, rng), rng.randf_range(62.0, 125.0), rng.randi(), rng.randi_range(8, 13)))
+		var body: PlanetData = null
+		for attempt in 16:
+			var pos := _random_position(center, 300.0, rng)
+			var radius := rng.randf_range(62.0, 125.0)
+			if not _position_clear_of(pos, radius, placed):
+				continue
+			body = _make_planet("%s_rogue_%d" % [prefix, index], _random_name(rng), resource_id, pos, radius, rng.randi(), rng.randi_range(8, 13))
+			break
+		if body != null:
+			_store_body(body)
+			placed.append(body)
 	if rng.randf() < 0.5:
 		_store_body(_make_derelict("%s_derelict" % prefix, "폐우주선 %s" % _random_name(rng), _random_position(center, 240.0, rng), rng.randi()))
 
@@ -257,6 +317,10 @@ func _generate_empty_region(coord: Vector2i, center: Vector2, prefix: String, rn
 
 
 func _maybe_spawn_emergency(player_position: Vector2, forward: Vector2, needs: Dictionary) -> String:
+	# M8: 기본 모드에서는 위기 자원을 자동 생성하지 않는다.
+	# assisted_mode(테스트·접근성용)에서만 이전 M7 동작을 그대로 사용한다.
+	if not assisted_mode and not bool(needs.get("assisted_mode", false)):
+		return ""
 	if forward.length_squared() < 0.0001 or _emergency_cooldown > 0.0:
 		return ""
 	var resource_id := _needed_resource(needs)

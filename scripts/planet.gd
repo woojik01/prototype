@@ -157,8 +157,10 @@ func _draw() -> void:
 			_draw_landmark(landmark)
 	draw_arc(Vector2.ZERO, r, 0.0, TAU, 128, Color(data.surface_color.darkened(0.42), 0.72), 4.0 * inverse_zoom)
 	draw_arc(Vector2.ZERO, r - 1.5 * inverse_zoom, 0.0, TAU, 128, Color(data.surface_color2, 0.72), 1.6 * inverse_zoom)
-	draw_arc(Vector2.ZERO, r * 1.035, 0.0, TAU, 128, Color(data.atmosphere_color, 0.07), 10.0 * inverse_zoom)
-	draw_arc(Vector2.ZERO, r * 1.065, 0.0, TAU, 128, Color(data.atmosphere_color, 0.38), 1.4 * inverse_zoom)
+	# M8.2: 두꺼운 대기권 링 두 개가 행성 바깥에 "겹친 원"처럼 보이던 것을
+	# 얇은 단일 헤일로로 정리한다.
+	draw_arc(Vector2.ZERO, r * 1.03, 0.0, TAU, 128, Color(data.atmosphere_color, 0.10), 5.0 * inverse_zoom)
+	draw_arc(Vector2.ZERO, r * 1.045, 0.0, TAU, 128, Color(data.atmosphere_color, 0.30), 1.2 * inverse_zoom)
 
 
 func _draw_comet_tail(r: float) -> void:

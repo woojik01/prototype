@@ -13,7 +13,7 @@ var _feedback_time := 0.0
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(760, 124)
+	custom_minimum_size = Vector2(760, 98)
 	focus_mode = Control.FOCUS_NONE
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	flat = true
@@ -77,45 +77,60 @@ func _draw() -> void:
 		card_style.set_border_width_all(2)
 	draw_style_box(card_style, Rect2(Vector2.ZERO, size))
 	_draw_key_badge()
-	ResourceIcons.draw_resource(self, Vector2(66, 40), String(_data["resource_id"]), resource_color, 3.0)
-	UIStyle.draw_text(self, _font, Vector2(96, 28), "%s ×%d" % [_data["resource_name"], int(_data["resource_amount"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, resource_color.lightened(0.15))
+	ResourceIcons.draw_resource(self, Vector2(64, 32), String(_data["resource_id"]), resource_color, 2.8)
+	UIStyle.draw_text(self, _font, Vector2(94, 23), "%s ×%d" % [_data["resource_name"], int(_data["resource_amount"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, resource_color.lightened(0.15))
 	var held_color := Color(1.0, 0.42, 0.42) if material_missing else UIStyle.MUTED_TEXT
-	UIStyle.draw_text(self, _font, Vector2(96, 51), "보유 %d" % int(_data["resource_count"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, held_color)
+	UIStyle.draw_text(self, _font, Vector2(94, 44), "보유 %d" % int(_data["resource_count"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, held_color)
 	if material_missing:
-		_draw_badge(Rect2(96, 62, 82, 18), "재료 부족", Color(0.42, 0.10, 0.15, 0.92), Color(1.0, 0.58, 0.58))
+		_draw_badge(Rect2(94, 52, 82, 18), "재료 부족", Color(0.42, 0.10, 0.15, 0.92), Color(1.0, 0.58, 0.58))
 	_draw_arrow(result_color)
-	ResourceIcons.draw_result(self, Vector2(292, 40), String(_data["stat_id"]), result_color, 1.15)
-	UIStyle.draw_text(self, _font, Vector2(322, 27), String(_data["stat_label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, result_color.lightened(0.15))
+	ResourceIcons.draw_result(self, Vector2(288, 34), String(_data["stat_id"]), result_color, 1.05)
+	UIStyle.draw_text(self, _font, Vector2(318, 21), String(_data["stat_label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, result_color.lightened(0.15))
 	var requested := float(_data["requested"])
 	var actual := float(_data["actual"])
 	var recovery_text := "+%d" % int(round(requested))
-	_draw_bold_text(Vector2(322, 57), recovery_text, 26, result_color.lightened(0.18))
+	_draw_bold_text(Vector2(318, 50), recovery_text, 24, result_color.lightened(0.18))
 	if actual + 0.001 < requested:
-		var recovery_width := _font.get_string_size(recovery_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
-		var actual_text := "(실제 +%d)" % int(round(actual))
-		UIStyle.draw_text(self, _font, Vector2(322 + recovery_width + 10, 57), actual_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UIStyle.MUTED_TEXT)
+		var recovery_width := _font.get_string_size(recovery_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+		# M8.2: "(실제 +3)"만으로는 최대치 초과분 낭비가 와닿지 않아,
+		# 버려지는 회복량을 명시한 경고 문구로 바꾼다.
+		var wasted := int(round(requested - actual))
+		var actual_text := "(실제 +%d · %d 낭비)" % [int(round(actual)), wasted]
+		UIStyle.draw_text(self, _font, Vector2(318 + recovery_width + 10, 50), actual_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.78, 0.46))
 	if gauge_full:
-		_draw_badge(Rect2(w - 112, 12, 96, 20), "가득 참", Color(0.30, 0.32, 0.38, 0.94), UIStyle.MUTED_TEXT)
+		_draw_badge(Rect2(w - 108, 10, 92, 18), "가득 참", Color(0.30, 0.32, 0.38, 0.94), UIStyle.MUTED_TEXT)
+	_draw_reason_badge(w)
 	_draw_mini_gauge(w, result_color, material_missing)
 
 
 func _draw_key_badge() -> void:
-	var rect := Rect2(16, 16, 28, 28)
+	var rect := Rect2(16, 12, 26, 26)
 	UIStyle.draw_panel(self, rect, 8, Color(0.10, 0.17, 0.28, 0.96), Color(0.72, 0.82, 0.95, 0.38))
-	UIStyle.draw_text(self, _font, rect.position + Vector2(0, 19), str(recipe_index + 1), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 14, UIStyle.TEXT_COLOR)
+	UIStyle.draw_text(self, _font, rect.position + Vector2(0, 18), str(recipe_index + 1), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13, UIStyle.TEXT_COLOR)
 
 
 func _draw_arrow(color: Color) -> void:
-	var start := Vector2(210, 40)
-	var end := Vector2(250, 40)
+	var start := Vector2(208, 34)
+	var end := Vector2(246, 34)
 	draw_line(start, end, color, 4.0)
 	draw_colored_polygon(PackedVector2Array([
 		end, end - Vector2(13, -8), end - Vector2(13, 8),
 	]), color)
 
 
+## 재료 부족·가득 참과 구분되는 진행 조건 안내(아르고 조사·해독기·착륙·채굴 등).
+func _draw_reason_badge(w: float) -> void:
+	var reason := String(_data.get("reason", ""))
+	if reason.is_empty():
+		return
+	if reason == "재료 부족" or reason == "게이지 가득 참":
+		return
+	var badge_rect := Rect2(w - 336.0, 58.0, 320.0, 18.0)
+	_draw_badge(badge_rect, reason, Color(0.24, 0.13, 0.06, 0.92), Color(1.0, 0.78, 0.46))
+
+
 func _draw_mini_gauge(w: float, color: Color, material_missing: bool) -> void:
-	var gauge := Rect2(96, 92, maxf(220.0, w - 286.0), 14)
+	var gauge := Rect2(94, 80, maxf(220.0, w - 286.0), 12)
 	UIStyle.draw_panel(self, gauge, 7, Color(0.07, 0.11, 0.18, 0.94), Color(0.72, 0.82, 0.95, 0.20))
 	var current := float(_data["current"])
 	var maximum := maxf(float(_data["maximum"]), 0.001)
@@ -135,7 +150,7 @@ func _draw_mini_gauge(w: float, color: Color, material_missing: bool) -> void:
 		var preview_rect := Rect2(gauge.position + Vector2(current_width, 0), Vector2(preview_width, gauge.size.y))
 		UIStyle.draw_panel(self, preview_rect, 7, preview_color, Color(color.lightened(0.50), 0.35 + pulse * 0.45))
 	var after_text := "%d → %d" % [int(round(current)), int(round(after))]
-	UIStyle.draw_text(self, _font, Vector2(gauge.end.x + 16, gauge.position.y + 12), after_text, HORIZONTAL_ALIGNMENT_LEFT, 170, 16, UIStyle.TEXT_COLOR if not material_missing else UIStyle.MUTED_TEXT)
+	UIStyle.draw_text(self, _font, Vector2(gauge.end.x + 16, gauge.position.y + 11), after_text, HORIZONTAL_ALIGNMENT_LEFT, 170, 15, UIStyle.TEXT_COLOR if not material_missing else UIStyle.MUTED_TEXT)
 
 
 func _draw_bold_text(at: Vector2, text_value: String, font_size: int, color: Color) -> void:

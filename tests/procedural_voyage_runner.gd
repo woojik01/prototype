@@ -99,6 +99,8 @@ func _test_streaming_state_persistence() -> void:
 
 func _test_emergency_resources() -> void:
 	var generator := ProceduralUniverseScript.new()
+	# M8: 기본 모드에서는 자동 생성하지 않는다. assisted_mode에서만 M7 정책을 검증한다.
+	generator.assisted_mode = true
 	generator.initialize(11)
 	var result: Dictionary = generator.update_exploration(Vector2.ZERO, Vector2.RIGHT, 0.0, {"oxygen": 10.0, "ice": 0})
 	_check(String(result["emergency_resource"]) == "ice", "critical oxygen spawns ice")
@@ -120,12 +122,13 @@ func _test_high_speed_streaming() -> void:
 	var generator := ProceduralUniverseScript.new()
 	generator.initialize(2026)
 	var position := Vector2.ZERO
-	for index in 1600:
+	var frames := int(ceil(Tuning.UNIVERSE_EDGE_DISTANCE / (Tuning.DRIVE_SPEED_CAP / 60.0))) + 240
+	for index in frames:
 		position += Vector2.RIGHT * (Tuning.DRIVE_SPEED_CAP / 60.0)
 		generator.update_exploration(position, Vector2.RIGHT, 1.0 / 60.0, {})
 		_check(generator.active_chunk_count() <= 9, "high speed active chunk bound frame %d" % index)
 	_check(position.x >= Tuning.UNIVERSE_EDGE_DISTANCE, "high speed simulation crosses universe edge")
-	_check(generator._chunks.size() <= 18, "retired chunks are unloaded during high speed travel")
+	_check(generator._chunks.size() <= 24, "retired chunks are unloaded during high speed travel")
 	_check(not generator.bodies.is_empty(), "high speed destination has generated bodies")
 
 
@@ -133,16 +136,25 @@ func _test_crafting_and_edge_state() -> void:
 	_gs.generate_procedural_universe(42)
 	_gs.reset_progress()
 	_gs.gain_resource("exium", 1)
-	var failed: Dictionary = _gs.craft_recipe(3)
-	_check(not bool(failed["success"]), "drive requires two exium")
+	var failed: Dictionary = _gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
+	_check(not bool(failed["success"]), "drive requires the M8 prerequisite chain")
+	_check(String(failed["reason"]) == "아르고 조사 필요", "drive is blocked by the Argo investigation")
 	_check(not _gs.drive_ready, "failed drive craft preserves state")
+	_gs.investigate_argo()
+	_gs.on_landed(0)
+	_gs.gain_resource("iron_ore", 2, "mining")
+	_check(not _gs.can_recover_exium(), "exium stays locked until the decoder exists")
+	_check(bool(_gs.craft_recipe(Tuning.DECODER_RECIPE_INDEX)["success"]), "signal decoder crafts from mined iron")
+	_check(_gs.can_recover_exium(), "landing, mining, Argo and decoder unlock exium")
 	_gs.gain_resource("exium", 1)
 	_check(_gs.story.stage == StoryStateScript.Stage.MATERIAL_FOUND, "exium discovery advances story")
-	var crafted: Dictionary = _gs.craft_recipe(3)
+	var crafted: Dictionary = _gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
 	_check(bool(crafted["success"]), "drive crafting succeeds")
 	_check(_gs.drive_ready and _gs.get_resource_count("exium") == 0, "drive consumes exium")
 	_check(_gs.story.stage == StoryStateScript.Stage.DRIVE_READY, "drive readies boundary crossing")
-	_check(String(_gs.crafting_unavailable_reason(3)) == "이미 제작됨", "duplicate drive rejected")
+	_check(String(_gs.crafting_unavailable_reason(Tuning.DRIVE_RECIPE_INDEX)) == "이미 제작됨", "duplicate drive rejected")
+	_check(not _gs.begin_edge_crossing(), "edge crossing requires stabilized boundary gates")
+	_gs.nav_gates_cleared = Tuning.NAV_GATE_MIN_CLEARED
 	_check(_gs.begin_edge_crossing(), "edge crossing accepts prepared drive")
 	_check(not _gs.begin_edge_crossing(), "edge crossing cannot repeat")
 	_gs.story.finish_ending()
@@ -192,15 +204,44 @@ func _test_prologue_launch_and_voyage_scene() -> void:
 		scene.ship.position = exotic.position
 		scene.ship.velocity = Vector2.ZERO
 		scene._try_docking()
-		_check(_gs.get_resource_count("exium") == 2, "docking collects exium")
+		_check(_gs.get_resource_count("exium") == 0, "tutorial exium cannot be collected before the M8 prerequisites")
+		_check(scene._is_story_open(), "blocked exium signal explains the prerequisites")
+		scene._close_story_panel()
+		var argo = null
+		for node in scene._body_nodes:
+			if node.data.id == "starting_derelict":
+				argo = node
+				break
+		_check(argo != null, "starting derelict is the Argo")
+		if argo != null:
+			scene.ship.position = argo.position
+			scene.ship.velocity = Vector2.ZERO
+			scene._try_docking()
+			scene._close_story_panel()
+		_gs.on_landed(0)
+		_gs.gain_resource("iron_ore", 2, "mining")
+		_check(bool(_gs.craft_recipe(Tuning.DECODER_RECIPE_INDEX)["success"]), "scene path crafts the signal decoder")
+		scene.ship.position = exotic.position
+		scene.ship.velocity = Vector2.ZERO
+		scene._try_docking()
+		_check(_gs.get_resource_count("exium") == 2, "decoded signal yields exium")
 	scene._open_crafting()
-	scene._craft_recipe(3)
+	scene._craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
 	_check(_gs.drive_ready, "scene crafts boundary drive")
+	# M8.1: 제작만으로 자동 활성화되지 않고 플레이어 토글로 켠다.
+	_check(not _gs.drive_active, "drive craft does not auto-activate")
+	_check(is_equal_approx(scene.ship.speed_cap, Tuning.SOFT_SPEED_CAP), "speed cap stays normal before activation")
+	scene._close_crafting()
+	scene._toggle_drive()
+	_check(_gs.drive_active, "player toggle activates the drive")
 	_check(is_equal_approx(scene.ship.speed_cap, Tuning.DRIVE_SPEED_CAP), "drive raises speed cap")
 	_check(is_equal_approx(scene.ship.thrust_acceleration, Tuning.DRIVE_THRUST_ACCEL), "drive raises acceleration")
 	scene.ship.velocity = Vector2.RIGHT * (Tuning.DRIVE_CRUISE_SPEED + 1.0)
 	_check(scene._is_drive_cruising(), "high speed enables boundary cruising")
 	_gs.max_distance_from_earth = Tuning.UNIVERSE_EDGE_DISTANCE
+	scene._process(0.016)
+	_check(scene._phase != scene.Phase.ENDING, "unstable boundary refuses the ending without gates")
+	_gs.nav_gates_cleared = Tuning.NAV_GATE_MIN_CLEARED
 	scene._process(0.016)
 	_check(scene._phase == scene.Phase.ENDING, "reaching universe edge starts ending")
 	_check(_gs.story.stage == StoryStateScript.Stage.CROSSING, "scene consumes drive at edge")

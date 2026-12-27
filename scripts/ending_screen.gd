@@ -3,6 +3,8 @@ extends Control
 signal whiteout_reached
 
 var elapsed := 0.0
+## M8: 엔딩에서 보여주는 런 요약(로컬 계산, 전송 없음).
+var summary_text := ""
 var _active := false
 var _whiteout_emitted := false
 var _finished := false
@@ -31,6 +33,7 @@ func start() -> void:
 
 
 func reset() -> void:
+	summary_text = ""
 	_active = false
 	elapsed = 0.0
 	_whiteout_emitted = false
@@ -67,6 +70,8 @@ func _draw() -> void:
 	_draw_centered("우주 끝: 도달", viewport_size, 0.40 + 0.110, 20, Tuning.STORY_ENDING_FIRST_LINE_TIME + Tuning.STORY_ENDING_LINE_INTERVAL * 2.0, line_color)
 	_draw_centered("EDGEWARD", viewport_size, 0.64, 36, Tuning.STORY_ENDING_TITLE_TIME, Color(0.08, 0.11, 0.16))
 	_draw_centered("확장판에서 계속", viewport_size, 0.64 + 0.065, 18, Tuning.STORY_ENDING_TITLE_TIME + 0.5, Color(0.30, 0.35, 0.42))
+	if not summary_text.is_empty():
+		_draw_centered(summary_text, viewport_size, 0.80, 14, Tuning.STORY_ENDING_TITLE_TIME + 0.4, Color(0.34, 0.38, 0.45))
 	if _finished:
 		_draw_centered("R: 프로토타입 재시작", viewport_size, 0.94, 13, Tuning.STORY_ENDING_RESTART_TIME, Color(0.42, 0.46, 0.52))
 

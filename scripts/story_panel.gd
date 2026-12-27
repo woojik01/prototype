@@ -26,7 +26,8 @@ func _build() -> void:
 	system_font.allow_system_fallback = true
 	_font = system_font
 	var dim := ColorRect.new()
-	dim.color = Color(0.004, 0.008, 0.020, 0.82)
+	# M8.2: 뒤쪽 HUD가 희미하게 비쳐 "이전 대사 잔상"처럼 보이던 문제를 줄인다.
+	dim.color = Color(0.004, 0.008, 0.020, 0.94)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -50,7 +51,8 @@ func _build() -> void:
 	_title = UIStyle.make_label("", _font, 28)
 	box.add_child(_title)
 	_body = UIStyle.make_label("", _font, 19)
-	_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# M8.2: 한글 단어 중간 줄바꿈 방지.
+	_body.autowrap_mode = TextServer.AUTOWRAP_WORD
 	_body.custom_minimum_size = Vector2(650, 0)
 	_body.add_theme_constant_override("line_spacing", 8)
 	box.add_child(_body)

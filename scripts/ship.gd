@@ -26,6 +26,8 @@ var thrust_power := 0.0            # 실제 추진 출력 0..1 (화염/연료 �
 var speed_cap := Tuning.SOFT_SPEED_CAP
 var thrust_acceleration := Tuning.THRUST_ACCEL
 var fuel_burn_rate := Tuning.FUEL_BURN_RATE
+# M8.1: 소프트 캡 감쇠율. 고속 드라이브 OFF 전환 구간에서만 완만한 값으로 바뀐다.
+var cap_pull_rate := Tuning.SOFT_CAP_PULL
 
 var _flame_time := 0.0
 
@@ -45,6 +47,7 @@ func reset(start_position: Vector2) -> void:
 	speed_cap = Tuning.SOFT_SPEED_CAP
 	thrust_acceleration = Tuning.THRUST_ACCEL
 	fuel_burn_rate = Tuning.FUEL_BURN_RATE
+	cap_pull_rate = Tuning.SOFT_CAP_PULL
 	_flame_time = 0.0
 	queue_redraw()
 
@@ -77,7 +80,7 @@ func integrate(delta: float) -> void:
 	# 소프트 최대 속도: 캡을 부드럽게 넘지 않게 감쇠.
 	var speed := velocity.length()
 	if speed > speed_cap:
-		var capped := lerpf(speed, speed_cap, 1.0 - exp(-Tuning.SOFT_CAP_PULL * delta))
+		var capped := lerpf(speed, speed_cap, 1.0 - exp(-cap_pull_rate * delta))
 		velocity = velocity.normalized() * capped
 	if thrusting:
 		_flame_time += delta
@@ -107,21 +110,27 @@ static func rotate_toward_angle(from: float, to: float, max_step: float) -> floa
 func _apply_thrust(delta: float) -> void:
 	var dir := Vector2.ZERO
 	var want := false
+	# M8: 연료가 완전히 바닥나도 잔여 전력으로 아주 느리게는 움직일 수 있다.
+	# (연료 고갈이 곧 진행 불가 상태가 되지 않도록)
+	var output := 1.0
+	if fuel <= 0.0:
+		output = Tuning.EMPTY_TANK_THRUST_RATIO
 	if braking and velocity.length() > Tuning.BRAKE_STOP_SPEED and fuel > 0.0:
 		var misalign := absf(wrapf(heading - (velocity.angle() + PI), -PI, PI))
 		if cos(misalign) >= Tuning.BRAKE_ALIGN_COS:
 			dir = Vector2.from_angle(heading)
 			want = true
-	elif stick_input.length_squared() > 0.0001 and fuel > 0.0:
+	elif stick_input.length_squared() > 0.0001:
 		var ang_diff := absf(wrapf(stick_input.angle() - heading, -PI, PI))
 		var factor := clampf(cos(ang_diff), 0.0, 1.0)
 		if factor > 0.01:
 			dir = Vector2.from_angle(heading) * (factor * stick_input.length())
 			want = true
 	if want:
-		velocity += dir * thrust_acceleration * delta
-		thrust_power = clampf(dir.length(), 0.0, 1.0)
-		fuel = maxf(fuel - fuel_burn_rate * thrust_power * delta, 0.0)
+		velocity += dir * thrust_acceleration * output * delta
+		thrust_power = clampf(dir.length() * output, 0.0, 1.0)
+		if fuel > 0.0:
+			fuel = maxf(fuel - fuel_burn_rate * thrust_power * delta, 0.0)
 	thrusting = thrust_power > 0.01
 
 

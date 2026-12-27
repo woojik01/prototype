@@ -115,7 +115,7 @@ func _complete_current_node() -> void:
 	var game_state = _get_game_state()
 	if game_state != null:
 		game_state.set_resource_node_remaining(finished_node.planet_id, finished_node.node_index, left)
-		game_state.gain_resource(collected_id, 1)
+		game_state.gain_resource(collected_id, 1, "mining")
 	progress = 0.0
 	resource_collected.emit(finished_node, collected_id)
 	if finished_node.is_depleted():

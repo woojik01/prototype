@@ -167,7 +167,7 @@ func kind_text() -> String:
 		"cluster":
 			return "성단"
 		"exotic_matter":
-			return "미지 물질 · 엑시움"
+			return "엑시움 신호"
 		"meteor":
 			return "자원 운석"
 		"cache":
@@ -175,7 +175,7 @@ func kind_text() -> String:
 		"moon":
 			return "위성"
 		"comet":
-			return "혜성 · 산소 소모 빠름"
+			return "혜성"
 		"derelict":
 			return "폐우주선"
 		"asteroid":
@@ -190,6 +190,22 @@ func kind_text() -> String:
 					return "메탄 행성"
 				_:
 					return "철광석 행성"
+
+
+## HUD에 표시하는 "이름 · 종류" 문구. 이름에 종류가 이미 포함되어 있으면
+## 중복 표기("소행성 · 소행성", "폐우주선 아르고 · 폐우주선")를 제거한다.
+func label_text() -> String:
+	var kind := kind_text()
+	if kind.is_empty():
+		return display_name
+	if display_name.contains(kind) or kind.contains(display_name):
+		return display_name
+	# 종류 문구의 단어 중 하나라도 이름에 포함되어 있으면(예: "엑시움 신호" ↔
+	# "경계 신호 · 엑시움") 같은 대상을 두 번 설명하는 것이므로 종류를 생략한다.
+	for token in kind.replace(" · ", " ").split(" ", false):
+		if token.length() >= 2 and display_name.contains(token):
+			return display_name
+	return "%s · %s" % [display_name, kind]
 
 
 func advance_comet(delta: float) -> Vector2:

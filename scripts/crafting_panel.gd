@@ -11,6 +11,7 @@ const CraftingCardScript = preload("res://scripts/crafting_card.gd")
 var _font: Font
 var _rows: Array[Button] = []
 var _feedback_label: Label
+var _objective_label: Label
 var _built := false
 
 
@@ -50,10 +51,15 @@ func _build() -> void:
 	panel.add_theme_stylebox_override("panel", UIStyle.panel_style(18, Color(0.025, 0.045, 0.10, 0.96)))
 	center.add_child(panel)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
+	box.add_theme_constant_override("separation", 6)
 	panel.add_child(box)
-	var title := UIStyle.make_label("제작", _font, 24)
+	var title := UIStyle.make_label("제작", _font, 22)
 	box.add_child(title)
+	# M8: 지금 무엇이 막고 있는지 패널 안에서 바로 보여준다.
+	_objective_label = UIStyle.make_label("", _font, 15)
+	_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_objective_label.custom_minimum_size = Vector2(760, 0)
+	box.add_child(_objective_label)
 	for i in Tuning.CRAFTING_RECIPES.size():
 		var row := CraftingCardScript.new()
 		box.add_child(row)
@@ -98,6 +104,9 @@ func show_feedback(message: String) -> void:
 func refresh() -> void:
 	if not _built or _font == null:
 		return
+	if _objective_label != null:
+		_objective_label.text = _objective_text()
+		_objective_label.add_theme_color_override("font_color", UIStyle.MUTED_TEXT if GameState.drive_ready else Color(0.92, 0.82, 0.55))
 	for i in _rows.size():
 		var recipe: Dictionary = Tuning.CRAFTING_RECIPES[i]
 		var resource_id := String(recipe["resource_id"])
@@ -133,6 +142,19 @@ func refresh() -> void:
 		})
 
 
+## 제작 패널 상단의 다음 목표 / 미충족 조건 안내.
+## M8.1: 드라이브는 "제작됨"과 "현재 가동 중"을 혼동하지 않게 상태 문구를 함께 보여준다.
+func _objective_text() -> String:
+	if GameState.drive_ready:
+		return "드라이브 상태 · %s
+다음 목표 · %s" % [GameState.drive_status_text(), GameState.next_objective()]
+	var blocked := GameState.unmet_requirement_text()
+	if blocked.is_empty():
+		return "다음 목표 · %s" % GameState.next_objective()
+	return "다음 목표 · %s
+미충족 · %s" % [GameState.next_objective(), blocked]
+
+
 func _stat_color(stat_id: String) -> Color:
 	match stat_id:
 		"oxygen":
@@ -141,6 +163,8 @@ func _stat_color(stat_id: String) -> Color:
 			return Color(0.35, 0.62, 0.88)
 		"hull":
 			return Color(0.42, 0.76, 0.55)
+		"decoder":
+			return Color(0.55, 0.82, 1.0)
 		"drive":
 			return Color(0.72, 0.42, 1.0)
 		_:

@@ -46,6 +46,11 @@ static func draw_result(canvas: CanvasItem, at: Vector2, stat_id: String, color:
 			canvas.draw_arc(at, 14.0 * s, 0.0, TAU, 32, color, maxf(1.5, 2.0 * s))
 			canvas.draw_circle(at + Vector2(5, -5) * s, 4.0 * s, color.lightened(0.35))
 			canvas.draw_circle(at + Vector2(-6, 5) * s, 3.0 * s, Color(color.lightened(0.20), 0.75))
+		"decoder":
+			canvas.draw_arc(at, 14.0 * s, 0.0, TAU, 32, color, maxf(1.5, 2.0 * s))
+			canvas.draw_arc(at, 6.0 * s, 0.0, TAU, 20, Color(color, 0.55), maxf(1.0, 1.5 * s))
+			canvas.draw_line(at + Vector2(-13, 9) * s, at + Vector2(13, -9) * s, color.lightened(0.25), maxf(1.0, 1.6 * s))
+			canvas.draw_circle(at + Vector2(0, 0) * s, 3.0 * s, color.lightened(0.45))
 		"drive":
 			canvas.draw_arc(at, 14.0 * s, 0.0, TAU, 32, color, maxf(1.5, 2.0 * s))
 			canvas.draw_arc(at, 8.0 * s, 0.0, TAU, 24, Color(color, 0.55), maxf(1.0, 1.5 * s))

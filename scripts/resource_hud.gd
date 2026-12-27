@@ -5,7 +5,9 @@ const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const UIStyle = preload("res://scripts/ui_style.gd")
 const ResourceIcons = preload("res://scripts/resource_icons.gd")
 
-var panel_offset := Vector2(16, 190)
+# M8.2: 우주 씬 좌측 상태 패널(높이 206+여백) 아래로 내려 "지구 통신" 문구를
+# 가리지 않게 한다. 행성 씬은 자체 offset(16,242)을 사용한다.
+var panel_offset := Vector2(16, 222)
 var active_resource_id := ""
 
 var _font: Font
@@ -60,20 +62,27 @@ func _on_resource_counts_changed() -> void:
 func _draw() -> void:
 	if _font == null:
 		return
+	# M8.2: 엑시움은 실제로 알게 된 뒤(해독기 제작·신호 조우·획득)에만 표시해
+	# 처음부터 미지 물질 이름을 노출하는 스포일러를 막는다.
+	var visible_ids: Array = []
+	for resource_id in ResourceCatalogScript.IDS:
+		if resource_id == ResourceCatalogScript.EXIUM and not GameState.exium_revealed():
+			continue
+		visible_ids.append(resource_id)
 	var widest_name := 0.0
 	var widest_count := 0.0
-	for resource_id in ResourceCatalogScript.IDS:
+	for resource_id in visible_ids:
 		var info := ResourceCatalogScript.definition(resource_id)
 		widest_name = maxf(widest_name, _font.get_string_size(info["display_name"], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x)
 		var count_text := str(int(GameState.resource_counts.get(resource_id, 0)))
 		widest_count = maxf(widest_count, _font.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x)
 	var count_width := maxf(42.0, widest_count + 6.0)
 	var panel_width := maxf(widest_name + count_width + 38.0, 164.0)
-	var panel_size := Vector2(panel_width, 56 + ResourceCatalogScript.IDS.size() * 23)
+	var panel_size := Vector2(panel_width, 56 + visible_ids.size() * 23)
 	UIStyle.draw_panel(self, Rect2(panel_offset, panel_size), 14)
 	UIStyle.draw_text(self, _font, panel_offset + Vector2(12, 20), "자원", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UIStyle.MUTED_TEXT)
-	for i in ResourceCatalogScript.IDS.size():
-		var resource_id: String = ResourceCatalogScript.IDS[i]
+	for i in visible_ids.size():
+		var resource_id: String = visible_ids[i]
 		var info := ResourceCatalogScript.definition(resource_id)
 		var active := resource_id == active_resource_id
 		var color: Color = info["color"]
