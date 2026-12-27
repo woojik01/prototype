@@ -23,6 +23,9 @@ var control_enabled := true
 var braking := false               # 브레이크: 기수를 속도 반대 방향으로 돌려 감속
 var stick_input := Vector2.ZERO    # 목표 방향 + 추진 세기 (데드존 적용됨)
 var thrust_power := 0.0            # 실제 추진 출력 0..1 (화염/연료 소모 기준)
+var speed_cap := Tuning.SOFT_SPEED_CAP
+var thrust_acceleration := Tuning.THRUST_ACCEL
+var fuel_burn_rate := Tuning.FUEL_BURN_RATE
 
 var _flame_time := 0.0
 
@@ -39,6 +42,9 @@ func reset(start_position: Vector2) -> void:
 	braking = false
 	stick_input = Vector2.ZERO
 	thrust_power = 0.0
+	speed_cap = Tuning.SOFT_SPEED_CAP
+	thrust_acceleration = Tuning.THRUST_ACCEL
+	fuel_burn_rate = Tuning.FUEL_BURN_RATE
 	_flame_time = 0.0
 	queue_redraw()
 
@@ -70,8 +76,8 @@ func integrate(delta: float) -> void:
 	rotation = heading
 	# 소프트 최대 속도: 캡을 부드럽게 넘지 않게 감쇠.
 	var speed := velocity.length()
-	if speed > Tuning.SOFT_SPEED_CAP:
-		var capped := lerpf(speed, Tuning.SOFT_SPEED_CAP, 1.0 - exp(-Tuning.SOFT_CAP_PULL * delta))
+	if speed > speed_cap:
+		var capped := lerpf(speed, speed_cap, 1.0 - exp(-Tuning.SOFT_CAP_PULL * delta))
 		velocity = velocity.normalized() * capped
 	if thrusting:
 		_flame_time += delta
@@ -113,9 +119,9 @@ func _apply_thrust(delta: float) -> void:
 			dir = Vector2.from_angle(heading) * (factor * stick_input.length())
 			want = true
 	if want:
-		velocity += dir * Tuning.THRUST_ACCEL * delta
+		velocity += dir * thrust_acceleration * delta
 		thrust_power = clampf(dir.length(), 0.0, 1.0)
-		fuel = maxf(fuel - Tuning.FUEL_BURN_RATE * thrust_power * delta, 0.0)
+		fuel = maxf(fuel - fuel_burn_rate * thrust_power * delta, 0.0)
 	thrusting = thrust_power > 0.01
 
 

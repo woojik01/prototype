@@ -147,7 +147,7 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_ESCAPE and _is_crafting_open():
 			_close_crafting()
 			get_viewport().set_input_as_handled()
-		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_3:
+		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_4:
 			_craft_recipe(event.keycode - KEY_1)
 			get_viewport().set_input_as_handled()
 

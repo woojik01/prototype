@@ -35,11 +35,12 @@ func _test_cards(panel: Control) -> void:
 	_game_state.gain_resource("ice", 3)
 	_game_state.gain_resource("methane", 3)
 	_game_state.gain_resource("iron_ore", 3)
+	_game_state.gain_resource("exium", 2)
 	_game_state.set_oxygen(92.0)
 	_game_state.fuel = 89.0
 	_game_state.hull = 83.0
 	panel.refresh()
-	_check(panel._rows.size() == 3, "three recipe cards")
+	_check(panel._rows.size() == 4, "four recipe cards")
 	for i in panel._rows.size():
 		_check(panel._rows[i].recipe_index == i, "card key badge index %d" % i)
 		var data: Dictionary = panel._rows[i]._data

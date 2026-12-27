@@ -1,12 +1,12 @@
 ; Engine configuration file.
-; EDGEWARD - M6 경계 신호와 다중 항성계 은하 탐험
+; EDGEWARD - 절차적 우주와 경계 드라이브 항해
 
 config_version=5
 
 [application]
 
 config/name="EDGEWARD"
-run/main_scene="res://scenes/space_scene.tscn"
+run/main_scene="res://scenes/prologue.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 
 [autoload]

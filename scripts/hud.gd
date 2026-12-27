@@ -119,6 +119,8 @@ func _draw() -> void:
 		var notice_rect := Rect2((w - 520.0) * 0.5, 68, 520, 40)
 		UIStyle.draw_panel(self, notice_rect, 14, Color(0.025, 0.045, 0.10, 0.90), Color(0.72, 0.82, 0.95, 0.30))
 		UIStyle.draw_text(self, _font, notice_rect.position + Vector2(0, 26), notice_text, HORIZONTAL_ALIGNMENT_CENTER, notice_rect.size.x, 18)
+	if GameState.procedural_mode:
+		_draw_voyage_status(w)
 	if not show_navigation:
 		return
 	_draw_world_labels(w, h)
@@ -141,6 +143,21 @@ func _draw() -> void:
 	var dock_target := nearest_dockable()
 	if dock_target != null:
 		_draw_docking_prompt(w, h, dock_target, dock_target.position.distance_to(ship.position))
+
+
+func _draw_voyage_status(w: float) -> void:
+	var distance_text := "지구 거리 · %d m" % int(GameState.distance_from_earth)
+	UIStyle.draw_text(self, _font, Vector2(w - 390.0, 76.0), distance_text, HORIZONTAL_ALIGNMENT_RIGHT, 350.0, 16, UIStyle.MUTED_TEXT)
+	if GameState.drive_ready:
+		var speed_text := "경계 드라이브 · %d m/s" % int(ship.velocity.length())
+		UIStyle.draw_text(self, _font, Vector2(w - 390.0, 100.0), speed_text, HORIZONTAL_ALIGNMENT_RIGHT, 350.0, 17, Color(0.72, 0.52, 1.0))
+		var progress := clampf(GameState.distance_from_earth / Tuning.UNIVERSE_EDGE_DISTANCE, 0.0, 1.0)
+		var bar := Rect2(w - 390.0, 110.0, 350.0, 5.0)
+		draw_rect(bar, Color(0.16, 0.12, 0.24, 0.8), true)
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * progress, bar.size.y)), Color(0.72, 0.42, 1.0, 0.9), true)
+	else:
+		var hint := "엑시움 %d · C 키로 경계 드라이브 제작" % GameState.get_resource_count("exium")
+		UIStyle.draw_text(self, _font, Vector2(w - 430.0, 100.0), hint, HORIZONTAL_ALIGNMENT_RIGHT, 390.0, 15, Color(0.72, 0.52, 1.0))
 
 
 func _draw_stat_bar(pos: Vector2, title: String, ratio: float, value: int, color: Color) -> void:
@@ -293,6 +310,13 @@ func _draw_scan_indicator(node: Node2D, dist: float, screen_pos: Vector2, center
 			draw_circle(tip, 3.0, color)
 		"derelict":
 			draw_rect(Rect2(tip - Vector2(5, 4), Vector2(10, 8)), color)
+		"exotic_matter", "cache", "meteor":
+			draw_colored_polygon(PackedVector2Array([
+				tip + Vector2(0, -7), tip + Vector2(6, 0),
+				tip + Vector2(0, 7), tip + Vector2(-6, 0),
+			]), color)
+		"star", "cluster":
+			draw_circle(tip, 5.0, color)
 	var distance_at := tip - dir * 16.0 + Vector2(0.0, float(index % 2) * 14.0)
 	distance_at.x = clampf(distance_at.x, 92.0, w - 92.0)
 	distance_at.y = clampf(distance_at.y, 202.0, h - 150.0)

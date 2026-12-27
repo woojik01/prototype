@@ -64,7 +64,7 @@ func _draw() -> void:
 	var line_color := Color(0.16, 0.20, 0.26)
 	_draw_centered("지구 응답: 없음", viewport_size, 0.40, 20, Tuning.STORY_ENDING_FIRST_LINE_TIME, line_color)
 	_draw_centered("항법 좌표: 없음", viewport_size, 0.40 + 0.055, 20, Tuning.STORY_ENDING_FIRST_LINE_TIME + Tuning.STORY_ENDING_LINE_INTERVAL, line_color)
-	_draw_centered("외부 신호: 수신 중", viewport_size, 0.40 + 0.110, 20, Tuning.STORY_ENDING_FIRST_LINE_TIME + Tuning.STORY_ENDING_LINE_INTERVAL * 2.0, line_color)
+	_draw_centered("우주 끝: 도달", viewport_size, 0.40 + 0.110, 20, Tuning.STORY_ENDING_FIRST_LINE_TIME + Tuning.STORY_ENDING_LINE_INTERVAL * 2.0, line_color)
 	_draw_centered("EDGEWARD", viewport_size, 0.64, 36, Tuning.STORY_ENDING_TITLE_TIME, Color(0.08, 0.11, 0.16))
 	_draw_centered("확장판에서 계속", viewport_size, 0.64 + 0.065, 18, Tuning.STORY_ENDING_TITLE_TIME + 0.5, Color(0.30, 0.35, 0.42))
 	if _finished:
