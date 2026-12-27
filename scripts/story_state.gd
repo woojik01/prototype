@@ -87,6 +87,21 @@ func begin_boundary_crossing(current_system_id: String) -> bool:
 	return true
 
 
+func on_procedural_distance(distance: float) -> void:
+	if distance >= Tuning.EARTH_LINK_ONE_WAY_DISTANCE and earth_link != EarthLink.LOST:
+		earth_link = EarthLink.ONE_WAY
+	elif distance >= Tuning.EARTH_LINK_DELAY_DISTANCE and earth_link == EarthLink.CONNECTED:
+		earth_link = EarthLink.DELAYED
+
+
+func begin_procedural_crossing() -> bool:
+	if stage != Stage.DRIVE_READY or boundary_drive_charges != 1:
+		return false
+	stage = Stage.CROSSING
+	boundary_drive_charges = 0
+	return true
+
+
 func finish_ending() -> void:
 	if stage == Stage.CROSSING:
 		stage = Stage.ENDED

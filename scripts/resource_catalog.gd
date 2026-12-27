@@ -4,7 +4,8 @@ extends RefCounted
 const ICE := "ice"
 const METHANE := "methane"
 const IRON_ORE := "iron_ore"
-const IDS := ["ice", "methane", "iron_ore"]
+const EXIUM := "exium"
+const IDS := ["ice", "methane", "iron_ore", "exium"]
 const DEFINITIONS := {
 	"ice": {
 		"display_name": "얼음",
@@ -17,6 +18,10 @@ const DEFINITIONS := {
 	"iron_ore": {
 		"display_name": "철광석",
 		"color": Color(1.0, 0.55, 0.25),
+	},
+	"exium": {
+		"display_name": "엑시움",
+		"color": Color(0.72, 0.42, 1.0),
 	},
 }
 

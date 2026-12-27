@@ -20,6 +20,16 @@ static func draw_resource(canvas: CanvasItem, at: Vector2, resource_id: String, 
 				at + Vector2(5, 6) * s,
 			]), color)
 			canvas.draw_circle(at + Vector2(1, -1) * s, 2.2 * s, color.lightened(0.45))
+		ResourceCatalogScript.EXIUM:
+			canvas.draw_colored_polygon(PackedVector2Array([
+				at + Vector2(0, -9) * s, at + Vector2(7, -1) * s,
+				at + Vector2(3, 8) * s, at + Vector2(-5, 6) * s,
+				at + Vector2(-8, -2) * s,
+			]), color)
+			canvas.draw_polyline(PackedVector2Array([
+				at + Vector2(0, -9) * s, at + Vector2(0, 5) * s,
+				at + Vector2(7, -1) * s,
+			]), color.lightened(0.45), maxf(1.0, s))
 		_:
 			canvas.draw_colored_polygon(PackedVector2Array([
 				at + Vector2(-7, 6) * s, at + Vector2(-5, -5) * s,
@@ -36,6 +46,13 @@ static func draw_result(canvas: CanvasItem, at: Vector2, stat_id: String, color:
 			canvas.draw_arc(at, 14.0 * s, 0.0, TAU, 32, color, maxf(1.5, 2.0 * s))
 			canvas.draw_circle(at + Vector2(5, -5) * s, 4.0 * s, color.lightened(0.35))
 			canvas.draw_circle(at + Vector2(-6, 5) * s, 3.0 * s, Color(color.lightened(0.20), 0.75))
+		"drive":
+			canvas.draw_arc(at, 14.0 * s, 0.0, TAU, 32, color, maxf(1.5, 2.0 * s))
+			canvas.draw_arc(at, 8.0 * s, 0.0, TAU, 24, Color(color, 0.55), maxf(1.0, 1.5 * s))
+			canvas.draw_colored_polygon(PackedVector2Array([
+				at + Vector2(0, -10) * s, at + Vector2(5, 0) * s,
+				at + Vector2(0, 10) * s, at + Vector2(-5, 0) * s,
+			]), color.lightened(0.25))
 		"fuel":
 			canvas.draw_colored_polygon(PackedVector2Array([
 				at + Vector2(0, -16) * s, at + Vector2(10, -2) * s,

@@ -12,6 +12,7 @@ const CRAFTING_RECIPES := [
 	{"stat": "oxygen", "stat_label": "산소", "resource_id": "ice", "resource_amount": 1, "restore": 40.0, "feedback": "산소 +40"},
 	{"stat": "fuel", "stat_label": "연료", "resource_id": "methane", "resource_amount": 1, "restore": 15.0, "feedback": "연료 +15"},
 	{"stat": "hull", "stat_label": "선체", "resource_id": "iron_ore", "resource_amount": 1, "restore": 12.0, "feedback": "선체 +12"},
+	{"stat": "drive", "stat_label": "경계 드라이브", "resource_id": "exium", "resource_amount": 2, "restore": 1.0, "feedback": "경계 드라이브 제작 · 초고속 항해 가능"},
 ]
 const MAX_TURN_SPEED := PI
 const THRUST_ACCEL := 160.0
@@ -20,6 +21,15 @@ const SOFT_CAP_PULL := 3.0
 const BRAKE_ALIGN_COS := 0.94
 const BRAKE_STOP_SPEED := 20.0
 const FUEL_BURN_RATE := 1.2
+const DRIVE_THRUST_ACCEL := 2200.0
+const DRIVE_SPEED_CAP := 12000.0
+const DRIVE_FUEL_BURN_RATE := 0.35
+const DRIVE_CRUISE_SPEED := 900.0
+const UNIVERSE_EDGE_DISTANCE := 300000.0
+const EARTH_LINK_DELAY_DISTANCE := 1200.0
+const EARTH_LINK_ONE_WAY_DISTANCE := 6000.0
+const EARTH_LAUNCH_DURATION := 3.2
+const EARTH_LAUNCH_DISTANCE := 520.0
 
 const UNIVERSE_SEED := 0
 const GALAXY_SYSTEM_COUNT := 16

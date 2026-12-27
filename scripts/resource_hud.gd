@@ -69,7 +69,7 @@ func _draw() -> void:
 		widest_count = maxf(widest_count, _font.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x)
 	var count_width := maxf(42.0, widest_count + 6.0)
 	var panel_width := maxf(widest_name + count_width + 38.0, 164.0)
-	var panel_size := Vector2(panel_width, 112)
+	var panel_size := Vector2(panel_width, 56 + ResourceCatalogScript.IDS.size() * 23)
 	UIStyle.draw_panel(self, Rect2(panel_offset, panel_size), 14)
 	UIStyle.draw_text(self, _font, panel_offset + Vector2(12, 20), "자원", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UIStyle.MUTED_TEXT)
 	for i in ResourceCatalogScript.IDS.size():

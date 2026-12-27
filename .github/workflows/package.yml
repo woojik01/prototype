@@ -14,10 +14,10 @@ jobs:
 
       - name: Zip project sources
         run: |
-          git ls-files -z | xargs -0 zip -q prototype-m6.zip
+          git ls-files -z | xargs -0 zip -q prototype-m7.zip
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: prototype-m6.zip
-          path: prototype-m6.zip
+          name: prototype-m7.zip
+          path: prototype-m7.zip

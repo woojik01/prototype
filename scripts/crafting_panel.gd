@@ -141,6 +141,8 @@ func _stat_color(stat_id: String) -> Color:
 			return Color(0.35, 0.62, 0.88)
 		"hull":
 			return Color(0.42, 0.76, 0.55)
+		"drive":
+			return Color(0.72, 0.42, 1.0)
 		_:
 			return UIStyle.TEXT_COLOR
 

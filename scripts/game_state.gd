@@ -15,6 +15,7 @@ const ResourceNodeScript = preload("res://scripts/resource_node.gd")
 const UniverseGeneratorScript = preload("res://scripts/universe_generator.gd")
 const GalaxyGeneratorScript = preload("res://scripts/galaxy_generator.gd")
 const StoryStateScript = preload("res://scripts/story_state.gd")
+const ProceduralUniverseScript = preload("res://scripts/procedural_universe.gd")
 
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
 const PLANET_SCENE_PATH := "res://scenes/planet_scene.tscn"
@@ -45,18 +46,87 @@ var ship_start := Vector2(1200, 0)
 var resource_counts: Dictionary = {}
 var resource_node_states: Dictionary = {}
 var story = StoryStateScript.new()
+var procedural := ProceduralUniverseScript.new()
+var procedural_mode := true
+var prologue_seen := false
+var earth_launch_pending := false
+var drive_ready := false
+var distance_from_earth := 0.0
+var max_distance_from_earth := 0.0
 
 var auto_change_scenes := true
 
 
 func _ready() -> void:
 	_setup_input_actions()
-	generate_universe()
+	generate_procedural_universe()
 	reset_progress()
 	scene_change_requested.connect(_on_scene_change_requested)
 
 
+func generate_procedural_universe(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
+	procedural_mode = true
+	procedural.initialize(seed_value)
+	universe_seed = procedural.used_seed
+	galaxy_seed = universe_seed
+	galaxy_systems.clear()
+	current_system_id = "procedural"
+	story.configure(galaxy_systems)
+	_saved_body_states.clear()
+	_sync_procedural_bodies()
+	current_planet = 0
+	return_planet_index = 0
+	returning_to_space = false
+	player_in_ship = true
+
+
+func _sync_procedural_bodies() -> void:
+	bodies = procedural.bodies
+	planets = procedural.planets
+	landable_bodies = procedural.landable_bodies
+	ship_start = procedural.ship_start
+
+
+func update_exploration(player_position: Vector2, direction: Vector2, delta: float) -> Dictionary:
+	if not procedural_mode:
+		return {"changed": false, "emergency_resource": ""}
+	var needs := {
+		"oxygen": oxygen,
+		"fuel": fuel,
+		"hull": hull,
+		"ice": get_resource_count(ResourceCatalogScript.ICE),
+		"methane": get_resource_count(ResourceCatalogScript.METHANE),
+		"iron_ore": get_resource_count(ResourceCatalogScript.IRON_ORE),
+		"exium": get_resource_count(ResourceCatalogScript.EXIUM),
+		"seek_exium": max_distance_from_earth > 1800.0 and not drive_ready and get_resource_count(ResourceCatalogScript.EXIUM) < 2,
+	}
+	var result: Dictionary = procedural.update_exploration(player_position, direction, delta, needs)
+	_sync_procedural_bodies()
+	distance_from_earth = player_position.length()
+	max_distance_from_earth = maxf(max_distance_from_earth, distance_from_earth)
+	story.on_procedural_distance(max_distance_from_earth)
+	return result
+
+
+func complete_prologue() -> void:
+	prologue_seen = true
+	if not procedural_mode:
+		generate_procedural_universe()
+	earth_launch_pending = true
+	returning_to_space = false
+	player_in_ship = true
+	if auto_change_scenes:
+		get_tree().change_scene_to_file(SPACE_SCENE_PATH)
+
+
+func begin_edge_crossing() -> bool:
+	if not procedural_mode or not drive_ready:
+		return false
+	return story.begin_procedural_crossing()
+
+
 func generate_universe(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
+	procedural_mode = false
 	var galaxy_generator := GalaxyGeneratorScript.new()
 	var galaxy_result: Dictionary = galaxy_generator.generate(seed_value)
 	if galaxy_result.is_empty():
@@ -206,7 +276,10 @@ func switch_system(system_id: String) -> bool:
 
 
 func restart_universe(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
-	generate_universe(seed_value)
+	if procedural_mode:
+		generate_procedural_universe(seed_value)
+	else:
+		generate_universe(seed_value)
 	reset_progress()
 
 
@@ -225,7 +298,14 @@ func get_landable_index(body_id: String) -> int:
 
 
 func reset_progress() -> void:
+	if procedural_mode and procedural.used_seed != 0:
+		generate_procedural_universe(universe_seed)
 	story.reset_progress()
+	prologue_seen = false
+	earth_launch_pending = false
+	drive_ready = false
+	distance_from_earth = 0.0
+	max_distance_from_earth = 0.0
 	fuel = ShipScript.MAX_FUEL
 	hull = ShipScript.MAX_HULL
 	oxygen = Tuning.OXYGEN_START
@@ -260,6 +340,8 @@ func gain_resource(resource_id: String, amount: int = 1) -> void:
 	if not ResourceCatalogScript.IDS.has(resource_id) or amount <= 0:
 		return
 	resource_counts[resource_id] = get_resource_count(resource_id) + amount
+	if resource_id == ResourceCatalogScript.EXIUM and story.stage == StoryStateScript.Stage.SEARCHING:
+		story.on_material_discovered()
 	resource_gained.emit(resource_id, amount)
 	resource_counts_changed.emit()
 
@@ -305,6 +387,8 @@ func get_stat_value(stat_id: String) -> float:
 			return fuel
 		"hull":
 			return hull
+		"drive":
+			return 1.0 if drive_ready else 0.0
 		_:
 			return 0.0
 
@@ -317,6 +401,8 @@ func get_stat_max(stat_id: String) -> float:
 			return ShipScript.MAX_FUEL
 		"hull":
 			return ShipScript.MAX_HULL
+		"drive":
+			return 1.0
 		_:
 			return 0.0
 
@@ -377,10 +463,12 @@ func crafting_unavailable_reason(recipe_index: int) -> String:
 	if recipe_index < 0 or recipe_index >= Tuning.CRAFTING_RECIPES.size():
 		return "제작할 수 없음"
 	var recipe: Dictionary = Tuning.CRAFTING_RECIPES[recipe_index]
+	var stat_id := String(recipe["stat"])
+	if stat_id == "drive" and drive_ready:
+		return "이미 제작됨"
 	var resource_id := String(recipe["resource_id"])
 	if get_resource_count(resource_id) < int(recipe["resource_amount"]):
 		return "재료 부족"
-	var stat_id := String(recipe["stat"])
 	if get_stat_value(stat_id) >= get_stat_max(stat_id) - 0.001:
 		return "게이지 가득 참"
 	return ""
@@ -395,7 +483,16 @@ func craft_recipe(recipe_index: int) -> Dictionary:
 	var resource_amount := int(recipe["resource_amount"])
 	resource_counts[resource_id] = get_resource_count(resource_id) - resource_amount
 	var stat_id := String(recipe["stat"])
-	var restored := restore_stat(stat_id, float(recipe["restore"]))
+	var restored := 0.0
+	if stat_id == "drive":
+		drive_ready = true
+		if story.stage == StoryStateScript.Stage.SEARCHING:
+			story.on_material_discovered()
+		story.install_boundary_drive()
+		restored = 1.0
+		stats_changed.emit()
+	else:
+		restored = restore_stat(stat_id, float(recipe["restore"]))
 	var feedback := String(recipe["feedback"])
 	resource_counts_changed.emit()
 	craft_completed.emit(recipe_index, feedback)
