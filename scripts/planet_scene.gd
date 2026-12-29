@@ -69,6 +69,8 @@ var _mining_button_pressed := false
 var _mining_input := 0.0
 var _jump_button_requested := false
 var _pickup_label: Label
+## 조사 가능 거리(호 길이). 이 밖에서는 조사 프롬프트가 뜨지 않는다.
+const LANDMARK_INVESTIGATE_ARC := 170.0
 var _pickup_time := 0.0
 var _pickup_duration := 1.0
 
@@ -76,9 +78,15 @@ var _pickup_duration := 1.0
 func _ready() -> void:
 	_touch_input_active = OS.has_feature("mobile")
 	GameState.player_in_ship = false
+	GameState.current_scene_kind = "planet"
 	data = GameState.landable_bodies[GameState.current_planet]
 	_landing_angle = fposmod(GameState.handoff_ship_angle, TAU)
 	_focus_angle = fposmod(GameState.handoff_angle, TAU)
+	# R4 이어하기: 저장된 표면 각도에서 착륙 연출 없이 바로 걷기 상태로 시작한다.
+	var restoring := GameState.restore_pending and GameState.restore_surface_angle >= 0.0
+	if restoring:
+		_landing_angle = fposmod(GameState.restore_surface_angle, TAU)
+		_focus_angle = _landing_angle
 	_contact_screen = GameState.handoff_contact_screen
 	sky.setup(data)
 	starfield.focus = GameState.handoff_starfield_focus
@@ -108,9 +116,15 @@ func _ready() -> void:
 	camera.make_current()
 	_set_camera_for_focus(_focus_angle, 1.0)
 	sky.atmosphere_strength = 0.85
-	_spawn_landing_dust()
+	if not restoring:
+		_spawn_landing_dust()
 	if data.body_type == "comet":
 		_show_notice("혜성 · 산소 소모 빠름")
+	GameState.surface_angle = _focus_angle
+	if restoring:
+		GameState.restore_pending = false
+		GameState.restore_surface_angle = -1.0
+		_finish_landing()
 
 
 func _build_status_hud() -> void:
@@ -147,7 +161,7 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_ESCAPE and _is_crafting_open():
 			_close_crafting()
 			get_viewport().set_input_as_handled()
-		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_5:
+		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_8:
 			_craft_recipe(event.keycode - KEY_1)
 			get_viewport().set_input_as_handled()
 
@@ -265,6 +279,8 @@ func _oxygen_drain_active() -> bool:
 
 
 func _process(delta: float) -> void:
+	GameState.current_scene_kind = "planet"
+	GameState.surface_angle = _focus_angle
 	var drain_active := _oxygen_drain_active()
 	_advance_comet_surface(delta)
 	match _phase:
@@ -314,10 +330,7 @@ func _finish_landing() -> void:
 	_status_hud.visible = true
 	resource_hud.visible = true
 	_apply_input_mode()
-	# M8.2: 산소가 표면에서만 소모되는 규칙을 처음 착륙할 때 한 번 설명해
-	# "우주에서는 안 줄고 표면에서만 준다"는 오해(버그처럼 보임)를 없앤다.
-	if GameState.landing_count <= 1:
-		_show_notice("산소는 표면을 걸어 다니는 동안만 소모됩니다")
+	GameState.request_autosave("landing")
 
 
 func _update_explore(delta: float) -> void:
@@ -346,6 +359,9 @@ func _physics_process(delta: float) -> void:
 	if jump_pressed:
 		astronaut.request_jump()
 	astronaut.move_axis = move_axis
+	# R3: 채굴 대상이 없을 때 F를 짧게 누르면 표면 랜드마크를 조사한다.
+	if Input.is_action_just_pressed("mine") and _mining_controller.current_node == null:
+		_try_investigate_landmark()
 	_mining_input = 1.0 if Input.is_action_pressed("mine") or _mining_button_pressed else 0.0
 	_mining_controller.update_mining(delta, _mining_input, move_axis, jump_pressed, astronaut.on_floor)
 
@@ -407,8 +423,7 @@ func _craft_recipe(recipe_index: int) -> void:
 	ship.hull = GameState.hull
 	if bool(result["success"]):
 		_crafting_panel.show_feedback(String(result["feedback"]))
-		if GameState.decoder_ready and recipe_index == Tuning.DECODER_RECIPE_INDEX:
-			_show_notice("신호 해독기 완성 · 엑시움 신호 해독 가능")
+		GameState.request_autosave("craft")
 	else:
 		_crafting_panel.show_feedback(String(result["reason"]))
 	_crafting_panel.refresh()
@@ -438,6 +453,40 @@ func _update_notice(delta: float) -> void:
 	_notice_label.modulate.a = clampf(_notice_time * 2.0, 0.0, 1.0)
 
 
+## 현재 서 있는 곳에서 가장 가까운, 아직 조사하지 않은 랜드마크.
+func _nearest_landmark() -> Dictionary:
+	var best := {}
+	var best_arc := LANDMARK_INVESTIGATE_ARC
+	for index in data.landmarks.size():
+		var landmark: Dictionary = data.landmarks[index]
+		var key := "%s:%d" % [String(data.id), index]
+		if GameState.landmark_investigated(key):
+			continue
+		var delta: float = data.angle_delta(astronaut.theta, float(landmark["angle"]))
+		var arc := absf(delta) * Tuning.PLANET_SURFACE_RADIUS
+		if arc < best_arc:
+			best_arc = arc
+			best = {"index": index, "kind": String(landmark["kind"]), "key": key}
+	return best
+
+
+## R3 발견 경로: 표면 랜드마크 조사. 처음 조사하는 곳만 지식 조각을 준다.
+func _try_investigate_landmark() -> void:
+	if _phase != Phase.EXPLORE or not astronaut.on_floor:
+		return
+	var landmark := _nearest_landmark()
+	if landmark.is_empty():
+		return
+	var result := GameState.investigate_landmark(String(data.id), int(landmark["index"]))
+	GameState.request_autosave("landmark")
+	var fragment: Dictionary = result.get("fragment", {})
+	if bool(fragment.get("added", false)):
+		_show_notice("조사 완료 · 데이터 조각 확보")
+	else:
+		_show_notice("조사 완료")
+	_update_prompt()
+
+
 func _update_prompt() -> void:
 	if _prompt == null or _mining_button == null or _prompt_panel == null:
 		return
@@ -453,9 +502,13 @@ func _update_prompt() -> void:
 	var can_mine := node != null and not node.is_depleted() and astronaut.on_floor
 	var can_takeoff := astronaut.position.distance_to(ship.position) <= INTERACT_RANGE
 	var can_craft := _can_craft_here()
+	var landmark := _nearest_landmark()
+	var can_investigate := not landmark.is_empty() and not can_mine and astronaut.on_floor
 	var lines: Array[String] = []
 	if can_mine:
 		lines.append("[채굴] 길게 누르기" if _is_touch_layout() else "[F] 길게 눌러 채굴")
+	elif can_investigate:
+		lines.append("[조사]" if _is_touch_layout() else "[F] 조사")
 	if can_takeoff:
 		lines.append("[이륙]" if _is_touch_layout() else "[E] 이륙")
 	if can_craft:
@@ -532,6 +585,7 @@ func _on_resource_collected(node: ResourceNode, _resource_id: String) -> void:
 	_pickup_time = 1.0
 	_pickup_duration = 1.0
 	_pickup_label.visible = true
+	GameState.request_autosave("mining")
 	_update_prompt()
 	_update_pickup(0.0)
 
@@ -639,6 +693,9 @@ func _finish_takeoff() -> void:
 	GameState.handoff_zoom = 1.0
 	GameState.handoff_contact_screen = _contact_screen
 	GameState.handoff_starfield_focus = starfield.focus
+	GameState.current_scene_kind = "space"
+	GameState.surface_angle = _landing_angle
+	GameState.request_autosave("takeoff")
 	GameState.request_space_scene()
 
 
@@ -930,6 +987,8 @@ func _on_jump_pressed() -> void:
 func _on_mining_button_down() -> void:
 	if not _is_crafting_open():
 		_mining_button_pressed = true
+		if _mining_controller.current_node == null:
+			_try_investigate_landmark()
 
 
 func _on_mining_button_up() -> void:

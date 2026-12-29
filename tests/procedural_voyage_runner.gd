@@ -1,7 +1,6 @@
 extends SceneTree
 
 const ProceduralUniverseScript = preload("res://scripts/procedural_universe.gd")
-const StoryStateScript = preload("res://scripts/story_state.gd")
 
 var _failures: Array[String] = []
 var _gs: Node
@@ -135,30 +134,20 @@ func _test_high_speed_streaming() -> void:
 func _test_crafting_and_edge_state() -> void:
 	_gs.generate_procedural_universe(42)
 	_gs.reset_progress()
+	for index in 3:
+		_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "voyage:%d" % index)
 	_gs.gain_resource("exium", 1)
-	var failed: Dictionary = _gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
-	_check(not bool(failed["success"]), "drive requires the M8 prerequisite chain")
-	_check(String(failed["reason"]) == "아르고 조사 필요", "drive is blocked by the Argo investigation")
+	var failed: Dictionary = _gs.craft_recipe(Knowledge.drive_index())
+	_check(not bool(failed["success"]), "drive needs its own material only")
+	_check(String(failed["reason"]) == "재료 부족", "drive is limited by material, not by a prerequisite chain")
 	_check(not _gs.drive_ready, "failed drive craft preserves state")
-	_gs.investigate_argo()
-	_gs.on_landed(0)
-	_gs.gain_resource("iron_ore", 2, "mining")
-	_check(not _gs.can_recover_exium(), "exium stays locked until the decoder exists")
-	_check(bool(_gs.craft_recipe(Tuning.DECODER_RECIPE_INDEX)["success"]), "signal decoder crafts from mined iron")
-	_check(_gs.can_recover_exium(), "landing, mining, Argo and decoder unlock exium")
 	_gs.gain_resource("exium", 1)
-	_check(_gs.story.stage == StoryStateScript.Stage.MATERIAL_FOUND, "exium discovery advances story")
-	var crafted: Dictionary = _gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
+	_check(_gs.get_resource_count("exium") == 2, "exium is gathered without a story gate")
+	var crafted: Dictionary = _gs.craft_recipe(Knowledge.drive_index())
 	_check(bool(crafted["success"]), "drive crafting succeeds")
 	_check(_gs.drive_ready and _gs.get_resource_count("exium") == 0, "drive consumes exium")
-	_check(_gs.story.stage == StoryStateScript.Stage.DRIVE_READY, "drive readies boundary crossing")
-	_check(String(_gs.crafting_unavailable_reason(Tuning.DRIVE_RECIPE_INDEX)) == "이미 제작됨", "duplicate drive rejected")
-	_check(not _gs.begin_edge_crossing(), "edge crossing requires stabilized boundary gates")
-	_gs.nav_gates_cleared = Tuning.NAV_GATE_MIN_CLEARED
-	_check(_gs.begin_edge_crossing(), "edge crossing accepts prepared drive")
-	_check(not _gs.begin_edge_crossing(), "edge crossing cannot repeat")
-	_gs.story.finish_ending()
-	_check(_gs.story.stage == StoryStateScript.Stage.ENDED, "edge ending completes")
+	_check(String(_gs.crafting_unavailable_reason(Knowledge.drive_index())) == "이미 제작됨", "duplicate drive rejected")
+	_check(_gs.begin_edge_crossing(), "edge crossing needs no gate quota")
 
 
 func _test_prologue_launch_and_voyage_scene() -> void:
@@ -169,16 +158,9 @@ func _test_prologue_launch_and_voyage_scene() -> void:
 	await process_frame
 	prologue.set_process(false)
 	_check(prologue.get_child(0) is ColorRect and prologue.get_child(0).color == Color.BLACK, "prologue has black background")
-	_check(prologue.line_index == 0 and not prologue._speaker.text.is_empty(), "prologue starts with dialogue speaker")
-	prologue._input(_key(KEY_ENTER))
-	_check(prologue._dialogue.visible_characters == prologue._dialogue.text.length(), "first input reveals dialogue")
-	prologue._input(_key(KEY_ENTER))
-	_check(prologue.line_index == 1, "second input advances dialogue")
-	prologue.line_index = prologue.LINES.size() - 1
-	prologue._show_line()
-	prologue._dialogue.visible_characters = prologue._dialogue.text.length()
-	prologue._input(_key(KEY_ENTER))
-	_check(_gs.prologue_seen and _gs.earth_launch_pending, "prologue completion prepares Earth launch")
+	# R5: 프롤로그 대사는 요청자 작성 여백이다. 비어 있으면 바로 이륙 준비로 넘어간다.
+	_check(prologue.LINES.is_empty() and prologue.PAST_LINES.is_empty(), "prologue lines are reserved for the requester")
+	_check(_gs.prologue_seen and _gs.past_seen and _gs.earth_launch_pending, "blank prologue completes and prepares Earth launch")
 	prologue.queue_free()
 	await process_frame
 	var scene = load("res://scenes/space_scene.tscn").instantiate()
@@ -192,8 +174,7 @@ func _test_prologue_launch_and_voyage_scene() -> void:
 	scene._update_earth_launch(Tuning.EARTH_LAUNCH_DURATION + 0.1)
 	_check(scene._phase == scene.Phase.PLAYING and scene.ship.control_enabled, "Earth launch enters playable space")
 	_check(not _gs.earth_launch_pending and scene.ship.velocity.y < 0.0, "launch completes with outward velocity")
-	scene._open_galaxy_map()
-	_check(scene._galaxy_map == null, "galaxy map object is not created")
+	_check(not scene.has_method("_open_galaxy_map"), "legacy galaxy map is removed")
 	var exotic = null
 	for node in scene._body_nodes:
 		if node.data.id == "tutorial_exium":
@@ -204,29 +185,12 @@ func _test_prologue_launch_and_voyage_scene() -> void:
 		scene.ship.position = exotic.position
 		scene.ship.velocity = Vector2.ZERO
 		scene._try_docking()
-		_check(_gs.get_resource_count("exium") == 0, "tutorial exium cannot be collected before the M8 prerequisites")
-		_check(scene._is_story_open(), "blocked exium signal explains the prerequisites")
-		scene._close_story_panel()
-		var argo = null
-		for node in scene._body_nodes:
-			if node.data.id == "starting_derelict":
-				argo = node
-				break
-		_check(argo != null, "starting derelict is the Argo")
-		if argo != null:
-			scene.ship.position = argo.position
-			scene.ship.velocity = Vector2.ZERO
-			scene._try_docking()
-			scene._close_story_panel()
-		_gs.on_landed(0)
-		_gs.gain_resource("iron_ore", 2, "mining")
-		_check(bool(_gs.craft_recipe(Tuning.DECODER_RECIPE_INDEX)["success"]), "scene path crafts the signal decoder")
-		scene.ship.position = exotic.position
-		scene.ship.velocity = Vector2.ZERO
-		scene._try_docking()
-		_check(_gs.get_resource_count("exium") == 2, "decoded signal yields exium")
+		# 개방형: 해독기·아르고 조사 같은 선행 없이 신호를 그대로 회수한다.
+		_check(_gs.get_resource_count("exium") == 2, "signal yields exium without any prerequisite")
+	for index in 3:
+		_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "voyage_scene:%d" % index)
 	scene._open_crafting()
-	scene._craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
+	scene._craft_recipe(Knowledge.drive_index())
 	_check(_gs.drive_ready, "scene crafts boundary drive")
 	# M8.1: 제작만으로 자동 활성화되지 않고 플레이어 토글로 켠다.
 	_check(not _gs.drive_active, "drive craft does not auto-activate")
@@ -239,12 +203,10 @@ func _test_prologue_launch_and_voyage_scene() -> void:
 	scene.ship.velocity = Vector2.RIGHT * (Tuning.DRIVE_CRUISE_SPEED + 1.0)
 	_check(scene._is_drive_cruising(), "high speed enables boundary cruising")
 	_gs.max_distance_from_earth = Tuning.UNIVERSE_EDGE_DISTANCE
-	scene._process(0.016)
-	_check(scene._phase != scene.Phase.ENDING, "unstable boundary refuses the ending without gates")
-	_gs.nav_gates_cleared = Tuning.NAV_GATE_MIN_CLEARED
+	_check(_gs.nav_gates_cleared == 0, "ending needs no gate quota")
 	scene._process(0.016)
 	_check(scene._phase == scene.Phase.ENDING, "reaching universe edge starts ending")
-	_check(_gs.story.stage == StoryStateScript.Stage.CROSSING, "scene consumes drive at edge")
+	_check(_gs.ending_seen, "reaching the edge records the ending")
 	scene.queue_free()
 	await process_frame
 

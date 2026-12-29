@@ -1,0 +1,308 @@
+extends SceneTree
+
+## R4 "자동 저장·이어하기" 헤드리스 테스트.
+##
+## 검증:
+##  1) 슬롯 3개, 임시 파일 → 본 파일 교체 순서로 쓴다(중간에 끊겨도 반쪽 JSON이 남지 않는다)
+##  2) 다시 쓰면 이전 본 파일이 `.bak`이 되고, 본 파일이 깨지면 `.bak`으로 읽는다
+##  3) 버전이 낮은 저장은 기본값을 채워 올리고, 미래 버전은 읽지 않는다
+##  4) 스냅샷 → 상태 오염 → 복원이 시드·인벤토리·지식·천체 상태를 되돌린다
+##  5) 표면 저장은 행성·각도를 복원하고 착륙 연출을 건너뛰게 한다
+##  6) 자동 저장은 디바운스 동안 한 번만 쓴다
+##  7) 타이틀이 슬롯 3개를 읽어 이어하기·덮어쓰기를 구분한다
+
+const SaveSystemScript = preload("res://scripts/save_system.gd")
+const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
+
+const TEST_SLOT := 3
+const TEST_SEED := 777
+
+var _failures: Array[String] = []
+var _gs: Node
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	_gs = root.get_node("GameState")
+	_gs.auto_change_scenes = false
+	SaveSystemScript.delete_slot(TEST_SLOT)
+
+	_test_slot_paths()
+	_test_atomic_write_and_backup()
+	_test_corrupt_main_uses_backup()
+	_test_version_migration()
+	_test_empty_slot()
+	_test_snapshot_restore_roundtrip()
+	_test_planet_restore()
+	await _test_scene_restore()
+	_test_autosave_debounce()
+	await _test_title_slots()
+
+	SaveSystemScript.delete_slot(TEST_SLOT)
+	_gs.game_started = false
+	if _failures.is_empty():
+		print("Save and load (R4) tests passed")
+		quit(0)
+	else:
+		for failure in _failures:
+			push_error(failure)
+		quit(1)
+
+
+func _check(condition: bool, message: String) -> void:
+	if not condition:
+		_failures.append(message)
+
+
+func _write_raw(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+
+# ------------------------------------------------------------------ 1) 경로
+func _test_slot_paths() -> void:
+	_check(SaveSystemScript.SLOT_COUNT == 3, "슬롯은 3개다")
+	_check(SaveSystemScript.slot_path(2).ends_with("edgeward_slot2.json"), "슬롯 경로 규칙")
+	_check(SaveSystemScript.is_valid_slot(1) and SaveSystemScript.is_valid_slot(3), "1~3은 유효한 슬롯")
+	_check(not SaveSystemScript.is_valid_slot(0) and not SaveSystemScript.is_valid_slot(4), "0과 4는 유효하지 않다")
+
+
+# -------------------------------------------------- 2) 원자적 쓰기와 백업
+func _test_atomic_write_and_backup() -> void:
+	SaveSystemScript.delete_slot(TEST_SLOT)
+	_check(not SaveSystemScript.has_slot(TEST_SLOT), "지운 슬롯은 비어 있다")
+	_check(SaveSystemScript.write_slot(TEST_SLOT, {"inventory": {"ice": 3}}), "첫 쓰기 성공")
+	_check(FileAccess.file_exists(SaveSystemScript.slot_path(TEST_SLOT)), "본 파일이 생긴다")
+	_check(not FileAccess.file_exists(SaveSystemScript.temp_path(TEST_SLOT)), "임시 파일은 남지 않는다")
+	var first := SaveSystemScript.read_slot(TEST_SLOT)
+	_check(int(first.get("version", -1)) == SaveSystemScript.VERSION, "버전이 기록된다")
+	_check(int(first["inventory"]["ice"]) == 3, "첫 저장 내용이 읽힌다")
+
+	_check(SaveSystemScript.write_slot(TEST_SLOT, {"inventory": {"ice": 5}}), "두 번째 쓰기 성공")
+	_check(FileAccess.file_exists(SaveSystemScript.backup_path(TEST_SLOT)), "두 번째 쓰기에서 백업이 생긴다")
+	var backup = JSON.parse_string(FileAccess.get_file_as_string(SaveSystemScript.backup_path(TEST_SLOT)))
+	_check(typeof(backup) == TYPE_DICTIONARY and int(backup["inventory"]["ice"]) == 3, "백업은 직전 저장본이다")
+	_check(int(SaveSystemScript.read_slot(TEST_SLOT)["inventory"]["ice"]) == 5, "본 파일은 최신 저장본이다")
+
+
+# --------------------------------------------------- 3) 깨진 본 파일 → 백업
+func _test_corrupt_main_uses_backup() -> void:
+	SaveSystemScript.delete_slot(TEST_SLOT)
+	SaveSystemScript.write_slot(TEST_SLOT, {"inventory": {"ice": 1}})
+	SaveSystemScript.write_slot(TEST_SLOT, {"inventory": {"ice": 2}})
+	_write_raw(SaveSystemScript.slot_path(TEST_SLOT), "{ 이건 JSON 이 아니다")
+	var recovered := SaveSystemScript.read_slot(TEST_SLOT)
+	_check(not recovered.is_empty(), "깨진 본 파일이면 백업을 읽는다")
+	_check(int(recovered.get("inventory", {}).get("ice", -1)) == 1, "복구된 값은 백업 시점이다")
+	_write_raw(SaveSystemScript.slot_path(TEST_SLOT), "")
+	_check(int(SaveSystemScript.read_slot(TEST_SLOT).get("inventory", {}).get("ice", -1)) == 1, "빈 파일도 백업으로 복구한다")
+	_write_raw(SaveSystemScript.backup_path(TEST_SLOT), "쓰레기")
+	_check(SaveSystemScript.read_slot(TEST_SLOT).is_empty(), "본 파일과 백업이 모두 깨지면 빈 사전")
+
+
+# ------------------------------------------------------------ 4) 버전 마이그레이션
+func _test_version_migration() -> void:
+	SaveSystemScript.delete_slot(TEST_SLOT)
+	_write_raw(SaveSystemScript.slot_path(TEST_SLOT), JSON.stringify({"version": 0, "inventory": {"ice": 9}}))
+	var old := SaveSystemScript.read_slot(TEST_SLOT)
+	_check(int(old.get("version", -1)) == SaveSystemScript.VERSION, "낮은 버전은 현재 버전으로 올린다")
+	_check(old.has("scene") and old.has("progress") and old.has("bodies"), "빠진 절은 기본값으로 채운다")
+	_check(int(old["inventory"]["ice"]) == 9, "기존 값은 유지된다")
+
+	_write_raw(SaveSystemScript.slot_path(TEST_SLOT), JSON.stringify({"version": SaveSystemScript.VERSION + 1}))
+	_check(SaveSystemScript.read_slot(TEST_SLOT).is_empty(), "미래 버전은 읽지 않는다")
+
+
+# --------------------------------------------------------------- 5) 빈 슬롯
+func _test_empty_slot() -> void:
+	SaveSystemScript.delete_slot(TEST_SLOT)
+	var summary := SaveSystemScript.slot_summary(TEST_SLOT)
+	_check(not bool(summary.get("exists", true)), "빈 슬롯 요약은 exists=false")
+	_check(not SaveSystemScript.has_slot(TEST_SLOT), "지운 슬롯은 has_slot=false")
+	_check(SaveSystemScript.read_slot(TEST_SLOT).is_empty(), "빈 슬롯을 읽으면 빈 사전")
+
+
+# ---------------------------------------------------- 6) 스냅샷 → 복원 왕복
+func _test_snapshot_restore_roundtrip() -> void:
+	_gs.generate_procedural_universe(TEST_SEED)
+	_gs.reset_progress()
+	_gs.current_scene_kind = "space"
+	_gs.player_position = Vector2(1234, -560)
+	_gs.player_heading = 0.75
+	_gs.player_velocity = Vector2(20, -14)
+	_gs.run_elapsed = 123.5
+	_gs.gain_resource(ResourceCatalogScript.ICE, 4)
+	_gs.gain_resource(ResourceCatalogScript.EXIUM, 2)
+	_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "save:drive:0")
+	_gs.drive_ready = true
+	_gs.drive_upgrade_1 = true
+	_gs.has_long_scanner = true
+	var body = _gs.bodies[0]
+	body.reward_claimed = true
+	body.node_states[0] = {"remaining": 1}
+	_gs.resource_node_states[_gs.resource_node_key(body.id, 0)] = body.node_states[0]
+
+	var snapshot: Dictionary = _gs.snapshot()
+	_check(int(snapshot["world"]["seed"]) == TEST_SEED, "스냅샷에 시드가 있다")
+	_check(String(snapshot["scene"]["kind"]) == "space", "스냅샷에 장면 종류가 있다")
+
+	_gs.generate_procedural_universe(999)
+	_gs.reset_progress()
+	_gs.current_scene_kind = "space"
+	_gs.gain_resource(ResourceCatalogScript.ICE, 40)
+
+	_check(_gs.restore_from(snapshot), "복원 성공")
+	_check(_gs.universe_seed == TEST_SEED, "시드가 되돌아온다 (%d)" % _gs.universe_seed)
+	_check(_gs.get_resource_count(ResourceCatalogScript.ICE) == 4, "인벤토리가 되돌아온다")
+	_check(_gs.get_resource_count(ResourceCatalogScript.EXIUM) == 2, "엑시움 개수가 되돌아온다")
+	_check(_gs.drive_ready and _gs.drive_upgrade_1 and _gs.has_long_scanner, "제작 진척이 되돌아온다")
+	_check(not _gs.drive_active, "드라이브는 꺼진 상태로 복원된다")
+	_check(_gs.knowledge.fragments_of(Knowledge.DRIVE_ID).size() == 1, "지식 조각이 되돌아온다")
+	_check(absf(_gs.run_elapsed - 123.5) < 0.01, "플레이 시간이 되돌아온다")
+	_check(_gs.player_position.distance_to(Vector2(1234, -560)) < 0.01, "우주 위치가 되돌아온다")
+	_check(_gs.restore_pending, "씬이 복원 요청을 볼 수 있다")
+	_check(absf(_gs.restore_heading - 0.75) < 0.001, "기수 방향이 되돌아온다")
+	_check(_gs.restore_velocity.distance_to(Vector2(20, -14)) < 0.01, "속도가 되돌아온다")
+
+	var restored_body = null
+	for candidate in _gs.bodies:
+		if String(candidate.id) == String(body.id):
+			restored_body = candidate
+			break
+	_check(restored_body != null and restored_body.reward_claimed, "보상 수령 상태가 되돌아온다")
+	var node_key: String = _gs.resource_node_key(body.id, 0)
+	_check(int(_gs.resource_node_states.get(node_key, {}).get("remaining", -1)) == 1, "채굴 잔량이 되돌아온다")
+
+
+# ------------------------------------------------------ 7) 표면(행성) 복원
+func _test_planet_restore() -> void:
+	_gs.generate_procedural_universe(TEST_SEED)
+	_gs.reset_progress()
+	var planet_id := String(_gs.landable_bodies[1].id)
+	_gs.current_scene_kind = "planet"
+	_gs.current_planet = 1
+	_gs.surface_angle = 2.2
+	var snapshot: Dictionary = _gs.snapshot()
+	_check(String(snapshot["scene"]["planet_id"]) == planet_id, "표면 저장에 행성 ID가 있다")
+
+	_gs.generate_procedural_universe(1234)
+	_gs.reset_progress()
+	_gs.current_scene_kind = "space"
+	_check(_gs.restore_from(snapshot), "표면 저장 복원 성공")
+	_check(_gs.current_scene_kind == "planet", "장면 종류가 표면이다")
+	_check(_gs.current_planet == 1, "행성 인덱스가 되돌아온다")
+	_check(absf(_gs.restore_surface_angle - 2.2) < 0.001, "표면 각도가 되돌아온다")
+	_check(not _gs.player_in_ship, "표면에서는 우주선 밖에 있다")
+	_check(_gs.returning_to_space, "표면 복원은 착륙 연출을 건너뛴다")
+	_check(String(_gs.landable_bodies[_gs.current_planet].id) == planet_id, "같은 행성이 선택된다")
+
+
+# ------------------------------------------------ 8) 씬이 복원 요청을 소비한다
+func _test_scene_restore() -> void:
+	_gs.generate_procedural_universe(TEST_SEED)
+	_gs.reset_progress()
+	_gs.current_scene_kind = "space"
+	_gs.player_position = Vector2(900, -400)
+	_gs.player_heading = 1.1
+	_gs.player_velocity = Vector2(30, 5)
+	var space_snapshot: Dictionary = _gs.snapshot()
+	_gs.generate_procedural_universe(999)
+	_gs.restore_from(space_snapshot)
+
+	var space = load("res://scenes/space_scene.tscn").instantiate()
+	root.add_child(space)
+	await process_frame
+	space.set_process(false)
+	# 프레임 한 번이 지나면 속도만큼 움직이므로 위치 허용 오차를 4px 둔다.
+	_check(space.ship.position.distance_to(Vector2(900, -400)) < 4.0, "우주 이어하기: 저장된 위치에서 시작한다")
+	_check(absf(space.ship.heading - 1.1) < 0.01, "우주 이어하기: 기수가 복원된다")
+	_check(space.ship.velocity.distance_to(Vector2(30, 5)) < 0.5, "우주 이어하기: 속도가 복원된다")
+	_check(not _gs.restore_pending, "우주 씬이 복원 요청을 소비한다")
+	space.queue_free()
+	await process_frame
+
+	_gs.generate_procedural_universe(TEST_SEED)
+	_gs.reset_progress()
+	_gs.current_scene_kind = "planet"
+	_gs.current_planet = 0
+	_gs.surface_angle = 1.9
+	var planet_snapshot: Dictionary = _gs.snapshot()
+	_gs.generate_procedural_universe(4321)
+	_gs.restore_from(planet_snapshot)
+
+	var planet = load("res://scenes/planet_scene.tscn").instantiate()
+	root.add_child(planet)
+	await process_frame
+	planet.set_process(false)
+	_check(planet._phase == planet.Phase.EXPLORE, "표면 이어하기: 착륙 연출 없이 걷기 상태로 시작한다")
+	_check(absf(planet.astronaut.theta - 1.9) < 0.05, "표면 이어하기: 저장된 각도에서 시작한다")
+	_check(not _gs.restore_pending, "표면 씬이 복원 요청을 소비한다")
+	planet.queue_free()
+	await process_frame
+
+
+# ------------------------------------------------------- 9) 자동 저장 디바운스
+func _test_autosave_debounce() -> void:
+	SaveSystemScript.delete_slot(TEST_SLOT)
+	_gs.current_slot = TEST_SLOT
+	_gs.game_started = true
+	_gs.save_enabled = true
+	_gs.generate_procedural_universe(TEST_SEED)
+	_gs.reset_progress()
+	_gs.current_scene_kind = "space"
+	_gs.request_autosave("test")
+	_gs._tick_autosave(0.5)
+	_check(not FileAccess.file_exists(SaveSystemScript.slot_path(TEST_SLOT)), "디바운스 중에는 쓰지 않는다")
+	_gs._tick_autosave(2.0)
+	_check(FileAccess.file_exists(SaveSystemScript.slot_path(TEST_SLOT)), "디바운스가 끝나면 한 번 쓴다")
+	var summary := SaveSystemScript.slot_summary(TEST_SLOT)
+	_check(bool(summary.get("exists", false)), "저장 뒤 슬롯 요약이 채워진다")
+	_check(String(summary.get("kind", "")) == "space", "요약에 장면 종류가 담긴다")
+
+	SaveSystemScript.delete_slot(TEST_SLOT)
+	_gs.save_enabled = false
+	_gs.request_autosave("muted")
+	_gs._tick_autosave(3.0)
+	_check(not FileAccess.file_exists(SaveSystemScript.slot_path(TEST_SLOT)), "저장 금지 상태에서는 쓰지 않는다")
+	_gs.save_enabled = true
+
+
+# ------------------------------------------------------------ 10) 타이틀 화면
+func _test_title_slots() -> void:
+	SaveSystemScript.write_slot(TEST_SLOT, {
+		"saved_at_unix": 1700000000,
+		"play_seconds": 3661.0,
+		"world": {"seed": TEST_SEED},
+		"scene": {"kind": "planet", "planet_id": "kerban", "surface_angle": 1.0},
+		"progress": {"distance_from_earth": 1234, "knowledge_known": 3, "knowledge_total": 8, "drive_ready": true},
+	})
+	var title = load("res://scenes/title.tscn").instantiate()
+	root.add_child(title)
+	await process_frame
+	title.set_process(false)
+
+	_check(title._slot_rows.size() == 3, "타이틀은 슬롯 3개를 그린다")
+	var filled_row: Dictionary = title._slot_rows[TEST_SLOT - 1]
+	_check(not filled_row["continue"].disabled, "저장된 슬롯은 이어하기가 열린다")
+	_check(filled_row["new"].text == "덮어쓰기", "저장된 슬롯의 새 게임은 덮어쓰기다")
+	_check(String(filled_row["summary"].text).contains("지식 3/8"), "요약에 지식 진척이 보인다")
+	_check(String(filled_row["summary"].text).contains("표면"), "요약에 장면 종류가 보인다")
+	_check(String(filled_row["summary"].text).contains("1,234"), "요약에 거리 표기")
+
+	title._continue_slot(TEST_SLOT)
+	_check(_gs.game_started, "이어하기는 게임을 시작 상태로 만든다")
+	_check(_gs.current_scene_kind == "planet", "이어하기는 저장된 장면 종류를 따른다")
+	_check(_gs.current_slot == TEST_SLOT, "이어하기는 저장된 슬롯을 쓴다")
+
+	SaveSystemScript.delete_slot(TEST_SLOT)
+	title.refresh_slots()
+	_check(filled_row["continue"].disabled, "기록을 지우면 이어하기가 잠긴다")
+	_check(filled_row["new"].text == "새 게임", "기록을 지우면 새 게임으로 돌아간다")
+	_check(String(filled_row["summary"].text).contains("빈 슬롯"), "빈 슬롯 표시")
+
+	title.queue_free()
+	await process_frame

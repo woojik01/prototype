@@ -157,8 +157,6 @@ func _init(def: Dictionary = {}) -> void:
 
 
 func kind_text() -> String:
-	if story_role == "material_source":
-		return "폐우주선 · 신호 반응"
 	match body_type:
 		"star":
 			return "항성"

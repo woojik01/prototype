@@ -13,6 +13,8 @@ const NAME_PREFIXES := ["아", "벨", "카", "드", "에", "프", "기", "노", 
 const NAME_SUFFIXES := ["론", "리아", "카이", "테", "미르", "온", "바", "엑스", "니", "울"]
 
 var used_seed := 0
+## R3: 장거리 스캐너를 만들면 활성 청크 반경이 한 겹 늘어 더 멀리 보인다.
+var active_radius := ACTIVE_RADIUS
 ## M8: 위기 자원 자동 생성은 기본으로 꺼져 있다. 접근성/테스트에서만 명시적으로 켠다.
 var assisted_mode := Tuning.ASSISTED_MODE_DEFAULT
 var bodies: Array = []
@@ -37,6 +39,7 @@ func initialize(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
 	else:
 		used_seed = seed_value
 	_rng.seed = used_seed
+	active_radius = ACTIVE_RADIUS
 	chunks_clear()
 	_create_starting_region()
 	for coord in _chunks.keys():
@@ -58,14 +61,23 @@ func chunks_clear() -> void:
 	_emergency_serial = 0
 
 
+## R3 장거리 스캐너. 청크 활성 반경을 늘려 옅게나마 더 먼 우주까지 보이게 한다.
+func set_scanner_bonus(enabled: bool) -> void:
+	active_radius = ACTIVE_RADIUS + (Tuning.SCANNER_ACTIVE_RADIUS_BONUS if enabled else 0)
+
+
+func active_radius_value() -> int:
+	return active_radius
+
+
 func update_exploration(player_position: Vector2, direction: Vector2, delta: float, needs: Dictionary = {}) -> Dictionary:
 	_emergency_cooldown = maxf(_emergency_cooldown - maxf(delta, 0.0), 0.0)
 	var forward := direction.normalized() if direction.length_squared() > 0.0001 else Vector2.ZERO
 	var focus := player_position + forward * FORWARD_LOOKAHEAD
 	var center := chunk_coord(focus)
 	var desired: Array[Vector2i] = []
-	for x in range(center.x - ACTIVE_RADIUS, center.x + ACTIVE_RADIUS + 1):
-		for y in range(center.y - ACTIVE_RADIUS, center.y + ACTIVE_RADIUS + 1):
+	for x in range(center.x - active_radius, center.x + active_radius + 1):
+		for y in range(center.y - active_radius, center.y + active_radius + 1):
 			desired.append(Vector2i(x, y))
 	desired.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return chunk_center(a).distance_squared_to(focus) < chunk_center(b).distance_squared_to(focus)
@@ -149,10 +161,9 @@ func _create_starting_region() -> void:
 	argo.story_role = "argo"
 	_store_body(argo)
 	_store_body(_make_nebula("starting_nebula", "먼 성운", Vector2(-1050.0, -350.0), 330.0, 92))
-	var boundary := _make_exotic("tutorial_exium", Vector2(40.0, -1420.0), 93, false)
-	boundary.story_role = "boundary_signal"
-	boundary.display_name = "경계 신호 · 엑시움"
-	_store_body(boundary)
+	var signal_body := _make_exotic("tutorial_exium", Vector2(40.0, -1420.0), 93, false)
+	signal_body.display_name = "경계 신호 · 엑시움"
+	_store_body(signal_body)
 	for index in 12:
 		var angle := TAU * float(index) / 12.0
 		var pos := Vector2.from_angle(angle) * _rng.randf_range(780.0, 980.0) + Vector2(0.0, -700.0)
@@ -164,23 +175,38 @@ func _generate_chunk(coord: Vector2i) -> void:
 	rng.seed = chunk_seed(used_seed, coord)
 	var center := chunk_center(coord)
 	var prefix := "%d_%d" % [coord.x, coord.y]
+	# R2 환경 단서: 청크 내용물의 확률표가 지구 거리의 별 밀도를 따라간다.
+	# 좌표 -> 밀도 -> 내용이 모두 결정론적이므로 같은 시드·좌표는 항상 같다.
+	var density := CosmicField.star_density(center.length())
 	var roll := rng.randf()
-	if roll < 0.20:
-		_generate_star_system(coord, center, prefix, rng)
-	elif roll < 0.32:
-		_generate_cluster(coord, center, prefix, rng)
-	elif roll < 0.46:
-		_generate_nebula_field(coord, center, prefix, rng)
-	elif roll < 0.64:
-		_generate_meteor_field(coord, center, prefix, rng)
-	elif roll < 0.78:
-		_generate_rogue_planets(coord, center, prefix, rng)
-	elif roll < 0.90:
-		_generate_derelict_field(coord, center, prefix, rng)
-	else:
-		_generate_empty_region(coord, center, prefix, rng)
-	if rng.randf() < 0.24:
+	match _pick_chunk_kind(roll, density):
+		"star_system":
+			_generate_star_system(coord, center, prefix, rng)
+		"cluster":
+			_generate_cluster(coord, center, prefix, rng)
+		"nebula":
+			_generate_nebula_field(coord, center, prefix, rng)
+		"meteor":
+			_generate_meteor_field(coord, center, prefix, rng)
+		"rogue":
+			_generate_rogue_planets(coord, center, prefix, rng)
+		"derelict":
+			_generate_derelict_field(coord, center, prefix, rng)
+		_:
+			_generate_empty_region(coord, center, prefix, rng, density)
+	if rng.randf() < CosmicField.exium_chance(density):
 		_store_body(_make_exotic("%s_exium" % prefix, _random_position(center, 260.0, rng), rng.randi(), false))
+
+
+## 가중치 누적 분포로 청크 종류를 고른다. 순서를 고정해 결정성을 유지한다.
+func _pick_chunk_kind(roll: float, density: float) -> String:
+	var weights := CosmicField.chunk_weights(density)
+	var accumulated := 0.0
+	for kind in ["star_system", "cluster", "nebula", "meteor", "rogue", "derelict", "empty"]:
+		accumulated += float(weights[kind])
+		if roll < accumulated:
+			return String(kind)
+	return "empty"
 
 
 func _generate_star_system(coord: Vector2i, center: Vector2, prefix: String, rng: RandomNumberGenerator) -> void:
@@ -309,10 +335,11 @@ func _generate_derelict_field(coord: Vector2i, center: Vector2, prefix: String, 
 	_store_body(_make_exotic("%s_derelict_exium" % prefix, _random_position(center, 260.0, rng), rng.randi(), false))
 
 
-func _generate_empty_region(coord: Vector2i, center: Vector2, prefix: String, rng: RandomNumberGenerator) -> void:
+func _generate_empty_region(coord: Vector2i, center: Vector2, prefix: String, rng: RandomNumberGenerator, density: float) -> void:
 	for index in rng.randi_range(2, 5):
 		_store_body(_make_asteroid("%s_dust_%d" % [prefix, index], _random_position(center, 180.0, rng), 12, rng.randi(), false))
-	if rng.randf() < 0.45:
+	# 별이 적은 구역에서는 멀리 보이는 항성도 그만큼 드물다.
+	if rng.randf() < 0.45 * clampf(density, 0.0, 1.0):
 		_store_body(_make_star("%s_distant_star" % prefix, _random_name(rng), _random_position(center, 350.0, rng), rng.randf_range(45.0, 85.0), rng.randi()))
 
 
@@ -425,6 +452,34 @@ func _store_body(body: PlanetData) -> void:
 		body.reward_claimed = bool(saved.get("reward_claimed", false))
 		body.node_states = saved.get("node_states", {}).duplicate(true)
 	_chunks[coord].append(body)
+
+
+## R4: 보상 수령 상태를 저장/복원한다. 아직 생성되지 않은 청크도 기억한다.
+func claimed_state() -> Dictionary:
+	var out := {}
+	for coord in _chunks:
+		for body in _chunks[coord]:
+			if body.reward_claimed:
+				out[String(body.id)] = true
+	for body_id in _retired_states:
+		if bool(_retired_states[body_id].get("reward_claimed", false)):
+			out[String(body_id)] = true
+	return out
+
+
+func apply_claimed_state(claimed: Dictionary) -> void:
+	for body_id in claimed:
+		if not bool(claimed[body_id]):
+			continue
+		var key := String(body_id)
+		if not _retired_states.has(key):
+			_retired_states[key] = {"reward_claimed": true, "node_states": {}}
+		else:
+			_retired_states[key]["reward_claimed"] = true
+	for coord in _chunks:
+		for body in _chunks[coord]:
+			if bool(claimed.get(String(body.id), false)):
+				body.reward_claimed = true
 
 
 func _retire_chunk(coord: Vector2i) -> void:

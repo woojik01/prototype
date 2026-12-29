@@ -91,14 +91,12 @@ func _press_q(scene: Node, echo: bool = false) -> void:
 	scene._input(_key_event(KEY_Q, echo))
 
 
-## 아르고→착륙→채굴→해독기→엑시움→드라이브 제작까지 GameState 수준에서 준비한다.
+## 엑시움 재료만 모아 경계 드라이브를 제작한다(선행 체인 없음).
 func _prepare_drive_crafted() -> void:
-	_gs.investigate_argo()
-	_gs.on_landed(0)
-	_gs.gain_resource("iron_ore", 2, "mining")
-	_gs.craft_recipe(Tuning.DECODER_RECIPE_INDEX)
+	for index in 3:
+		_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "camera:%d" % index)
 	_gs.gain_resource("exium", 2, "signal")
-	_gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
+	_gs.craft_recipe(Knowledge.drive_index())
 
 
 # ---------------------------------------------------------------- 1, 2, 3) 토글 기본
@@ -153,13 +151,8 @@ func _test_drive_toggle_blocked_contexts() -> void:
 	_press_q(scene)
 	_check(not _gs.drive_active, "제작 패널이 열려 있으면 Q가 무시된다")
 	scene._close_crafting()
-	# 이야기 창이 열린 동안에는 토글되지 않는다.
-	scene._open_story_record("테스트", "토글 차단 확인", "확인")
-	_press_q(scene)
-	_check(not _gs.drive_active, "이야기 창이 열려 있으면 Q가 무시된다")
-	scene._close_story_panel()
-	# 이착륙 전환·워프·게임 오버·엔딩 중에는 토글되지 않는다.
-	for phase in [scene.Phase.TRANSITION, scene.Phase.RETURN_TRANSITION, scene.Phase.WARP, scene.Phase.GAME_OVER, scene.Phase.ENDING, scene.Phase.EARTH_LAUNCH]:
+	# 이착륙 전환·게임 오버·엔딩 중에는 토글되지 않는다.
+	for phase in [scene.Phase.TRANSITION, scene.Phase.RETURN_TRANSITION, scene.Phase.GAME_OVER, scene.Phase.ENDING, scene.Phase.EARTH_LAUNCH]:
 		scene._phase = phase
 		_press_q(scene)
 		_check(not _gs.drive_active, "Phase %d에서는 Q가 무시된다" % phase)
@@ -557,16 +550,9 @@ func _test_prologue_skip_and_length() -> void:
 	await process_frame
 	prologue.set_process(false)
 	_check(prologue.get_child(0) is ColorRect and prologue.get_child(0).color == Color.BLACK, "프롤로그 배경이 유지된다")
-	_check(prologue.LINES.size() >= 8, "프롤로그가 인물·동기 중심 분량이다 (%d행, 약 60~90초)" % prologue.LINES.size())
-	var motivation_found := false
-	for line in prologue.LINES:
-		var text := String(line["text"])
-		if text.contains("형") or text.contains("아르고"):
-			motivation_found = true
-	_check(motivation_found, "프롤로그에 파일럿의 동기(형의 아르고 호)가 드러난다")
-	# Esc 건너뛰기
-	prologue._input(_key_event(KEY_ESCAPE))
-	_check(_gs.prologue_seen and _gs.earth_launch_pending, "Esc 건너뛰기로 프롤로그가 종료되고 지구 이륙이 준비된다")
+	# R5: 대사는 요청자 작성 여백이다. 문구가 없으면 장면을 붙잡지 않고 바로 이륙 준비로 넘어간다.
+	_check(prologue.LINES.is_empty() and prologue.PAST_LINES.is_empty(), "프롤로그 대사는 비어 있다(요청자 작성 예정)")
+	_check(_gs.prologue_seen and _gs.past_seen and _gs.earth_launch_pending, "빈 프롤로그는 지구 이륙 준비로 끝난다")
 	prologue.queue_free()
 	await process_frame
 	_gs.reset_progress()
@@ -605,11 +591,11 @@ func _test_measurements() -> void:
 	_measured["nav_gates_missed"] = lane.missed
 	ship.free()
 	_check(elapsed >= 60.0, "고속 항해 구간이 60초 이상이다 (측정 %.1f초)" % elapsed)
-	_check(lane.cleared >= Tuning.NAV_GATE_MIN_CLEARED, "고속 항해 중 최소 3회 관문 통과 (통과 %d)" % lane.cleared)
-	# 크리티컬 패스 재측정: M8.1 온보딩(프롤로그 10행·상황별 튜토리얼) 가정 포함.
+	_check(lane.cleared >= 3, "고속 항해 중 최소 3회 관문 통과 (통과 %d)" % lane.cleared)
+	# 크리티컬 패스 재측정. R5에서 프롤로그 대사는 요청자 작성 여백이므로 0행으로 둔다.
 	_gs.generate_procedural_universe(4242)
 	_gs.reset_progress()
-	var prologue_lines := 10
+	var prologue_lines := 0
 	var prologue_seconds := float(prologue_lines) * 6.5
 	var tutorial_read_seconds := 30.0
 	var leg_start := _leg_seconds(_gs.ship_start, Vector2(650.0, -420.0))
