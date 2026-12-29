@@ -163,16 +163,9 @@ func _test_prologue_launch_and_voyage_scene() -> void:
 	await process_frame
 	prologue.set_process(false)
 	_check(prologue.get_child(0) is ColorRect and prologue.get_child(0).color == Color.BLACK, "prologue has black background")
-	_check(prologue.line_index == 0 and not prologue._speaker.text.is_empty(), "prologue starts with dialogue speaker")
-	prologue._input(_key(KEY_ENTER))
-	_check(prologue._dialogue.visible_characters == prologue._dialogue.text.length(), "first input reveals dialogue")
-	prologue._input(_key(KEY_ENTER))
-	_check(prologue.line_index == 1, "second input advances dialogue")
-	prologue.line_index = prologue.LINES.size() - 1
-	prologue._show_line()
-	prologue._dialogue.visible_characters = prologue._dialogue.text.length()
-	prologue._input(_key(KEY_ENTER))
-	_check(_gs.prologue_seen and _gs.earth_launch_pending, "prologue completion prepares Earth launch")
+	# R5: 프롤로그 대사는 요청자 작성 여백이다. 비어 있으면 바로 이륙 준비로 넘어간다.
+	_check(prologue.LINES.is_empty() and prologue.PAST_LINES.is_empty(), "prologue lines are reserved for the requester")
+	_check(_gs.prologue_seen and _gs.past_seen and _gs.earth_launch_pending, "blank prologue completes and prepares Earth launch")
 	prologue.queue_free()
 	await process_frame
 	var scene = load("res://scenes/space_scene.tscn").instantiate()

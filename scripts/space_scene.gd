@@ -360,6 +360,9 @@ func _begin_ending() -> void:
 	ship.velocity = Vector2.ZERO
 	ship.control_enabled = false
 	ship.thrusting = false
+	# R5 엔진 정지: 우주 끝을 넘으면 드라이브를 끄고 추력·속도를 0으로 둔다.
+	GameState.drive_active = false
+	_apply_drive_state()
 	_ending_screen.start()
 	_apply_input_mode()
 	GameState.ending_seen = true

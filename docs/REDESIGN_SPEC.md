@@ -534,7 +534,7 @@ Recipe:
 | **R2 환경 단서 (완료)** | `cosmic_field.gd`, 청크 확률 변조, 중력·조향 이상, 별 밀도 시각화, 계기 잡음 | `cosmic_field_runner` 통과 + 기존 16개 스위트 회귀 없음. 60,000 이하 무영향 확인 |
 | **R3 발견형 제작 (완료)** | `knowledge.gd`, 조각 획득 4경로, 레시피 8종, 제작 UI 개편, 개량 3종 효과 | `knowledge_runner` 통과 + 기존 17개 스위트 회귀 없음. 미발견 레시피 비노출 |
 | **R4 저장 (완료)** | `save_system.gd`, 타이틀, 이어하기, 복원 순서 | `save_load_runner` 통과 + 기존 19개 스위트 회귀 없음 |
-| R5 서사 | 프롤로그 골격(빈 `LINES`), 엔딩 문구·엔진 정지, Past 삽입 지점 | 요청자 프롤로그 삽입 후 재생 확인 |
+| **R5 서사 (완료)** | 프롤로그 골격(빈 `LINES`·`PAST_LINES`), 엔딩 문구·엔진 정지, Past 삽입 지점, `flags.past_seen` | `prologue_runner` 통과 + 기존 20개 스위트 회귀 없음. 작성자 문구 삽입 시 재생 확인 |
 | R6 정리 | 레거시 은하·경계 경로 삭제, README, 테스트 정리 | 전 스위트 통과, 사용하지 않는 파일 0 |
 
 각 단계는 이전 단계의 테스트를 깨지 않는다. `godot --headless` 스위트는 README에 명시된 목록을 갱신해 유지한다.
@@ -631,4 +631,17 @@ Recipe:
 
 실측: 20개 스위트 통과. 디바운스 0.5초 시점 파일 없음 → 2.5초 시점 1회 기록. 저장 파일 크기 약 2KB(슬롯당, 실측 1,989바이트).
 
-다음 단계는 R5(프롤로그 여백 장면·엔딩 문구)다.
+### R5 서사 골격 (완료, 이 PR에 포함)
+
+적용:
+
+- `scripts/prologue.gd`: `LINES`(오프닝)와 `PAST_LINES`(Past 회상)를 빈 배열로 두고 **프롤로그: 요청자 작성 예정**을 명시했다. `_sequence`가 두 배열을 이어 붙이고 `past_start_index()`가 삽입 지점을 알려준다. 문구가 비면 `_ready`에서 곧바로 `_finish()`로 넘어가 장면을 붙잡지 않는다. 타자기·단어 단위 줄바꿈·Enter/Space/클릭 진행·Esc·건너뛰기 버튼은 그대로 유지했다.
+- `scripts/game_state.gd`: `past_seen` 추가(초기화·`complete_prologue`·snapshot·restore). `scripts/save_system.gd`는 `flags.past_seen`이 없는 저장을 `prologue_seen` 값으로 채운다.
+- `scripts/ending_screen.gd`: 문구를 `lines()` 데이터로 분리하고 `엔진: 정지` 계기 한 줄을 추가했다. 관문·목표 요약은 없고 `EDGEWARD` · `확장판에서 계속` 떡밥을 유지한다.
+- `scripts/space_scene.gd`: 엔딩 진입 시 `drive_active = false` + `_apply_drive_state()`로 엔진을 정지하고, 그 상태를 저장한다.
+- `tests/prologue_runner.gd`(신규): 여백 확인, 빈 프롤로그 즉시 종료, 연출 골격(배경·버튼·타자기·진행·Esc), 작성자 문구 주입 시 프롤로그 → Past 순서 재생, `past_seen` 왕복·마이그레이션, 엔딩 엔진 정지와 문구 구성.
+- `tests/m8_1_camera_drive_runner.gd`·`tests/procedural_voyage_runner.gd`: 레거시 프롤로그 대사(10행) 전제를 "빈 프롤로그 즉시 완료"로 교체. 크리티컬 패스 추정의 프롤로그 행 수는 0으로 조정했다.
+
+실측: 21개 스위트 전부 통과(회귀 0). 엔딩 문구 6줄(요약·재시작 안내 제외), 프롤로그 빈 상태에서 타이틀 → 이륙까지 장면 정지 없음.
+
+다음 단계는 R6(레거시 은하·경계 경로 정리)다.

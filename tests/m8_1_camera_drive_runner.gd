@@ -555,16 +555,9 @@ func _test_prologue_skip_and_length() -> void:
 	await process_frame
 	prologue.set_process(false)
 	_check(prologue.get_child(0) is ColorRect and prologue.get_child(0).color == Color.BLACK, "프롤로그 배경이 유지된다")
-	_check(prologue.LINES.size() >= 8, "프롤로그가 인물·동기 중심 분량이다 (%d행, 약 60~90초)" % prologue.LINES.size())
-	var motivation_found := false
-	for line in prologue.LINES:
-		var text := String(line["text"])
-		if text.contains("형") or text.contains("아르고"):
-			motivation_found = true
-	_check(motivation_found, "프롤로그에 파일럿의 동기(형의 아르고 호)가 드러난다")
-	# Esc 건너뛰기
-	prologue._input(_key_event(KEY_ESCAPE))
-	_check(_gs.prologue_seen and _gs.earth_launch_pending, "Esc 건너뛰기로 프롤로그가 종료되고 지구 이륙이 준비된다")
+	# R5: 대사는 요청자 작성 여백이다. 문구가 없으면 장면을 붙잡지 않고 바로 이륙 준비로 넘어간다.
+	_check(prologue.LINES.is_empty() and prologue.PAST_LINES.is_empty(), "프롤로그 대사는 비어 있다(요청자 작성 예정)")
+	_check(_gs.prologue_seen and _gs.past_seen and _gs.earth_launch_pending, "빈 프롤로그는 지구 이륙 준비로 끝난다")
 	prologue.queue_free()
 	await process_frame
 	_gs.reset_progress()
@@ -604,10 +597,10 @@ func _test_measurements() -> void:
 	ship.free()
 	_check(elapsed >= 60.0, "고속 항해 구간이 60초 이상이다 (측정 %.1f초)" % elapsed)
 	_check(lane.cleared >= 3, "고속 항해 중 최소 3회 관문 통과 (통과 %d)" % lane.cleared)
-	# 크리티컬 패스 재측정: M8.1 온보딩(프롤로그 10행·상황별 튜토리얼) 가정 포함.
+	# 크리티컬 패스 재측정. R5에서 프롤로그 대사는 요청자 작성 여백이므로 0행으로 둔다.
 	_gs.generate_procedural_universe(4242)
 	_gs.reset_progress()
-	var prologue_lines := 10
+	var prologue_lines := 0
 	var prologue_seconds := float(prologue_lines) * 6.5
 	var tutorial_read_seconds := 30.0
 	var leg_start := _leg_seconds(_gs.ship_start, Vector2(650.0, -420.0))

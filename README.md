@@ -2,7 +2,7 @@
 
 우주 끝까지 항해하는 게임의 프로토타입입니다. 프롤로그와 지구 이륙으로 시작해, 고정 지도 없이 진행 방향에 펼쳐지는 절차적 우주를 항해합니다. 행성 착륙·원주 탐험·채굴과 산소·연료·선체 제작은 유지하고, 미지 물질 엑시움으로 경계 드라이브를 만들어 우주 끝에 도달합니다.
 
-## 리디자인 진행 상황 (R1·R2·R3·R4 완료)
+## 리디자인 진행 상황 (R1·R2·R3·R4·R5 완료)
 
 강제 퀘스트 체인을 없애고 개방형 탐험으로 전환하는 중입니다. 전체 설계는 [`docs/REDESIGN_SPEC.md`](docs/REDESIGN_SPEC.md)를 봅니다.
 
@@ -55,6 +55,16 @@ R1에서 적용된 것:
 - **이어하기**: 우주면 저장된 위치·기수·속도로, 표면이면 저장된 각도에서 착륙 연출 없이 바로 걷기 상태로 시작합니다.
 - **타이틀**: 슬롯마다 저장 시각 · 플레이 시간 · 거리 · 지식 `n/8` · 드라이브 보유 · 우주/표면을 보여주고 `이어하기` / `새 게임`(저장된 슬롯은 `덮어쓰기` 확인) / `종료`를 제공합니다. 숫자 1~3으로 바로 시작할 수 있습니다. `run/main_scene`이 `res://scenes/title.tscn`입니다.
 - **검증**: `tests/save_load_runner.gd`.
+
+### R5 서사 골격 (완료)
+
+스토리가 확정되지 않았으므로 **대사는 비워 두고 연출 골격만** 남겼습니다(`scripts/prologue.gd`).
+
+- **프롤로그: 요청자 작성 예정.** `LINES`(오프닝)와 `PAST_LINES`(Past 회상)가 둘 다 빈 배열입니다. 같은 형식(`{"speaker", "text"}`)으로 채우면 타자기 연출·단어 단위 줄바꿈·Enter/Space/클릭 진행·Esc·화면 건너뛰기 버튼이 그대로 동작합니다. AI는 이 장면의 내용을 지어내지 않습니다.
+- **빈 프롤로그는 붙잡지 않습니다.** 문구가 없으면 타이틀 → 프롤로그 → 지구 이륙이 즉시 이어집니다.
+- **삽입 지점은 맨 처음**이고 프롤로그 안에서 Past 회상이 이어집니다. 데이터로는 `flags.prologue_seen`·`flags.past_seen`만 두며, 옛 저장에 `past_seen`이 없으면 프롤로그 시청 여부로 채웁니다.
+- **엔딩**: 우주 끝 도달 → 흰 화면 → **엔진(드라이브) 정지** · 속도 0 · 조작 잠금 → 문구. 계기는 `지구 응답: 없음 / 항법 좌표: 없음 / 우주 끝: 도달 / 엔진: 정지`, 제목 `EDGEWARD`, 떡밥 `확장판에서 계속`. 관문·목표 요약은 없습니다.
+- **검증**: `tests/prologue_runner.gd`.
 
 아래 M8~M8.2 절은 이력 기록입니다. 위 항목과 충돌하는 설명(필수 순서, 다음 목표, 해독기, 관문 3회)은 더 이상 현재 동작이 아닙니다.
 
@@ -264,6 +274,7 @@ godot --headless --path . --script res://tests/open_world_runner.gd
 godot --headless --path . --script res://tests/cosmic_field_runner.gd
 godot --headless --path . --script res://tests/knowledge_runner.gd
 godot --headless --path . --script res://tests/save_load_runner.gd
+godot --headless --path . --script res://tests/prologue_runner.gd
 godot --headless --path . --script res://tests/m8_telemetry_flag_runner.gd --m8-telemetry
 ```
 
@@ -274,6 +285,8 @@ M8.1 `m8_1_camera_drive_runner`는 드라이브 제작 전 활성화 차단, Q �
 M8.2의 UI·퀘스트 추종 스위트는 R1에서 목표 시스템 자체가 삭제되어 폐기했습니다(이력은 git 기록에 남습니다).
 
 `knowledge_runner`는 R3 발견형 제작을 검증합니다: 레시피 8종과 기본 지식 3종, 조각 배정의 결정론과 중복 계상 차단, 지식이 없을 때 제작 차단(재료 미소모), 해금 후 제작, 랜드마크 조사의 1회성, 개량·스캐너·증폭기 효과의 실제 수치, 미발견 레시피 비노출, 지식 상태의 직렬화 왕복.
+
+`prologue_runner`는 R5 서사 골격을 검증합니다: 프롤로그·Past 대사가 비어 있는지, 빈 프롤로그가 즉시 이륙 준비로 끝나며 `prologue_seen`·`past_seen`을 세우는지, 검은 배경·건너뛰기 버튼·타자기·진행 표시·Enter 진행·Esc 건너뛰기가 살아 있는지, 작성자가 문구를 넣었을 때 프롤로그 → Past 순서로 재생되는지, `past_seen`의 저장·복원과 옛 저장 마이그레이션, 엔딩이 엔진을 정지하고 관문 요약 없이 도달·정지·확장판 떡밥만 그리는지.
 
 `save_load_runner`는 R4 자동 저장·이어하기를 검증합니다: 슬롯 경로 규칙, 임시 파일을 남기지 않는 원자적 쓰기와 `.bak` 생성, 깨진 본 파일·빈 파일의 백업 복구, 낮은 버전 마이그레이션과 미래 버전 거부, 스냅샷 → 상태 오염 → 복원 왕복(시드·인벤토리·지식·보상 수령·노드 잔량·위치·기수·속도), 씬이 복원 요청을 소비하는지(우주 위치·기수·속도, 표면 각도와 `EXPLORE` 진입), 표면 저장의 행성·각도 복원과 착륙 연출 생략, 자동 저장 디바운스(0.5초 시점 미기록 → 2.5초 시점 1회 기록), 저장 금지 상태에서 쓰지 않음, 타이틀의 슬롯 요약·이어하기 활성 조건·덮어쓰기 전환.
 
@@ -294,7 +307,7 @@ scripts/camera_rig.gd        M8.1 속도 비례 줌·추적·안전 영역 클�
 scripts/nav_gate_lane.gd     M8 경계 관문 배치·통과 판정·공정성 계산(M8.1 토글 지속성)
 scripts/telemetry.gd         M8 로컬 전용 JSONL 계측(기본 꺼짐)
 scripts/procedural_universe.gd 방향 기반 청크 생성·해제·위기 자원 보정
-scripts/prologue.gd         검은 화면 대사 프롤로그
+scripts/prologue.gd         프롤로그 여백 장면(요청자 작성 예정, 연출 골격만 유지)
 scripts/universe_generator.gd 레거시 고정 항성계 생성(회귀 테스트용)
 scripts/galaxy_generator.gd 레거시 은하 좌표 생성(회귀 테스트용)
 scripts/galaxy_map.gd 레거시 은하 지도(시작 게임에서는 생성하지 않음)
@@ -343,6 +356,7 @@ tests/open_world_runner.gd  R1 개방화(선행 조건·목표 UI 부재·관문
 tests/cosmic_field_runner.gd R2 환경 단서(밀도 곡선·중력장·재현성·시각화) 테스트
 tests/knowledge_runner.gd   R3 발견형 제작(조각·해금·노출 규칙·개량 효과) 테스트
 tests/save_load_runner.gd   R4 저장·백업 복구·마이그레이션·복원 왕복·타이틀 테스트
+tests/prologue_runner.gd    R5 프롤로그 여백·연출 골격·past 플래그·엔딩 문구 테스트
 tests/m8_1_camera_drive_runner.gd M8.1 드라이브 토글·카메라·갇힘 회귀·온보딩 테스트
 tests/m8_telemetry_flag_runner.gd M8 계측 opt-in 테스트
 .github/workflows/package.yml  main 푸시 시 prototype-m7.zip 생성

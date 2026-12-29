@@ -148,4 +148,7 @@ static func _migrate(data: Dictionary) -> Dictionary:
 		migrated["bodies"] = {"claimed": {}, "nodes": {}}
 	if not migrated.has("flags") or typeof(migrated["flags"]) != TYPE_DICTIONARY:
 		migrated["flags"] = {}
+	# R5: Past(회상) 플래그가 없던 저장은 프롤로그를 이미 본 것으로 본다.
+	if not migrated["flags"].has("past_seen"):
+		migrated["flags"]["past_seen"] = bool(migrated["flags"].get("prologue_seen", true))
 	return migrated

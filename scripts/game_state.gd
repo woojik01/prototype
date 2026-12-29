@@ -54,6 +54,8 @@ var story = StoryStateScript.new()
 var procedural := ProceduralUniverseScript.new()
 var procedural_mode := true
 var prologue_seen := false
+## R5: Past(회상) 블록까지 지나갔는지. 프롤로그 본문이 채워지기 전에는 함께 표시된다.
+var past_seen := false
 var earth_launch_pending := false
 var drive_ready := false
 var drive_upgrade_1 := false
@@ -179,6 +181,7 @@ func update_exploration(player_position: Vector2, direction: Vector2, delta: flo
 
 func complete_prologue() -> void:
 	prologue_seen = true
+	past_seen = true
 	if not procedural_mode:
 		generate_procedural_universe()
 	earth_launch_pending = true
@@ -537,6 +540,7 @@ func reset_progress() -> void:
 		generate_procedural_universe(universe_seed)
 	story.reset_progress()
 	prologue_seen = false
+	past_seen = false
 	earth_launch_pending = false
 	drive_ready = false
 	drive_upgrade_1 = false
@@ -986,7 +990,7 @@ func snapshot() -> Dictionary:
 			"craft_count": craft_count,
 		},
 		"bodies": {"claimed": claimed, "nodes": nodes},
-		"flags": {"prologue_seen": prologue_seen, "ending_seen": ending_seen},
+		"flags": {"prologue_seen": prologue_seen, "past_seen": past_seen, "ending_seen": ending_seen},
 	}
 
 
@@ -1010,6 +1014,7 @@ func restore_from(data: Dictionary) -> bool:
 	_milestones.clear()
 	_exium_seen = false
 	prologue_seen = bool(data.get("flags", {}).get("prologue_seen", true))
+	past_seen = bool(data.get("flags", {}).get("past_seen", prologue_seen))
 	ending_seen = bool(data.get("flags", {}).get("ending_seen", false))
 
 	# 3) 수치·인벤토리
