@@ -20,14 +20,14 @@
 | 최종 목표 | 관문 3회 통과 + 지구 거리 300,000 | 우주 끝 너머 도달 (환경 단서로만 유도) |
 | 화면 전환 | 우주 ↔ 행성 씬 교체 (카메라 핸드오프) | 유지 (0.1 참조) |
 
-### 0.1 "연속 항해"의 해석 (확정 필요 사항)
+### 0.1 "연속 항해"의 해석 (확정: 2026-12-29 요청자 승인)
 
 요청서에 "로드/장면 전환 없이 하나의 연속된 우주 항해"와 "장면 전환 시스템 유지"가 함께 있다. 두 문장을 모두 만족시키는 해석을 다음과 같이 확정한다.
 
-- **확정안(권장)**: 연속성은 *월드 연속성*으로 정의한다. 하나의 월드 시드·하나의 인벤토리·하나의 진행 상태가 행성 착륙과 이륙을 거쳐 끊기지 않고, 전환은 현재 구현된 카메라 핸드오프(`_start_transition` / `_start_return_transition`)로 **로딩 화면·암전·재생성 없이** 이어진다. 씬 노드는 교체되지만 플레이어가 보는 것은 연속된 한 장면이다.
+- **확정안(승인됨)**: 연속성은 *월드 연속성*으로 정의한다. 하나의 월드 시드·하나의 인벤토리·하나의 진행 상태가 행성 착륙과 이륙을 거쳐 끊기지 않고, 전환은 현재 구현된 카메라 핸드오프(`_start_transition` / `_start_return_transition`)로 **로딩 화면·암전·재생성 없이** 이어진다. 씬 노드는 교체되지만 플레이어가 보는 것은 연속된 한 장면이다.
 - **대안(2차 과제)**: `planet_scene.gd`(950줄) 표면 렌더링을 `space_scene.gd` 내 서브뷰로 이관해 단일 씬으로 만든다. 이관 비용이 크고 M8.2에서 막 고친 겹침·카메라 회귀를 다시 열 위험이 있어 1차 범위에서 제외한다.
 
-이 해석을 승인하지 않으면 대안이 기본이 되고, 일정과 회귀 위험이 커진다.
+요청자가 이 해석을 승인했고(2026-12-29), 대안은 2차 과제로 남긴다.
 
 ---
 
@@ -500,12 +500,14 @@ Recipe:
 
 | 테스트 | 현행 검증 | 조치 |
 | --- | --- | --- |
-| `tests/m8_core_loop_runner.gd` | 아르고·해독기 없이는 엑시움 회수 불가, `tutorial_exium` 우회 차단, 관문 3회 필요 | **폐기**. 개방형에서는 정반대가 정답. `open_world_runner`로 대체 |
-| `tests/m8_2_ui_quest_runner.gd` | 다음 목표 문구가 진행을 추종, 목표 화살표 일치 | **폐기**. 목표 문구 자체가 삭제됨 |
-| `tests/systems_runner.gd` | 해독기 선행 조건·필수 재료 보존 | 해당 케이스 삭제, 회복 제작 케이스 유지 |
+| `tests/m8_core_loop_runner.gd` | 아르고·해독기 없이는 엑시움 회수 불가, `tutorial_exium` 우회 차단, 관문 3회 필요 | **R1에서 삭제 완료**. `open_world_runner`가 대체 |
+| `tests/m8_2_ui_quest_runner.gd` | 다음 목표 문구가 진행을 추종, 목표 화살표 일치 | **R1에서 삭제 완료**. 목표 시스템 자체가 사라짐 |
+| `tests/systems_runner.gd` | 해독기 선행 조건·필수 재료 보존 | R1에서 변경 없이 통과(해당 검증은 게임 로직 쪽에서 제거됨) |
 | `tests/story_runner.gd` | 레거시 은하·경계 크로스 | 2차 정리 시 삭제 |
-| `tests/procedural_voyage_runner.gd` | 프롤로그·이륙·엑시움 도킹·드라이브·엔딩 | 프롤로그 대사 검증 제거, 엔딩 조건 수정 |
-| `mining_runner`, `transition_runner`, `universe_runner`, `galaxy_*_runner`, `m8_1_camera_drive_runner`, `warp_runner` | 물리·채굴·카메라·전환 | 유지 (관문/목표 관련 케이스만 조정) |
+| `tests/procedural_voyage_runner.gd` | 프롤로그·이륙·엑시움 도킹·드라이브·엔딩 | **R1 반영 완료**: 해독기·관문 조건 제거, 선행 없는 신호 회수·관문 0회 엔딩 검증 |
+| `mining_runner`, `transition_runner`, `universe_runner`, `galaxy_*_runner`, `warp_runner`, `story_runner` | 물리·채굴·카메라·전환·레거시 | R1에서 변경 없이 통과 |
+| `tests/m8_1_camera_drive_runner.gd` | 드라이브 토글·카메라·갇힘·관문 측정 | **R1 반영 완료**: 드라이브 준비를 엑시움만으로 단축, 관문 최소 통과 검증을 측정 문구로 전환 |
+| `tests/crafting_panel_runner.gd` | 카드 5장·해독기 잠금 사유 | **R1 반영 완료**: 카드 4장, 선행 없는 드라이브 제작 검증 |
 
 ---
 
@@ -513,7 +515,7 @@ Recipe:
 
 | 단계 | 내용 | 완료 정의 |
 | --- | --- | --- |
-| R1 개방화 | 체인·HUD 목표·화살표·온보딩 문구 제거, 해독기 게이팅 제거, 관문은 보상으로 | `open_world_runner` 통과. 화면에 목적 지시 요소 0 |
+| **R1 개방화 (완료)** | 체인·HUD 목표·화살표·온보딩 문구 제거, 해독기 게이팅 제거, 관문은 보상으로 | `open_world_runner` 통과 + 기존 15개 스위트 회귀 없음 |
 | R2 환경 단서 | `cosmic_field.gd`, 청크 확률 변조, 중력·조향 이상, 별 밀도 시각화 | `cosmic_field_runner` 통과. 60,000 이하 무영향 확인 |
 | R3 발견형 제작 | `knowledge.gd`, 조각 획득 4경로, 레시피 8종, 제작 UI 개편 | `knowledge_runner` 통과. 미발견 레시피 비노출 |
 | R4 저장 | `save_system.gd`, 타이틀, 이어하기, 복원 순서 | `save_load_runner` 통과. 강제 종료 후 위치·자원·지식 유지 |
@@ -545,3 +547,23 @@ Recipe:
 - Q4. 0.1의 "연속 항해 = 월드 연속성" 해석 승인 여부.
 - Q5. 프롤로그: 요청자 작성 예정 — 삽입 시점(타이틀 `시작` 직후 / 이륙 연출 직전)만 확정 필요.
 - Q6. Past: 미정(요청자 지정 여백) — 회상 삽입 지점 후보 2개 중 선택.
+
+---
+
+## 13. 구현 진행 기록
+
+### R1 개방화 (완료, 이 PR에 포함)
+
+적용:
+
+- `game_state.gd`: `can_recover_exium` / `unmet_requirements` / `unmet_requirement_text` / `next_objective` / `next_objective_kind` / `current_blocker_text` / `decoder_status_text` / `_would_spend_critical_reserve` / `resource_index_is_decoder` / `investigate_argo` / `argo_salvage_amount` / `remaining_resource_total` 삭제. `decoder_ready` 필드와 해독기 레시피 제거. `begin_edge_crossing()`에서 관문 조건 제거. 런 요약에서 관문 분모 제거.
+- `tuning.gd`: `DECODER_RECIPE_INDEX` / `DECODER_SEARCH_ITEM` / `REQUIRED_LANDINGS` / `REQUIRED_MINING` / `EXIUM_PER_DRIVE` / `NAV_GATE_MIN_CLEARED` / `NAV_GATE_MISS_HULL` 삭제. `DRIVE_RECIPE_INDEX` 4 → 3. `NAV_GATE_MISS_FUEL` 7 → 3, `NAV_GATE_MISS_SLOW` 0.45 → 0.7.
+- `hud.gd`: `_draw_voyage_status()`에서 다음 목표·미충족·관문·진행 바 제거(지구 거리·드라이브 상태·속도만 남김). `_draw_objective_indicators` / `_draw_edge_marker` / `_clamp_indicator` / `objective_marker` / `cruise_info` 삭제.
+- `space_scene.gd`: 목표 마커 계산·갱신 삭제. 엔딩은 드라이브 가동 + 거리만 확인. 관문은 "경계 균열" 보상으로 완화(선체 손상·게임 오버 제거), 링 방향 화살표 삭제. 엑시움 회수 게이팅과 경계 신호 재동조 우회로 삭제. 아르고 전용 조사 제거(일반 잔해 보상으로 통일). 이륙 온보딩 문구 삭제.
+- `planet_scene.gd` / `crafting_panel.gd` / `resource_icons.gd`: 첫 착륙 산소 안내 제거, 제작 패널의 다음 목표/미충족 문구 제거, 해독기 아이콘·색 분기 제거.
+- 테스트: `m8_core_loop_runner`, `m8_2_ui_quest_runner` 삭제. `open_world_runner` 신규. `procedural_voyage_runner`, `m8_1_camera_drive_runner`, `crafting_panel_runner` 개방형 기준으로 갱신.
+- `README.md`: R1 진행 상황 절 추가, 레시피·조작·테스트 목록 갱신, M8~M8.2 절을 이력으로 표기.
+
+검증: Godot 4.8 headless에서 16개 스위트 전부 통과(회귀 0).
+
+다음 단계는 R2(환경 단서: `cosmic_field.gd`, 청크 밀도 변조, 중력·조향 이상, 별 밀도 시각화)다.

@@ -41,7 +41,7 @@ func _test_cards(panel: Control) -> void:
 	_game_state.fuel = 89.0
 	_game_state.hull = 83.0
 	panel.refresh()
-	_check(panel._rows.size() == 5, "five recipe cards")
+	_check(panel._rows.size() == 4, "four recipe cards")
 	for i in panel._rows.size():
 		_check(panel._rows[i].recipe_index == i, "card key badge index %d" % i)
 	for i in 3:
@@ -53,26 +53,18 @@ func _test_cards(panel: Control) -> void:
 	_check(absf(float(panel._rows[0]._data["after"]) - 100.0) < 0.001, "oxygen capped after value")
 	_check(absf(float(panel._rows[1]._data["actual"]) - 11.0) < 0.001, "fuel overflow actual recovery")
 	_check(absf(float(panel._rows[2]._data["after"]) - 95.0) < 0.001, "hull after value")
-	# M8: 신호 해독기·경계 드라이브는 진행 조건 없이는 잠기고, 이유를 카드에 표시한다.
-	_check(not bool(panel._rows[3]._data["available"]), "decoder locked before Argo investigation")
-	_check(String(panel._rows[3]._data["reason"]) == "아르고 조사 필요", "decoder card shows unmet prerequisite")
-	_check(not bool(panel._rows[4]._data["available"]), "drive locked before prerequisites")
-	_check(String(panel._rows[4]._data["reason"]) == "아르고 조사 필요", "drive card shows unmet prerequisite")
-	_check(panel._objective_label.text.contains("미충족"), "panel header shows unmet prerequisites")
-	_check(panel._objective_label.text.contains("아르고"), "panel header shows the next objective")
-	# 정상 진행: 아르고 조사 → 착륙 → 채굴 → 해독기
-	_game_state.investigate_argo()
-	_game_state.on_landed(0)
-	_game_state.gain_resource("iron_ore", 1, "mining")
-	panel.refresh()
-	_check(bool(panel._rows[3]._data["available"]), "decoder unlocks after Argo, landing and mining")
-	_check(String(panel._rows[4]._data["reason"]) == "신호 해독기 필요", "drive stays locked until the decoder exists")
-	_check(bool(_game_state.craft_recipe(3)["success"]), "decoder crafts from the panel recipe")
+	# 개방형: 어떤 레시피도 다른 레시피를 선행 조건으로 요구하지 않는다.
+	# 경계 드라이브는 엑시움 재료만 있으면 즉시 만들 수 있다.
+	_check(String(panel._rows[3]._data["reason"]) == "재료 부족", "drive card reports missing material only")
+	_check(not panel._objective_label.text.contains("다음 목표"), "panel header does not show a next objective")
+	_check(not panel._objective_label.text.contains("미충족"), "panel header does not show unmet prerequisites")
 	_game_state.gain_resource("exium", 2)
 	panel.refresh()
-	_check(bool(panel._rows[4]._data["available"]), "drive unlocks after decoder and exium")
-	_check(String(panel._rows[3]._data["reason"]) == "이미 제작됨", "decoder cannot be built twice")
-	_check(panel._objective_label.text.contains("엑시움") or panel._objective_label.text.contains("드라이브"), "panel header follows the new objective")
+	_check(bool(panel._rows[3]._data["available"]), "drive unlocks with exium alone")
+	_check(bool(_game_state.craft_recipe(3)["success"]), "drive crafts without any prerequisite")
+	panel.refresh()
+	_check(String(panel._rows[3]._data["reason"]) == "이미 제작됨", "drive cannot be built twice")
+	_check(panel._objective_label.text.contains("드라이브"), "panel header shows the drive state")
 
 
 func _test_states(panel: Control) -> void:

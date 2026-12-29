@@ -12,17 +12,10 @@ const CRAFTING_RECIPES := [
 	{"stat": "oxygen", "stat_label": "산소", "resource_id": "ice", "resource_amount": 1, "restore": 40.0, "feedback": "산소 +40"},
 	{"stat": "fuel", "stat_label": "연료", "resource_id": "methane", "resource_amount": 1, "restore": 15.0, "feedback": "연료 +15"},
 	{"stat": "hull", "stat_label": "선체", "resource_id": "iron_ore", "resource_amount": 1, "restore": 12.0, "feedback": "선체 +12"},
-	{"stat": "decoder", "stat_label": "신호 해독기", "resource_id": "iron_ore", "resource_amount": 2, "restore": 1.0, "feedback": "신호 해독기 완성 · 엑시움 신호 해독 가능"},
 	{"stat": "drive", "stat_label": "경계 드라이브", "resource_id": "exium", "resource_amount": 2, "restore": 1.0, "feedback": "경계 드라이브 제작 완료 · Q 키(모바일: 드라이브 버튼)로 켜기"},
 ]
-# M8 핵심 루프: 해독기(선행 제작) 없이는 엑시움 신호를 회수할 수 없고,
-# 아르고 항법 기록·착륙·채굴 없이는 해독기를 만들 수 없다.
-const DECODER_RECIPE_INDEX := 3
-const DRIVE_RECIPE_INDEX := 4
-const DECODER_SEARCH_ITEM := "argo_log"
-const REQUIRED_LANDINGS := 1
-const REQUIRED_MINING := 1
-const EXIUM_PER_DRIVE := 2
+# 개방형 루프: 어떤 레시피도 다른 레시피의 선행 조건이 아니다.
+const DRIVE_RECIPE_INDEX := 3
 const MAX_TURN_SPEED := PI
 const THRUST_ACCEL := 160.0
 const SOFT_SPEED_CAP := 460.0
@@ -38,8 +31,7 @@ const DRIVE_FUEL_BURN_RATE := 0.35
 const DRIVE_CRUISE_SPEED := 900.0
 const UNIVERSE_EDGE_DISTANCE := 300000.0
 
-# M8 항법 관문(경계 관문): 지구에서 바깥으로 뻗은 항로에 결정론적으로 놓인다.
-const NAV_GATE_MIN_CLEARED := 3
+# 경계 관문은 목표가 아니라 항해 중 만나는 현상이다. 통과는 보상, 이탈은 가벼운 손실이다.
 # M8.2: 첫 관문을 24,000→8,000으로 당겨 "관문을 통과하라"는 안내 직후에도
 # 관문이 보이지 않는 구간을 줄였다. 항로 유도 화살표·거리 표시와 함께 사용한다.
 const NAV_GATE_FIRST_DISTANCE := 8000.0
@@ -50,9 +42,8 @@ const NAV_GATE_OFFSET_MAX := 980.0
 const NAV_GATE_LOOKAHEAD := 70000.0
 const NAV_GATE_VISUAL_RADIUS := 620.0
 const NAV_GATE_CLEAR_FUEL := 4.0
-const NAV_GATE_MISS_SLOW := 0.45
-const NAV_GATE_MISS_FUEL := 7.0
-const NAV_GATE_MISS_HULL := 6.0
+const NAV_GATE_MISS_SLOW := 0.7
+const NAV_GATE_MISS_FUEL := 3.0
 const NAV_GATE_FAIRNESS_MARGIN := 0.6
 const HIGH_SPEED_SURFACE_DAMAGE := 30.0
 const HIGH_SPEED_SURFACE_SLOW := 0.35

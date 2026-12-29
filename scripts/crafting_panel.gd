@@ -106,7 +106,7 @@ func refresh() -> void:
 		return
 	if _objective_label != null:
 		_objective_label.text = _objective_text()
-		_objective_label.add_theme_color_override("font_color", UIStyle.MUTED_TEXT if GameState.drive_ready else Color(0.92, 0.82, 0.55))
+		_objective_label.add_theme_color_override("font_color", UIStyle.MUTED_TEXT)
 	for i in _rows.size():
 		var recipe: Dictionary = Tuning.CRAFTING_RECIPES[i]
 		var resource_id := String(recipe["resource_id"])
@@ -142,17 +142,11 @@ func refresh() -> void:
 		})
 
 
-## 제작 패널 상단의 다음 목표 / 미충족 조건 안내.
-## M8.1: 드라이브는 "제작됨"과 "현재 가동 중"을 혼동하지 않게 상태 문구를 함께 보여준다.
+## 제작 패널 상단에는 목표를 지시하지 않는다. 드라이브 가동 상태만 사실대로 보여준다.
 func _objective_text() -> String:
 	if GameState.drive_ready:
-		return "드라이브 상태 · %s
-다음 목표 · %s" % [GameState.drive_status_text(), GameState.next_objective()]
-	var blocked := GameState.unmet_requirement_text()
-	if blocked.is_empty():
-		return "다음 목표 · %s" % GameState.next_objective()
-	return "다음 목표 · %s
-미충족 · %s" % [GameState.next_objective(), blocked]
+		return "드라이브 상태 · %s" % GameState.drive_status_text()
+	return "정비 · 재료가 모이면 바로 제작할 수 있습니다"
 
 
 func _stat_color(stat_id: String) -> Color:
@@ -163,8 +157,6 @@ func _stat_color(stat_id: String) -> Color:
 			return Color(0.35, 0.62, 0.88)
 		"hull":
 			return Color(0.42, 0.76, 0.55)
-		"decoder":
-			return Color(0.55, 0.82, 1.0)
 		"drive":
 			return Color(0.72, 0.42, 1.0)
 		_:

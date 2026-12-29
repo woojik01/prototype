@@ -91,12 +91,8 @@ func _press_q(scene: Node, echo: bool = false) -> void:
 	scene._input(_key_event(KEY_Q, echo))
 
 
-## 아르고→착륙→채굴→해독기→엑시움→드라이브 제작까지 GameState 수준에서 준비한다.
+## 엑시움 재료만 모아 경계 드라이브를 제작한다(선행 체인 없음).
 func _prepare_drive_crafted() -> void:
-	_gs.investigate_argo()
-	_gs.on_landed(0)
-	_gs.gain_resource("iron_ore", 2, "mining")
-	_gs.craft_recipe(Tuning.DECODER_RECIPE_INDEX)
 	_gs.gain_resource("exium", 2, "signal")
 	_gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
 
@@ -605,7 +601,7 @@ func _test_measurements() -> void:
 	_measured["nav_gates_missed"] = lane.missed
 	ship.free()
 	_check(elapsed >= 60.0, "고속 항해 구간이 60초 이상이다 (측정 %.1f초)" % elapsed)
-	_check(lane.cleared >= Tuning.NAV_GATE_MIN_CLEARED, "고속 항해 중 최소 3회 관문 통과 (통과 %d)" % lane.cleared)
+	_check(lane.cleared >= 3, "고속 항해 중 최소 3회 관문 통과 (통과 %d)" % lane.cleared)
 	# 크리티컬 패스 재측정: M8.1 온보딩(프롤로그 10행·상황별 튜토리얼) 가정 포함.
 	_gs.generate_procedural_universe(4242)
 	_gs.reset_progress()
