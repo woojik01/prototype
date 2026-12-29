@@ -455,6 +455,34 @@ func _store_body(body: PlanetData) -> void:
 	_chunks[coord].append(body)
 
 
+## R4: 보상 수령 상태를 저장/복원한다. 아직 생성되지 않은 청크도 기억한다.
+func claimed_state() -> Dictionary:
+	var out := {}
+	for coord in _chunks:
+		for body in _chunks[coord]:
+			if body.reward_claimed:
+				out[String(body.id)] = true
+	for body_id in _retired_states:
+		if bool(_retired_states[body_id].get("reward_claimed", false)):
+			out[String(body_id)] = true
+	return out
+
+
+func apply_claimed_state(claimed: Dictionary) -> void:
+	for body_id in claimed:
+		if not bool(claimed[body_id]):
+			continue
+		var key := String(body_id)
+		if not _retired_states.has(key):
+			_retired_states[key] = {"reward_claimed": true, "node_states": {}}
+		else:
+			_retired_states[key]["reward_claimed"] = true
+	for coord in _chunks:
+		for body in _chunks[coord]:
+			if bool(claimed.get(String(body.id), false)):
+				body.reward_claimed = true
+
+
 func _retire_chunk(coord: Vector2i) -> void:
 	for body in _chunks.get(coord, []):
 		_retired_states[body.id] = {

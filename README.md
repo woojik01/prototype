@@ -2,7 +2,7 @@
 
 우주 끝까지 항해하는 게임의 프로토타입입니다. 프롤로그와 지구 이륙으로 시작해, 고정 지도 없이 진행 방향에 펼쳐지는 절차적 우주를 항해합니다. 행성 착륙·원주 탐험·채굴과 산소·연료·선체 제작은 유지하고, 미지 물질 엑시움으로 경계 드라이브를 만들어 우주 끝에 도달합니다.
 
-## 리디자인 진행 상황 (R1·R2·R3 완료)
+## 리디자인 진행 상황 (R1·R2·R3·R4 완료)
 
 강제 퀘스트 체인을 없애고 개방형 탐험으로 전환하는 중입니다. 전체 설계는 [`docs/REDESIGN_SPEC.md`](docs/REDESIGN_SPEC.md)를 봅니다.
 
@@ -44,6 +44,17 @@ R1에서 적용된 것:
 - 미발견 레시피는 제작 패널에 **아예 그리지 않습니다**. 상단에는 `지식 · 4/8` 카운터만 있습니다.
 - 지식(해금)과 보유(제작 완료)는 다릅니다. 효과는 재료를 써서 실제로 만든 뒤에 붙습니다.
 - **검증**: `tests/knowledge_runner.gd`.
+
+### R4 자동 저장·이어하기 (완료)
+
+슬롯 3개에 자동 저장하고, 타이틀에서 이어서 시작합니다(`scripts/save_system.gd`, `scripts/title.gd`).
+
+- **저장 시점**: 착륙 완료 · 이륙 완료 · 제작 완료 · 채굴 1개마다 · 도킹 보상 · 랜드마크 조사 · 프롤로그 완료 · 엔딩 진입(즉시) · 비행 중 30초 간격. 이벤트 뒤 2초 디바운스로 한 번만 씁니다.
+- **원자적 쓰기**: `edgeward_slotN.tmp` → 기존 본 파일을 `.bak`으로 복사 → 본 파일 삭제 → rename. 강제 종료되어도 반쪽 JSON이 본 파일이 되지 않습니다. 본 파일이 깨지면 `.bak`으로 읽습니다.
+- **저장 내용**: 시드 · 장면 종류(우주/표면) · 우주선 위치·기수·속도 · 표면 각도 · 연료·선체·산소 · 자원 4종 · 지식 조각과 조사한 랜드마크 · 제작 진척 · 천체 보상 수령과 노드 잔량 · 플레이 시간 · 플래그.
+- **이어하기**: 우주면 저장된 위치·기수·속도로, 표면이면 저장된 각도에서 착륙 연출 없이 바로 걷기 상태로 시작합니다.
+- **타이틀**: 슬롯마다 저장 시각 · 플레이 시간 · 거리 · 지식 `n/8` · 드라이브 보유 · 우주/표면을 보여주고 `이어하기` / `새 게임`(저장된 슬롯은 `덮어쓰기` 확인) / `종료`를 제공합니다. 숫자 1~3으로 바로 시작할 수 있습니다. `run/main_scene`이 `res://scenes/title.tscn`입니다.
+- **검증**: `tests/save_load_runner.gd`.
 
 아래 M8~M8.2 절은 이력 기록입니다. 위 항목과 충돌하는 설명(필수 순서, 다음 목표, 해독기, 관문 3회)은 더 이상 현재 동작이 아닙니다.
 
@@ -252,6 +263,7 @@ godot --headless --path . --script res://tests/m8_1_camera_drive_runner.gd
 godot --headless --path . --script res://tests/open_world_runner.gd
 godot --headless --path . --script res://tests/cosmic_field_runner.gd
 godot --headless --path . --script res://tests/knowledge_runner.gd
+godot --headless --path . --script res://tests/save_load_runner.gd
 godot --headless --path . --script res://tests/m8_telemetry_flag_runner.gd --m8-telemetry
 ```
 
@@ -263,6 +275,8 @@ M8.2의 UI·퀘스트 추종 스위트는 R1에서 목표 시스템 자체가 �
 
 `knowledge_runner`는 R3 발견형 제작을 검증합니다: 레시피 8종과 기본 지식 3종, 조각 배정의 결정론과 중복 계상 차단, 지식이 없을 때 제작 차단(재료 미소모), 해금 후 제작, 랜드마크 조사의 1회성, 개량·스캐너·증폭기 효과의 실제 수치, 미발견 레시피 비노출, 지식 상태의 직렬화 왕복.
 
+`save_load_runner`는 R4 자동 저장·이어하기를 검증합니다: 슬롯 경로 규칙, 임시 파일을 남기지 않는 원자적 쓰기와 `.bak` 생성, 깨진 본 파일·빈 파일의 백업 복구, 낮은 버전 마이그레이션과 미래 버전 거부, 스냅샷 → 상태 오염 → 복원 왕복(시드·인벤토리·지식·보상 수령·노드 잔량·위치·기수·속도), 씬이 복원 요청을 소비하는지(우주 위치·기수·속도, 표면 각도와 `EXPLORE` 진입), 표면 저장의 행성·각도 복원과 착륙 연출 생략, 자동 저장 디바운스(0.5초 시점 미기록 → 2.5초 시점 1회 기록), 저장 금지 상태에서 쓰지 않음, 타이틀의 슬롯 요약·이어하기 활성 조건·덮어쓰기 전환.
+
 `cosmic_field_runner`는 R2 환경 단서를 검증합니다: 별 밀도의 단조성·범위·존 경계 연속성, 존 판정, `d < 60,000` 무영향, 중력 이상의 결정론·상한·방향 분산, 조향·잡음 단조성, 청크 가중치 합, 밀도 변조 후에도 같은 시드·좌표가 같은 천체를 만드는지, 먼 구역의 별이 실제로 줄어드는지, 배경 별 레이어가 밀도를 따라 줄어드는지.
 
 M7 `procedural_voyage_runner`는 여러 좌표의 시드 재현성과 천체 종류, 활성 청크 제한, 재방문 시 채굴 상태 유지, 위기 자원 생성, 프롤로그·지구 이륙·지도 미생성·엑시움 도킹·드라이브 제작·초고속 항해·우주 끝 엔딩을 확인합니다. 나머지 스위트는 기존 물리·채굴·제작·착륙과 레거시 고정 은하 코드의 회귀를 검사합니다. 시각 캡처와 실제 터치 기기 테스트는 표시·터치 환경을 별도로 사용해야 합니다.
@@ -271,6 +285,7 @@ M7 `procedural_voyage_runner`는 여러 좌표의 시드 재현성과 천체 종
 
 ```
 project.godot              Godot 프로젝트 설정
+scenes/title.tscn            저장 슬롯 3개·새 게임·이어하기·덮어쓰기·종료
 scenes/prologue.tscn        대사 전용 시작 장면
 scenes/space_scene.tscn      지구 이륙·연속 우주 항해·착륙 전환
 scenes/planet_scene.tscn     극좌표 행성 원주 탐험과 이륙 전환
@@ -320,11 +335,14 @@ tests/galaxy_systems_runner.gd 항성계별 천체 수·노드 배율·상태 �
 tests/warp_runner.gd           헤드리스 M5.5 워프·은하 지도 통합 테스트
 tests/story_runner.gd          레거시 M6 스토리 회귀 테스트
 tests/procedural_voyage_runner.gd M7 생성·프롤로그·드라이브·엔딩 통합 테스트
+scripts/title.gd            R4 타이틀 화면(슬롯 요약·시작/이어하기/덮어쓰기)
+scripts/save_system.gd      R4 슬롯 3개 원자적 저장·백업 복구·마이그레이션·요약
 scripts/cosmic_field.gd      R2 환경 단서 순수 계산(별 밀도·존·중력 이상·조향·잡음·청크 가중치)
 scripts/knowledge.gd         R3 레시피 8종 정의·조각 상태·해금 판정·직렬화
 tests/open_world_runner.gd  R1 개방화(선행 조건·목표 UI 부재·관문 보상화) 테스트
 tests/cosmic_field_runner.gd R2 환경 단서(밀도 곡선·중력장·재현성·시각화) 테스트
 tests/knowledge_runner.gd   R3 발견형 제작(조각·해금·노출 규칙·개량 효과) 테스트
+tests/save_load_runner.gd   R4 저장·백업 복구·마이그레이션·복원 왕복·타이틀 테스트
 tests/m8_1_camera_drive_runner.gd M8.1 드라이브 토글·카메라·갇힘 회귀·온보딩 테스트
 tests/m8_telemetry_flag_runner.gd M8 계측 opt-in 테스트
 .github/workflows/package.yml  main 푸시 시 prototype-m7.zip 생성

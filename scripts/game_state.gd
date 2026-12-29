@@ -20,6 +20,7 @@ const StoryStateScript = preload("res://scripts/story_state.gd")
 const ProceduralUniverseScript = preload("res://scripts/procedural_universe.gd")
 const TelemetryScript = preload("res://scripts/telemetry.gd")
 const KnowledgeScript = preload("res://scripts/knowledge.gd")
+const SaveSystemScript = preload("res://scripts/save_system.gd")
 
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
 const PLANET_SCENE_PATH := "res://scenes/planet_scene.tscn"
@@ -87,6 +88,27 @@ var _exium_seen := false
 
 var auto_change_scenes := true
 
+# --- R4 저장·이어하기 상태 -------------------------------------------------
+var current_slot := 1
+var save_enabled := true
+var game_started := false
+## 현재 플레이 컨텍스트. 씬이 매 프레임 갱신하고, 저장 시 그대로 기록한다.
+var current_scene_kind := "space"
+var player_position := Vector2.ZERO
+var player_heading := 0.0
+var player_velocity := Vector2.ZERO
+var surface_angle := 0.0
+## 복원 요청. 씬이 _ready에서 소비한 뒤 restore_pending을 false로 되돌린다.
+var restore_pending := false
+var restore_surface_angle := -1.0
+var restore_heading := 0.0
+var restore_velocity := Vector2.ZERO
+var ending_seen := false
+const AUTOSAVE_INTERVAL := 30.0
+const AUTOSAVE_DEBOUNCE := 2.0
+var _autosave_pending := 0.0
+var _autosave_interval := 0.0
+
 
 func _ready() -> void:
 	_setup_input_actions()
@@ -98,6 +120,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	run_elapsed += maxf(delta, 0.0)
+	_tick_autosave(delta)
 
 
 func _setup_debug_flags() -> void:
@@ -161,7 +184,10 @@ func complete_prologue() -> void:
 	earth_launch_pending = true
 	returning_to_space = false
 	player_in_ship = true
+	player_position = procedural.ship_start
+	current_scene_kind = "space"
 	telemetry_event("prologue_complete")
+	request_autosave("prologue")
 	if auto_change_scenes:
 		get_tree().change_scene_to_file(SPACE_SCENE_PATH)
 
@@ -857,6 +883,265 @@ func investigate_landmark(planet_id: String, landmark_index: int) -> Dictionary:
 
 func knowledge_summary_text() -> String:
 	return knowledge.summary_text()
+
+
+# --- R4 저장·이어하기 -----------------------------------------------------
+
+func start_new_game(slot: int, seed_value: int = Tuning.UNIVERSE_SEED) -> void:
+	current_slot = clampi(slot, 1, SaveSystemScript.SLOT_COUNT)
+	generate_procedural_universe(seed_value)
+	reset_progress()
+	game_started = true
+	restore_pending = false
+	current_scene_kind = "space"
+	player_position = procedural.ship_start
+	player_heading = 0.0
+	player_velocity = Vector2.ZERO
+	surface_angle = 0.0
+	save_now("new_game")
+
+
+func continue_from_slot(slot: int) -> bool:
+	var data := SaveSystemScript.read_slot(slot)
+	if data.is_empty():
+		return false
+	current_slot = clampi(slot, 1, SaveSystemScript.SLOT_COUNT)
+	if not restore_from(data):
+		return false
+	game_started = true
+	return true
+
+
+func slot_summary(slot: int) -> Dictionary:
+	return SaveSystemScript.slot_summary(slot)
+
+
+func has_any_save() -> bool:
+	return SaveSystemScript.has_any_slot()
+
+
+func delete_slot(slot: int) -> void:
+	SaveSystemScript.delete_slot(slot)
+
+
+## 현재 상태를 저장 스키마로 만든다(기획서 6.2).
+func snapshot() -> Dictionary:
+	var scene_data := {
+		"kind": current_scene_kind,
+		"planet_id": "",
+		"ship_position": [player_position.x, player_position.y],
+		"ship_heading": player_heading,
+		"ship_velocity": [snappedf(player_velocity.x, 0.1), snappedf(player_velocity.y, 0.1)],
+		"surface_angle": surface_angle,
+	}
+	if current_scene_kind == "planet" and current_planet >= 0 and current_planet < landable_bodies.size():
+		scene_data["planet_id"] = String(landable_bodies[current_planet].id)
+		scene_data["surface_angle"] = surface_angle
+	var nodes := {}
+	for key in resource_node_states:
+		nodes[String(key)] = int(resource_node_states[key].get("remaining", 0))
+	var claimed := {}
+	if procedural_mode:
+		claimed = procedural.claimed_state()
+	else:
+		for body in bodies:
+			if body.reward_claimed:
+				claimed[body.id] = true
+	var landmarks: Array = []
+	for key in investigated_landmarks:
+		landmarks.append(String(key))
+	return {
+		"saved_at_unix": int(Time.get_unix_time_from_system()),
+		"play_seconds": snappedf(run_elapsed, 0.01),
+		"world": {"seed": universe_seed, "mode": "procedural" if procedural_mode else "galaxy"},
+		"scene": scene_data,
+		"stats": {
+			"fuel": snappedf(fuel, 0.1),
+			"hull": snappedf(hull, 0.1),
+			"oxygen": snappedf(oxygen, 0.1),
+		},
+		"inventory": {
+			"ice": get_resource_count(ResourceCatalogScript.ICE),
+			"methane": get_resource_count(ResourceCatalogScript.METHANE),
+			"iron_ore": get_resource_count(ResourceCatalogScript.IRON_ORE),
+			"exium": get_resource_count(ResourceCatalogScript.EXIUM),
+		},
+		"knowledge": {
+			"recipes": knowledge.to_dict()["recipes"],
+			"landmarks_investigated": landmarks,
+		},
+		"progress": {
+			"drive_ready": drive_ready,
+			"drive_level": (2 if drive_upgrade_2 else 1 if drive_upgrade_1 else 0) + (1 if drive_ready else 0),
+			"drive_upgrade_1": drive_upgrade_1,
+			"drive_upgrade_2": drive_upgrade_2,
+			"has_signal_amplifier": has_signal_amplifier,
+			"has_long_scanner": has_long_scanner,
+			"distance_from_earth": int(distance_from_earth),
+			"max_distance_from_earth": int(max_distance_from_earth),
+			"knowledge_known": knowledge.known_count(),
+			"knowledge_total": knowledge.total_count(),
+			"landing_count": landing_count,
+			"mining_count": mining_count,
+			"craft_count": craft_count,
+		},
+		"bodies": {"claimed": claimed, "nodes": nodes},
+		"flags": {"prologue_seen": prologue_seen, "ending_seen": ending_seen},
+	}
+
+
+## 저장 스키마를 실제 상태로 되돌린다. 순서를 지켜야 상태가 깨지지 않는다.
+func restore_from(data: Dictionary) -> bool:
+	if data.is_empty():
+		return false
+	if int(data.get("version", 0)) > SaveSystemScript.VERSION:
+		return false
+
+	# 1) 월드
+	var world: Dictionary = data.get("world", {})
+	var seed_value := int(world.get("seed", Tuning.UNIVERSE_SEED))
+	generate_procedural_universe(seed_value)
+
+	# 2) 상태 기본값 정리(지식·수집 상태를 지우지 않도록 reset_progress를 쓰지 않는다)
+	story.reset_progress()
+	earth_launch_pending = false
+	drive_active = false
+	returning_to_space = false
+	_milestones.clear()
+	_exium_seen = false
+	prologue_seen = bool(data.get("flags", {}).get("prologue_seen", true))
+	ending_seen = bool(data.get("flags", {}).get("ending_seen", false))
+
+	# 3) 수치·인벤토리
+	var stats: Dictionary = data.get("stats", {})
+	fuel = clampf(float(stats.get("fuel", ShipScript.MAX_FUEL)), 0.0, ShipScript.MAX_FUEL)
+	hull = clampf(float(stats.get("hull", ShipScript.MAX_HULL)), 0.0, ShipScript.MAX_HULL)
+	oxygen = clampf(float(stats.get("oxygen", Tuning.OXYGEN_START)), 0.0, Tuning.OXYGEN_MAX)
+	var inventory: Dictionary = data.get("inventory", {})
+	resource_counts.clear()
+	for resource_id in ResourceCatalogScript.IDS:
+		resource_counts[resource_id] = int(inventory.get(resource_id, 0))
+
+	# 4) 지식
+	var knowledge_data: Dictionary = data.get("knowledge", {})
+	knowledge.from_dict({"recipes": knowledge_data.get("recipes", {})})
+	investigated_landmarks.clear()
+	for key in knowledge_data.get("landmarks_investigated", []):
+		investigated_landmarks[String(key)] = true
+
+	var progress: Dictionary = data.get("progress", {})
+	drive_ready = bool(progress.get("drive_ready", false))
+	drive_upgrade_1 = bool(progress.get("drive_upgrade_1", false))
+	drive_upgrade_2 = bool(progress.get("drive_upgrade_2", false))
+	has_signal_amplifier = bool(progress.get("has_signal_amplifier", false))
+	has_long_scanner = bool(progress.get("has_long_scanner", false))
+	procedural.set_scanner_bonus(has_long_scanner)
+	if drive_ready:
+		story.on_material_discovered()
+		story.install_boundary_drive()
+	distance_from_earth = float(progress.get("distance_from_earth", 0.0))
+	max_distance_from_earth = float(progress.get("max_distance_from_earth", distance_from_earth))
+	landing_count = int(progress.get("landing_count", 0))
+	mining_count = int(progress.get("mining_count", 0))
+	craft_count = int(progress.get("craft_count", 0))
+	run_elapsed = float(data.get("play_seconds", 0.0))
+
+	# 5) 천체 상태. 활성 청크와 아직 생성되지 않은 청크 모두에 적용한다.
+	var bodies_data: Dictionary = data.get("bodies", {})
+	resource_node_states.clear()
+	var nodes: Dictionary = bodies_data.get("nodes", {})
+	for key in nodes:
+		resource_node_states[String(key)] = {"remaining": int(nodes[key])}
+	var claimed: Dictionary = bodies_data.get("claimed", {})
+	procedural.apply_claimed_state(claimed)
+	for body in bodies:
+		if bool(claimed.get(body.id, false)):
+			body.reward_claimed = true
+	for body in bodies:
+		for node_index in body.node_count:
+			var node_key := resource_node_key(body.id, node_index)
+			if not resource_node_states.has(node_key):
+				resource_node_states[node_key] = {"remaining": ResourceNodeScript.RESOURCES_PER_NODE}
+			body.node_states[node_index] = resource_node_states[node_key]
+
+	# 6) 장면 배치
+	var scene_data: Dictionary = data.get("scene", {})
+	current_scene_kind = String(scene_data.get("kind", "space"))
+	var position_data: Array = scene_data.get("ship_position", [0.0, 0.0])
+	player_position = Vector2(float(position_data[0]), float(position_data[1])) if position_data.size() >= 2 else Vector2.ZERO
+	player_heading = float(scene_data.get("ship_heading", 0.0))
+	surface_angle = float(scene_data.get("surface_angle", 0.0))
+	var velocity_data: Array = scene_data.get("ship_velocity", [0.0, 0.0])
+	restore_velocity = Vector2(float(velocity_data[0]), float(velocity_data[1])) if velocity_data.size() >= 2 else Vector2.ZERO
+	player_velocity = restore_velocity
+	restore_heading = player_heading
+	restore_surface_angle = -1.0
+	restore_pending = true
+	if current_scene_kind == "planet":
+		var planet_id := String(scene_data.get("planet_id", ""))
+		var index := get_landable_index(planet_id)
+		if index < 0:
+			index = 0
+		current_planet = index
+		returning_to_space = true
+		return_planet_index = index
+		return_angle = surface_angle
+		restore_surface_angle = surface_angle
+		player_in_ship = false
+	else:
+		current_planet = 0
+		returning_to_space = false
+		earth_launch_pending = false
+		# 프롤로그 직후처럼 아직 위치가 기록되지 않은 저장은 시작 지점을 그대로 쓴다.
+		if player_position.length() < 1.0:
+			player_position = procedural.ship_start
+		ship_start = player_position
+		player_in_ship = true
+	resource_hud_needs_sync()
+	return true
+
+
+## 씬들이 화면을 다시 그리도록 알린다(값 자체는 씬이 읽는다).
+func resource_hud_needs_sync() -> void:
+	resource_counts_changed.emit()
+	stats_changed.emit()
+	oxygen_changed.emit(oxygen)
+
+
+func save_now(reason: String = "") -> bool:
+	if not save_enabled or not game_started:
+		return false
+	var ok := SaveSystemScript.write_slot(current_slot, snapshot())
+	_autosave_pending = 0.0
+	telemetry_event("save", {"slot": current_slot, "reason": reason, "ok": ok})
+	return ok
+
+
+## 자동 저장 요청. 실제 쓰기는 디바운스 뒤에 한 번만 일어난다.
+func request_autosave(reason: String = "") -> void:
+	if not save_enabled or not game_started:
+		return
+	_autosave_pending = AUTOSAVE_DEBOUNCE
+	_pending_reason = reason
+
+
+var _pending_reason := ""
+
+
+func _tick_autosave(delta: float) -> void:
+	if not save_enabled or not game_started:
+		return
+	if _autosave_pending > 0.0:
+		_autosave_pending = maxf(_autosave_pending - delta, 0.0)
+		if _autosave_pending <= 0.0:
+			save_now(_pending_reason)
+			_pending_reason = ""
+			_autosave_interval = 0.0
+			return
+	_autosave_interval += delta
+	if _autosave_interval >= AUTOSAVE_INTERVAL:
+		_autosave_interval = 0.0
+		save_now("interval")
 
 
 func request_planet_scene() -> void:

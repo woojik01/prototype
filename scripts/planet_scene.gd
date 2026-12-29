@@ -78,9 +78,15 @@ var _pickup_duration := 1.0
 func _ready() -> void:
 	_touch_input_active = OS.has_feature("mobile")
 	GameState.player_in_ship = false
+	GameState.current_scene_kind = "planet"
 	data = GameState.landable_bodies[GameState.current_planet]
 	_landing_angle = fposmod(GameState.handoff_ship_angle, TAU)
 	_focus_angle = fposmod(GameState.handoff_angle, TAU)
+	# R4 이어하기: 저장된 표면 각도에서 착륙 연출 없이 바로 걷기 상태로 시작한다.
+	var restoring := GameState.restore_pending and GameState.restore_surface_angle >= 0.0
+	if restoring:
+		_landing_angle = fposmod(GameState.restore_surface_angle, TAU)
+		_focus_angle = _landing_angle
 	_contact_screen = GameState.handoff_contact_screen
 	sky.setup(data)
 	starfield.focus = GameState.handoff_starfield_focus
@@ -110,9 +116,15 @@ func _ready() -> void:
 	camera.make_current()
 	_set_camera_for_focus(_focus_angle, 1.0)
 	sky.atmosphere_strength = 0.85
-	_spawn_landing_dust()
+	if not restoring:
+		_spawn_landing_dust()
 	if data.body_type == "comet":
 		_show_notice("혜성 · 산소 소모 빠름")
+	GameState.surface_angle = _focus_angle
+	if restoring:
+		GameState.restore_pending = false
+		GameState.restore_surface_angle = -1.0
+		_finish_landing()
 
 
 func _build_status_hud() -> void:
@@ -267,6 +279,8 @@ func _oxygen_drain_active() -> bool:
 
 
 func _process(delta: float) -> void:
+	GameState.current_scene_kind = "planet"
+	GameState.surface_angle = _focus_angle
 	var drain_active := _oxygen_drain_active()
 	_advance_comet_surface(delta)
 	match _phase:
@@ -316,6 +330,7 @@ func _finish_landing() -> void:
 	_status_hud.visible = true
 	resource_hud.visible = true
 	_apply_input_mode()
+	GameState.request_autosave("landing")
 
 
 func _update_explore(delta: float) -> void:
@@ -408,6 +423,7 @@ func _craft_recipe(recipe_index: int) -> void:
 	ship.hull = GameState.hull
 	if bool(result["success"]):
 		_crafting_panel.show_feedback(String(result["feedback"]))
+		GameState.request_autosave("craft")
 	else:
 		_crafting_panel.show_feedback(String(result["reason"]))
 	_crafting_panel.refresh()
@@ -462,6 +478,7 @@ func _try_investigate_landmark() -> void:
 	if landmark.is_empty():
 		return
 	var result := GameState.investigate_landmark(String(data.id), int(landmark["index"]))
+	GameState.request_autosave("landmark")
 	var fragment: Dictionary = result.get("fragment", {})
 	if bool(fragment.get("added", false)):
 		_show_notice("조사 완료 · 데이터 조각 확보")
@@ -568,6 +585,7 @@ func _on_resource_collected(node: ResourceNode, _resource_id: String) -> void:
 	_pickup_time = 1.0
 	_pickup_duration = 1.0
 	_pickup_label.visible = true
+	GameState.request_autosave("mining")
 	_update_prompt()
 	_update_pickup(0.0)
 
@@ -675,6 +693,9 @@ func _finish_takeoff() -> void:
 	GameState.handoff_zoom = 1.0
 	GameState.handoff_contact_screen = _contact_screen
 	GameState.handoff_starfield_focus = starfield.focus
+	GameState.current_scene_kind = "space"
+	GameState.surface_angle = _landing_angle
+	GameState.request_autosave("takeoff")
 	GameState.request_space_scene()
 
 

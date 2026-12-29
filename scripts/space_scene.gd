@@ -116,6 +116,7 @@ var _result_detail: Label
 func _ready() -> void:
 	_touch_input_active = OS.has_feature("mobile")
 	GameState.player_in_ship = true
+	GameState.current_scene_kind = "space"
 	_build_planets()
 	var initial_system := GameState.get_system_by_id(GameState.current_system_id)
 	if not initial_system.is_empty():
@@ -147,6 +148,15 @@ func _ready() -> void:
 		ship.reset(GameState.ship_start)
 		camera.position = ship.position
 		starfield.focus = camera.position
+	if GameState.restore_pending:
+		ship.rotation = GameState.restore_heading
+		ship.heading = GameState.restore_heading
+		ship.velocity = GameState.restore_velocity
+		camera.position = ship.position
+		starfield.focus = ship.position
+		GameState.restore_pending = false
+	GameState.player_position = ship.position
+	GameState.player_heading = ship.heading
 	ship.fuel = GameState.fuel
 	ship.hull = GameState.hull
 	_apply_drive_state()
@@ -352,6 +362,8 @@ func _begin_ending() -> void:
 	ship.thrusting = false
 	_ending_screen.start()
 	_apply_input_mode()
+	GameState.ending_seen = true
+	GameState.save_now("ending")
 
 
 func _on_ending_whiteout() -> void:
@@ -631,6 +643,7 @@ func _craft_recipe(recipe_index: int) -> void:
 	ship.hull = GameState.hull
 	if bool(result["success"]):
 		_crafting_panel.show_feedback(String(result["feedback"]))
+		GameState.request_autosave("craft")
 		_apply_drive_state()
 		if GameState.drive_ready:
 			hud.show_notice("경계 드라이브 제작 완료 · Q 키(모바일: 드라이브 버튼)로 켜세요")
@@ -751,6 +764,10 @@ func _build_planets() -> void:
 
 
 func _process(delta: float) -> void:
+	GameState.current_scene_kind = "space"
+	GameState.player_position = ship.position
+	GameState.player_heading = ship.heading
+	GameState.player_velocity = ship.velocity
 	_high_speed_notice_time = maxf(_high_speed_notice_time - delta, 0.0)
 	_drive_toggle_cooldown = maxf(_drive_toggle_cooldown - delta, 0.0)
 	match _phase:
@@ -1127,6 +1144,7 @@ func _try_docking() -> void:
 		target.queue_redraw()
 		GameState.telemetry_event("derelict_interaction", {"target": String(target.data.id), "kind": "salvage"})
 		var fragment := GameState.acquire_fragment(Knowledge.SOURCE_DERELICT, String(target.data.id))
+		GameState.request_autosave("docking")
 		if bool(fragment.get("added", false)):
 			hud.show_notice("보상 획득: 자원 +2 · 선체 +10 · 데이터 조각")
 		else:
@@ -1496,6 +1514,9 @@ func _finish_transition() -> void:
 	GameState.handoff_ship_angle = _ship_angle
 	GameState.handoff_contact_screen = _start_contact_screen
 	GameState.handoff_starfield_focus = starfield.focus
+	GameState.current_scene_kind = "planet"
+	GameState.surface_angle = _focus_angle
+	GameState.request_autosave("landing")
 	GameState.request_planet_scene()
 
 
@@ -1613,6 +1634,9 @@ func _finish_return_transition() -> void:
 	_landing_grace = RETURN_GRACE
 	GameState.returning_to_space = false
 	GameState.player_in_ship = true
+	GameState.current_scene_kind = "space"
+	GameState.player_position = ship.position
+	GameState.player_heading = ship.heading
 	hud.show_navigation = true
 	hud.modulate.a = 1.0
 	hud.visible = true
@@ -1620,6 +1644,7 @@ func _finish_return_transition() -> void:
 	resource_hud.visible = true
 	_apply_input_mode()
 	starfield.focus = camera.position
+	GameState.request_autosave("takeoff")
 
 
 func _unhandled_input(event: InputEvent) -> void:

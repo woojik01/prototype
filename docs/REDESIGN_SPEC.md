@@ -335,19 +335,21 @@ Recipe:
 
 ### 6.1 저장 시점과 쓰기 방식
 
-| 트리거 | 이유 |
-| --- | --- |
-| 착륙 완료(`_on_landing` → `_finish_transition`) | 위치·장면이 확정되는 지점 |
-| 이륙 완료(`_finish_takeoff`) | 동일 |
-| 제작 완료(`craft_completed`) | 진척 손실 방지 |
-| 채굴 누적 3개 | 채굴은 빈도가 높아 묶음 |
-| 도킹·회수(`_collect_resource_body`, `_investigate_argo`) | 지식·자원 획득 |
-| 우주 비행 중 30초 간격 | 장시간 항해 보호 |
-| 슬롯 전환 | 현재 슬롯에만 기록 |
-| 엔딩 진입 | 클리어 기록 |
-| 창 종료(`NOTIFICATION_WM_CLOSE_REQUEST`) | 마지막 위치 |
+| 트리거 | 구현 위치 | 이유 |
+| --- | --- | --- |
+| 착륙 완료 | `space_scene._finish_transition`, `planet_scene._finish_landing` | 위치·장면이 확정되는 지점 |
+| 이륙 완료 | `planet_scene._finish_takeoff`, `space_scene._finish_return_transition` | 동일 |
+| 제작 완료 | 두 씬의 `_craft_recipe` 성공 분기 | 진척 손실 방지 |
+| 채굴 | `planet_scene._on_resource_collected`(노드 1개마다, 디바운스로 합쳐짐) | 채굴은 빈도가 높아 묶음 |
+| 도킹·회수 | `space_scene._try_docking` 보상 지급 | 지식·자원 획득 |
+| 랜드마크 조사 | `planet_scene._try_investigate_landmark` | 지식 획득 |
+| 프롤로그 완료 | `GameState.complete_prologue` | 시작 위치 확정 |
+| 우주 비행 중 30초 간격 | `GameState._tick_autosave` | 장시간 항해 보호 |
+| 엔딩 진입 | `space_scene._begin_ending`(즉시 쓰기) | 클리어 기록 |
+| 슬롯 확정 | `GameState.start_new_game`(즉시 쓰기) | 현재 슬롯에만 기록 |
 
 - 디바운스 2초(마지막 트리거 기준). 같은 프레임 다중 호출은 1회로 합친다.
+- 창 종료(`NOTIFICATION_WM_CLOSE_REQUEST`) 저장은 아직 없다. 종료 직전 상태는 위 트리거와 30초 간격 저장이 덮는다.
 - **슬롯 3개(확정)**: `user://edgeward_slot1.json` ~ `user://edgeward_slot3.json`. 슬롯마다 `.tmp`·`.bak`을 따로 둔다. 자동 저장은 **현재 슬롯에만** 쓰고, 다른 슬롯은 건드리지 않는다.
 - **원자적 쓰기**: `edgeward_slotN.tmp` 작성 → 성공 시 기존 파일을 `edgeward_slotN.bak`으로 이동 → `tmp`를 `edgeward_slotN.json`으로 rename. 전원 차단·강제 종료에서도 반쪽 파일이 남지 않는다.
 - 저장 중에는 게임을 멈추지 않는다(파일 1회 쓰기, 수 KB).
@@ -410,11 +412,11 @@ Recipe:
 4. `knowledge` 주입.
 5. `bodies.nodes` → `resource_node_states` 복원, `bodies.claimed` → `body.reward_claimed` 복원(활성 청크 + `_retired_states`).
 6. `scene.kind`에 따라 장면 결정:
-   - `space`: `returning_to_space=false`, `ship_start = ship_position`, `ship.heading` 복원, 지구 이륙 연출 건너뜀(`earth_launch_pending=false`).
-   - `planet`: `current_planet = get_landable_index(planet_id)`, `returning_to_space=true`, `return_angle`, `handoff_*` 계산 후 기존 `_start_return_transition()` 경로 재사용.
+   - `space`: `returning_to_space=false`, `earth_launch_pending=false`, `ship_start = ship_position`(위치가 0에 가까운 저장은 시작 지점을 유지), 기수·속도는 `restore_pending` 플래그로 `space_scene._ready()`가 소비한다.
+   - `planet`: `current_planet = get_landable_index(planet_id)`(실패 시 0), `returning_to_space=true`, `return_angle = surface_angle`, `restore_surface_angle = surface_angle`, `player_in_ship=false`. `planet_scene._ready()`가 이 값을 소비해 착륙 연출·먼지 없이 `_finish_landing()`으로 바로 EXPLORE에 들어간다.
 7. `flags.prologue_seen`이 거짓이면 프롤로그부터. 참이면 바로 `space_scene`.
 
-`GameState._ready()` (`game_state.gd:85`)의 현행 순서(`generate_procedural_universe` → `reset_progress`)를 다음으로 바꾼다: `_setup_input_actions` → `_setup_debug_flags` → 세이브 존재 시 복원 / 없으면 신규 생성. `reset_progress()`를 복원 뒤에 호출하면 저장 내용을 지우므로 호출 순서가 핵심이다.
+`GameState._ready()`는 우주 생성과 `reset_progress()`까지만 한다. 복원은 타이틀의 `continue_from_slot()`이 호출하고, 그 안에서 `restore_from()`이 순서를 지켜 상태를 되돌린다. `reset_progress()`를 복원 뒤에 부르면 저장 내용을 지우므로 호출 순서가 핵심이다.
 
 ### 6.4 실패 처리와 마이그레이션
 
@@ -428,6 +430,7 @@ Recipe:
 - `project.godot`의 `run/main_scene`을 `res://scenes/title.tscn`으로 변경.
 - 타이틀: 슬롯 3개 목록(각 슬롯 `이어하기` 또는 `새 게임`) + `종료`. 빈 슬롯은 `새 게임`, 저장된 슬롯은 요약과 함께 `이어하기`/`덮어쓰기`를 제공한다. 한글 전용, `ui_style.gd` 규칙 준수.
 - 프롤로그는 **신규 시작에서만** 재생하고, `flags.prologue_seen`으로 재생 여부를 관리한다. (프롤로그: 요청자 작성 예정)
+- 타이틀의 씬 전환은 `GameState.auto_change_scenes`를 따른다. 헤드리스 테스트는 이 값을 끄고 슬롯 상태만 검증한다.
 
 ---
 
@@ -530,7 +533,7 @@ Recipe:
 | **R1 개방화 (완료)** | 체인·HUD 목표·화살표·온보딩 문구 제거, 해독기 게이팅 제거, 관문은 보상으로 | `open_world_runner` 통과 + 기존 15개 스위트 회귀 없음 |
 | **R2 환경 단서 (완료)** | `cosmic_field.gd`, 청크 확률 변조, 중력·조향 이상, 별 밀도 시각화, 계기 잡음 | `cosmic_field_runner` 통과 + 기존 16개 스위트 회귀 없음. 60,000 이하 무영향 확인 |
 | **R3 발견형 제작 (완료)** | `knowledge.gd`, 조각 획득 4경로, 레시피 8종, 제작 UI 개편, 개량 3종 효과 | `knowledge_runner` 통과 + 기존 17개 스위트 회귀 없음. 미발견 레시피 비노출 |
-| R4 저장 | `save_system.gd`, 타이틀, 이어하기, 복원 순서 | `save_load_runner` 통과. 강제 종료 후 위치·자원·지식 유지 |
+| **R4 저장 (완료)** | `save_system.gd`, 타이틀, 이어하기, 복원 순서 | `save_load_runner` 통과 + 기존 19개 스위트 회귀 없음 |
 | R5 서사 | 프롤로그 골격(빈 `LINES`), 엔딩 문구·엔진 정지, Past 삽입 지점 | 요청자 프롤로그 삽입 후 재생 확인 |
 | R6 정리 | 레거시 은하·경계 경로 삭제, README, 테스트 정리 | 전 스위트 통과, 사용하지 않는 파일 0 |
 
@@ -614,4 +617,18 @@ Recipe:
 
 실측: 조각 3개로 해금되는 드라이브, 개량 II 최고 속도 4,500 → **6,500**, 스캐너 활성 반경 1 → 2.
 
-다음 단계는 R4(3슬롯 자동 저장·타이틀 이어하기)다.
+### R4 자동 저장·이어하기 (완료, 이 PR에 포함)
+
+적용:
+
+- `scripts/save_system.gd`(신규): `class_name SaveSystem`, `VERSION=1`, `SLOT_COUNT=3`. 슬롯 경로는 `user://edgeward_slot<N>.json` + `.tmp` + `.bak`. 쓰기는 `tmp` 작성 → 기존 본 파일을 `.bak`으로 복사 → 본 파일 삭제 → `rename`. 읽기는 본 파일 → `.bak` → 빈 사전. `_migrate()`가 빠진 절을 기본값으로 채우고 미래 버전은 거부한다. `slot_summary()`·`delete_slot()`·`has_any_slot()`.
+- `scripts/game_state.gd`: 저장 상태(`current_slot`, `game_started`, `save_enabled`, `current_scene_kind`, `player_position/heading/velocity`, `surface_angle`, `restore_pending`, `ending_seen`), `start_new_game()`, `continue_from_slot()`, `snapshot()`, `restore_from()`, `save_now()`, `request_autosave()`, `_tick_autosave()`. 이벤트 후 2초 디바운스, 최대 30초 간격.
+- `scripts/procedural_universe.gd`: `claimed_state()` / `apply_claimed_state()` — 아직 생성되지 않은 청크(`_retired_states`)까지 보상 수령 상태를 기억한다.
+- `scripts/space_scene.gd`: 매 프레임 위치·기수·속도를 `GameState`에 기록, `restore_pending` 소비, 도킹·제작·착륙·이륙에서 자동 저장 요청, 엔딩 진입 시 `ending_seen=true` + 즉시 저장.
+- `scripts/planet_scene.gd`: 표면 복원 시 저장된 각도에서 착륙 연출 없이 걷기 상태로 시작, 매 프레임 `surface_angle` 기록, 채굴·조사·제작·착륙·이륙에서 자동 저장 요청.
+- `scenes/title.tscn` + `scripts/title.gd`(신규): 슬롯 3개 요약(저장 시각·플레이 시간·거리·지식 n/8·드라이브·우주/표면), `이어하기`·`새 게임`·`덮어쓰기` 확인 창·`종료`, 숫자 1~3 즉시 실행. `run/main_scene`을 `res://scenes/title.tscn`으로 변경.
+- `tests/save_load_runner.gd`(신규): 슬롯 경로, 원자적 쓰기와 백업 생성, 깨진 본 파일 → `.bak` 복구, 빈 파일, 마이그레이션, 미래 버전 거부, 스냅샷 → 오염 → 복원 왕복(시드·인벤토리·지식·천체 상태·위치·속도), 표면 복원, 자동 저장 디바운스, 타이틀의 슬롯 표시·이어하기·덮어쓰기 전환.
+
+실측: 20개 스위트 통과. 디바운스 0.5초 시점 파일 없음 → 2.5초 시점 1회 기록. 저장 파일 크기 약 2KB(슬롯당, 실측 1,989바이트).
+
+다음 단계는 R5(프롤로그 여백 장면·엔딩 문구)다.
