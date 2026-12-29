@@ -2,7 +2,7 @@
 
 우주 끝까지 항해하는 게임의 프로토타입입니다. 프롤로그와 지구 이륙으로 시작해, 고정 지도 없이 진행 방향에 펼쳐지는 절차적 우주를 항해합니다. 행성 착륙·원주 탐험·채굴과 산소·연료·선체 제작은 유지하고, 미지 물질 엑시움으로 경계 드라이브를 만들어 우주 끝에 도달합니다.
 
-## 리디자인 진행 상황 (R1·R2·R3·R4·R5 완료)
+## 리디자인 진행 상황 (R1~R6 완료)
 
 강제 퀘스트 체인을 없애고 개방형 탐험으로 전환하는 중입니다. 전체 설계는 [`docs/REDESIGN_SPEC.md`](docs/REDESIGN_SPEC.md)를 봅니다.
 
@@ -65,6 +65,17 @@ R1에서 적용된 것:
 - **삽입 지점은 맨 처음**이고 프롤로그 안에서 Past 회상이 이어집니다. 데이터로는 `flags.prologue_seen`·`flags.past_seen`만 두며, 옛 저장에 `past_seen`이 없으면 프롤로그 시청 여부로 채웁니다.
 - **엔딩**: 우주 끝 도달 → 흰 화면 → **엔진(드라이브) 정지** · 속도 0 · 조작 잠금 → 문구. 계기는 `지구 응답: 없음 / 항법 좌표: 없음 / 우주 끝: 도달 / 엔진: 정지`, 제목 `EDGEWARD`, 떡밥 `확장판에서 계속`. 관문·목표 요약은 없습니다.
 - **검증**: `tests/prologue_runner.gd`.
+
+### R6 레거시 정리 (완료)
+
+개방형 루프에 쓰이지 않는 고정 은하·경계 관문 경로를 코드에서 걷어냈습니다.
+
+- **삭제한 파일**: `galaxy_generator.gd`, `universe_generator.gd`, `galaxy_map.gd`, `story_panel.gd`, `warp_effect.gd`와 그 테스트 8종(`story_runner`, `warp_runner`, `galaxy_layout_runner`, `galaxy_systems_runner`, `galaxy_stats`, `universe_runner`, `universe_systems_runner`, `screenshot_runner`).
+- **`game_state.gd`**: `generate_universe()`·`switch_system()`·`get_system_by_id()`·`galaxy_systems`·`current_system_id`·`procedural_mode` 플래그를 제거하고 절차적 우주 하나만 남겼습니다. 저장 스키마의 `world.mode`도 사라졌습니다(시드만 기록).
+- **`space_scene.gd`**: 은하 지도·워프·경계 넘기·이야기 창·구역(zone) 안내 경로를 제거했습니다. `Phase.WARP`, `_open_galaxy_map`, `_try_story_docking` 같은 함수는 더 이상 존재하지 않습니다.
+- **`story_state.gd`**: `Stage`·`BOUNDARY_ID`·경계 드라이브 충전을 지우고 **지구 통신 4단계(거리 기반 환경 단서)** 만 남겼습니다.
+- **`tuning.gd`**: 쓰이지 않게 된 상수 47개(은하·궤도대·위성·혜성·잔해·성운·소행성 배치, 경계 워프, 핸드오프 좌표)를 삭제했습니다. 남은 상수는 전부 코드에서 참조됩니다.
+- **검증**: 15개 스위트 전부 통과. `open_world_runner`·`procedural_voyage_runner`는 "레거시 지도/이야기 창 경로가 존재하지 않는다"는 형태로 갱신했습니다.
 
 아래 M8~M8.2 절은 이력 기록입니다. 위 항목과 충돌하는 설명(필수 순서, 다음 목표, 해독기, 관문 3회)은 더 이상 현재 동작이 아닙니다.
 
@@ -262,12 +273,6 @@ godot --headless --path . --script res://tests/transition_runner.gd
 godot --headless --path . --script res://tests/systems_runner.gd
 godot --headless --path . --script res://tests/progression_runner.gd
 godot --headless --path . --script res://tests/crafting_panel_runner.gd
-godot --headless --path . --script res://tests/universe_runner.gd
-godot --headless --path . --script res://tests/universe_systems_runner.gd
-godot --headless --path . --script res://tests/galaxy_layout_runner.gd
-godot --headless --path . --script res://tests/galaxy_systems_runner.gd
-godot --headless --path . --script res://tests/warp_runner.gd
-godot --headless --path . --script res://tests/story_runner.gd
 godot --headless --path . --script res://tests/procedural_voyage_runner.gd
 godot --headless --path . --script res://tests/m8_1_camera_drive_runner.gd
 godot --headless --path . --script res://tests/open_world_runner.gd
@@ -292,14 +297,14 @@ M8.2의 UI·퀘스트 추종 스위트는 R1에서 목표 시스템 자체가 �
 
 `cosmic_field_runner`는 R2 환경 단서를 검증합니다: 별 밀도의 단조성·범위·존 경계 연속성, 존 판정, `d < 60,000` 무영향, 중력 이상의 결정론·상한·방향 분산, 조향·잡음 단조성, 청크 가중치 합, 밀도 변조 후에도 같은 시드·좌표가 같은 천체를 만드는지, 먼 구역의 별이 실제로 줄어드는지, 배경 별 레이어가 밀도를 따라 줄어드는지.
 
-M7 `procedural_voyage_runner`는 여러 좌표의 시드 재현성과 천체 종류, 활성 청크 제한, 재방문 시 채굴 상태 유지, 위기 자원 생성, 프롤로그·지구 이륙·지도 미생성·엑시움 도킹·드라이브 제작·초고속 항해·우주 끝 엔딩을 확인합니다. 나머지 스위트는 기존 물리·채굴·제작·착륙과 레거시 고정 은하 코드의 회귀를 검사합니다. 시각 캡처와 실제 터치 기기 테스트는 표시·터치 환경을 별도로 사용해야 합니다.
+`procedural_voyage_runner`는 여러 좌표의 시드 재현성과 천체 종류, 활성 청크 제한, 재방문 시 채굴 상태 유지, 위기 자원 생성, 프롤로그·지구 이륙·레거시 지도 부재·엑시움 도킹·드라이브 제작·초고속 항해·우주 끝 엔딩을 확인합니다. 나머지 스위트는 물리·채굴·제작·착륙·전환·저장·프롤로그의 회귀를 검사합니다. 실제 터치 기기 테스트는 표시·터치 환경을 별도로 사용해야 합니다.
 
 ## 프로젝트 구조
 
 ```
 project.godot              Godot 프로젝트 설정
 scenes/title.tscn            저장 슬롯 3개·새 게임·이어하기·덮어쓰기·종료
-scenes/prologue.tscn        대사 전용 시작 장면
+scenes/prologue.tscn         프롤로그 여백 장면(요청자 작성 예정)
 scenes/space_scene.tscn      지구 이륙·연속 우주 항해·착륙 전환
 scenes/planet_scene.tscn     극좌표 행성 원주 탐험과 이륙 전환
 scripts/tuning.gd            R, 진폭, 속도, 전환 시간, M7·M8 항해·제작·관문 수치, M8.1 카메라·토글·충돌 수치
@@ -308,13 +313,7 @@ scripts/nav_gate_lane.gd     M8 경계 관문 배치·통과 판정·공정성 �
 scripts/telemetry.gd         M8 로컬 전용 JSONL 계측(기본 꺼짐)
 scripts/procedural_universe.gd 방향 기반 청크 생성·해제·위기 자원 보정
 scripts/prologue.gd         프롤로그 여백 장면(요청자 작성 예정, 연출 골격만 유지)
-scripts/universe_generator.gd 레거시 고정 항성계 생성(회귀 테스트용)
-scripts/galaxy_generator.gd 레거시 은하 좌표 생성(회귀 테스트용)
-scripts/galaxy_map.gd 레거시 은하 지도(시작 게임에서는 생성하지 않음)
-scripts/story_state.gd 스토리 단계·지구 통신·경계 드라이브 상태
-scripts/story_panel.gd 수신 기록·선택·확인 모달 UI
 scripts/ending_screen.gd 흰 화면 페이드·엔딩 문구·재시작 대기
-scripts/warp_effect.gd 워프 streak·페이드 연출
 scripts/celestial_body.gd    항성·행성·소행성·운석·성운·성단·엑시움 렌더링
 scripts/ui_style.gd          공통 패널·버튼·글자 스타일
 scripts/game_state.gd        Autoload: 상태·입력·장면 전환 데이터
@@ -333,7 +332,8 @@ scripts/planet.gd            우주 축소판과 착륙 판정·대기 저항
 scripts/astronaut.gd         각도·반지름 높이·반지름 속도 보행 물리
 scripts/ship.gd              기수/속도 분리와 브레이크
 scripts/planet_sky.gd        디더링 대기 셰이더
-scripts/starfield.gd         별 배경
+scripts/starfield.gd         별 배경(거리 기반 밀도·색온도)
+scripts/story_state.gd       지구 통신 4단계(거리 기반 환경 단서)
 tests/test_runner.gd         헤드리스 로직 테스트
 tests/mining_runner.gd       헤드리스 M3 채굴·상태 테스트
 tests/scene_mining_runner.gd 헤드리스 M3 장면 통합 테스트
@@ -341,12 +341,6 @@ tests/transition_runner.gd   헤드리스 전환·framing 테스트
 tests/systems_runner.gd      헤드리스 산소·제작·구조 테스트
 tests/progression_runner.gd  헤드리스 자원 채굴·제작·행성 이동 통합 테스트
 tests/crafting_panel_runner.gd 헤드리스 제작 카드 UI 테스트
-tests/universe_runner.gd     헤드리스 M5 다중 시드 생성 규칙 테스트
-tests/universe_systems_runner.gd 헤드리스 M5 천체 시스템 테스트
-tests/galaxy_layout_runner.gd 100개 시드 은하 배치·최소 거리·연결성 테스트
-tests/galaxy_systems_runner.gd 항성계별 천체 수·노드 배율·상태 유지 테스트
-tests/warp_runner.gd           헤드리스 M5.5 워프·은하 지도 통합 테스트
-tests/story_runner.gd          레거시 M6 스토리 회귀 테스트
 tests/procedural_voyage_runner.gd M7 생성·프롤로그·드라이브·엔딩 통합 테스트
 scripts/title.gd            R4 타이틀 화면(슬롯 요약·시작/이어하기/덮어쓰기)
 scripts/save_system.gd      R4 슬롯 3개 원자적 저장·백업 복구·마이그레이션·요약

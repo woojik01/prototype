@@ -27,7 +27,7 @@ func _process(delta: float) -> void:
 	if data == null:
 		return
 	# M8.2: 아르고도 식별 비컨을 깜빡이도록 신호 타이머에 포함한다.
-	if (data.story_role in ["material_source", "argo"] or data.body_type in ["exotic_matter", "cache"]) and not data.reward_claimed:
+	if (data.story_role == "argo" or data.body_type in ["exotic_matter", "cache"]) and not data.reward_claimed:
 		_signal_time += delta
 		queue_redraw()
 	if data.body_type in ["asteroid", "meteor"]:
@@ -157,10 +157,6 @@ func _draw_derelict() -> void:
 	draw_line(Vector2(-12, -10), Vector2(-12, 10), edge, 2.0)
 	draw_circle(Vector2(8, 0), 4.0, Color(edge, 0.65))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	if data.story_role == "material_source" and not data.reward_claimed:
-		var pulse := 0.5 + 0.5 * sin(_signal_time * 2.4)
-		draw_arc(Vector2.ZERO, 40.0 + pulse * 5.0, 0.0, TAU, 48, Color(0.62, 0.84, 1.0, 0.18 + pulse * 0.28), 1.5)
-		draw_circle(Vector2(8, 0), 6.0 + pulse * 2.0, Color(0.72, 0.90, 1.0, 0.35 + pulse * 0.35))
 	# M8.2: 이야기상 유일한 잔해인 아르고에 금색 식별 비컨을 달아
 	# 고속 항해 중 나타나는 똑같은 폐우주선들과 구분되게 한다.
 	if data.story_role == "argo" and not data.reward_claimed:

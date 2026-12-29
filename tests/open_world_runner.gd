@@ -134,7 +134,7 @@ func _test_exium_without_chain() -> void:
 		scene.ship.velocity = Vector2.ZERO
 		scene._try_docking()
 		_check(_gs.get_resource_count("exium") == 2, "착륙·채굴·조사 없이 신호를 회수한다")
-		_check(not scene._is_story_open(), "회수를 막는 안내 창이 없다")
+		_check(not scene.has_method("_is_story_open"), "회수를 막는 안내 창 경로가 없다")
 		_check(_gs.landing_count == 0 and _gs.mining_count == 0, "회수에 착륙·채굴 실적을 요구하지 않는다")
 		# 개방형에서는 어떤 신호든 다시 회수 우회로가 필요 없다.
 		scene._try_docking()
@@ -192,7 +192,7 @@ func _test_argo_is_plain_derelict() -> void:
 		scene.ship.hull = 50.0
 		_gs.hull = 50.0
 		scene._try_docking()
-		_check(not scene._is_story_open(), "아르고 조사는 대사 창을 강제로 열지 않는다")
+		_check(not scene.has_method("_is_story_open"), "아르고 조사는 대사 창을 강제로 열지 않는다")
 		_check(_gs.get_resource_count("iron_ore") == 2, "아르고는 일반 잔해 보상을 준다")
 		_check(is_equal_approx(scene.ship.hull, 60.0), "아르고 도킹은 일반 잔해처럼 선체를 회복한다")
 	_check(_source("res://scripts/game_state.gd").find("investigate_argo") == -1, "아르고 전용 조사 로직이 삭제되었다")

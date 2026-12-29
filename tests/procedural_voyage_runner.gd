@@ -1,7 +1,6 @@
 extends SceneTree
 
 const ProceduralUniverseScript = preload("res://scripts/procedural_universe.gd")
-const StoryStateScript = preload("res://scripts/story_state.gd")
 
 var _failures: Array[String] = []
 var _gs: Node
@@ -143,16 +142,12 @@ func _test_crafting_and_edge_state() -> void:
 	_check(String(failed["reason"]) == "재료 부족", "drive is limited by material, not by a prerequisite chain")
 	_check(not _gs.drive_ready, "failed drive craft preserves state")
 	_gs.gain_resource("exium", 1)
-	_check(_gs.story.stage == StoryStateScript.Stage.MATERIAL_FOUND, "exium discovery advances story")
+	_check(_gs.get_resource_count("exium") == 2, "exium is gathered without a story gate")
 	var crafted: Dictionary = _gs.craft_recipe(Knowledge.drive_index())
 	_check(bool(crafted["success"]), "drive crafting succeeds")
 	_check(_gs.drive_ready and _gs.get_resource_count("exium") == 0, "drive consumes exium")
-	_check(_gs.story.stage == StoryStateScript.Stage.DRIVE_READY, "drive readies boundary crossing")
 	_check(String(_gs.crafting_unavailable_reason(Knowledge.drive_index())) == "이미 제작됨", "duplicate drive rejected")
 	_check(_gs.begin_edge_crossing(), "edge crossing needs no gate quota")
-	_check(not _gs.begin_edge_crossing(), "edge crossing cannot repeat")
-	_gs.story.finish_ending()
-	_check(_gs.story.stage == StoryStateScript.Stage.ENDED, "edge ending completes")
 
 
 func _test_prologue_launch_and_voyage_scene() -> void:
@@ -179,8 +174,7 @@ func _test_prologue_launch_and_voyage_scene() -> void:
 	scene._update_earth_launch(Tuning.EARTH_LAUNCH_DURATION + 0.1)
 	_check(scene._phase == scene.Phase.PLAYING and scene.ship.control_enabled, "Earth launch enters playable space")
 	_check(not _gs.earth_launch_pending and scene.ship.velocity.y < 0.0, "launch completes with outward velocity")
-	scene._open_galaxy_map()
-	_check(scene._galaxy_map == null, "galaxy map object is not created")
+	_check(not scene.has_method("_open_galaxy_map"), "legacy galaxy map is removed")
 	var exotic = null
 	for node in scene._body_nodes:
 		if node.data.id == "tutorial_exium":
@@ -193,7 +187,6 @@ func _test_prologue_launch_and_voyage_scene() -> void:
 		scene._try_docking()
 		# 개방형: 해독기·아르고 조사 같은 선행 없이 신호를 그대로 회수한다.
 		_check(_gs.get_resource_count("exium") == 2, "signal yields exium without any prerequisite")
-		_check(not scene._is_story_open(), "collecting the signal needs no blocking dialog")
 	for index in 3:
 		_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "voyage_scene:%d" % index)
 	scene._open_crafting()
@@ -213,7 +206,7 @@ func _test_prologue_launch_and_voyage_scene() -> void:
 	_check(_gs.nav_gates_cleared == 0, "ending needs no gate quota")
 	scene._process(0.016)
 	_check(scene._phase == scene.Phase.ENDING, "reaching universe edge starts ending")
-	_check(_gs.story.stage == StoryStateScript.Stage.CROSSING, "scene consumes drive at edge")
+	_check(_gs.ending_seen, "reaching the edge records the ending")
 	scene.queue_free()
 	await process_frame
 

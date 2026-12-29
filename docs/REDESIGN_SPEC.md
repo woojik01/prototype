@@ -535,7 +535,7 @@ Recipe:
 | **R3 발견형 제작 (완료)** | `knowledge.gd`, 조각 획득 4경로, 레시피 8종, 제작 UI 개편, 개량 3종 효과 | `knowledge_runner` 통과 + 기존 17개 스위트 회귀 없음. 미발견 레시피 비노출 |
 | **R4 저장 (완료)** | `save_system.gd`, 타이틀, 이어하기, 복원 순서 | `save_load_runner` 통과 + 기존 19개 스위트 회귀 없음 |
 | **R5 서사 (완료)** | 프롤로그 골격(빈 `LINES`·`PAST_LINES`), 엔딩 문구·엔진 정지, Past 삽입 지점, `flags.past_seen` | `prologue_runner` 통과 + 기존 20개 스위트 회귀 없음. 작성자 문구 삽입 시 재생 확인 |
-| R6 정리 | 레거시 은하·경계 경로 삭제, README, 테스트 정리 | 전 스위트 통과, 사용하지 않는 파일 0 |
+| **R6 정리 (완료)** | 레거시 은하·경계 경로 삭제, `story_state` 축소, README·테스트 정리 | 15개 스위트 통과, 사용하지 않는 파일 0, 미참조 Tuning 상수 0 |
 
 각 단계는 이전 단계의 테스트를 깨지 않는다. `godot --headless` 스위트는 README에 명시된 목록을 갱신해 유지한다.
 
@@ -644,4 +644,18 @@ Recipe:
 
 실측: 21개 스위트 전부 통과(회귀 0). 엔딩 문구 6줄(요약·재시작 안내 제외), 프롤로그 빈 상태에서 타이틀 → 이륙까지 장면 정지 없음.
 
-다음 단계는 R6(레거시 은하·경계 경로 정리)다.
+### R6 레거시 정리 (완료, 이 PR에 포함)
+
+적용:
+
+- 삭제한 파일 5종: `scripts/galaxy_generator.gd`, `scripts/universe_generator.gd`, `scripts/galaxy_map.gd`, `scripts/story_panel.gd`, `scripts/warp_effect.gd`.
+- 삭제한 테스트 8종: `story_runner`, `warp_runner`, `galaxy_layout_runner`, `galaxy_systems_runner`, `galaxy_stats`, `universe_runner`, `universe_systems_runner`, `screenshot_runner`.
+- `scripts/game_state.gd`: `generate_universe`, `_system_generation_config`, `_load_system`, `_save_current_system_state`, `get_system_by_id`, `switch_system`, `galaxy_systems`, `galaxy_seed`, `current_system_id`, `_saved_body_states`, `procedural_mode` 삭제. `begin_edge_crossing()`은 `drive_ready`만 본다. 저장 스키마 `world.mode` 제거(시드만 기록).
+- `scripts/space_scene.gd`: 은하 지도·워프(`Phase.WARP`, `_request_warp`, `_update_warp`)·경계 넘기(`_request_boundary_crossing`, `_begin_boundary_crossing`)·이야기 창(`_build_story_panel`, `_open_story_*`, `_on_story_action`)·구역 안내(`_zone_for_position`, `_zone_label`)·`_try_story_docking`·`_show_intro_if_needed`·`_build_warp_effect`·`_system_type_label`·`_earth_link_notice` 삭제.
+- `scripts/story_state.gd`: `Stage`·`BOUNDARY_ID`·`MATERIAL_ROLE`·경계 충전·워프 카운트·`select_story_system`·`warp_hops` 삭제. 남은 것은 `EarthLink` 4단계와 `intro_seen`(프롤로그 재생 여부)뿐이다.
+- `scripts/tuning.gd`: 미참조 상수 47개 삭제(은하 배치·궤도대·행성 이름 풀·위성·혜성·잔해·성운·소행성 밴드, 경계 워프 수치, 핸드오프 좌표, `TELEMETRY_FLAG`).
+- `scripts/procedural_universe.gd`·`planet_data.gd`·`celestial_body.gd`: `story_role == "material_source"`와 `"boundary_signal"` 경로 삭제(아르고 비컨은 유지).
+- `scripts/starfield.gd`: 쓰이지 않게 된 `set_system_tint()` 삭제.
+- 갱신 테스트: `open_world_runner`·`procedural_voyage_runner`는 삭제된 경로를 `has_method()` 부재로 검증하고, `m8_1_camera_drive_runner`는 이야기 창·`Phase.WARP` 전제를 제거했다.
+
+실측: 15개 스위트 전부 통과. `scripts/` 68개 파일 모두 참조됨, Tuning 상수 미참조 0개. 은하 관련 코드 약 1,900줄(스크립트 5종 + 테스트 8종) 삭제.

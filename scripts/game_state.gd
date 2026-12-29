@@ -14,8 +14,6 @@ signal drive_state_changed(active: bool)
 const ShipScript = preload("res://scripts/ship.gd")
 const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const ResourceNodeScript = preload("res://scripts/resource_node.gd")
-const UniverseGeneratorScript = preload("res://scripts/universe_generator.gd")
-const GalaxyGeneratorScript = preload("res://scripts/galaxy_generator.gd")
 const StoryStateScript = preload("res://scripts/story_state.gd")
 const ProceduralUniverseScript = preload("res://scripts/procedural_universe.gd")
 const TelemetryScript = preload("res://scripts/telemetry.gd")
@@ -43,16 +41,11 @@ var planets: Array = []
 var bodies: Array = []
 var landable_bodies: Array = []
 var universe_seed := 0
-var galaxy_seed := 0
-var galaxy_systems: Array[Dictionary] = []
-var current_system_id := ""
-var _saved_body_states: Dictionary = {}
 var ship_start := Vector2(1200, 0)
 var resource_counts: Dictionary = {}
 var resource_node_states: Dictionary = {}
 var story = StoryStateScript.new()
 var procedural := ProceduralUniverseScript.new()
-var procedural_mode := true
 var prologue_seen := false
 ## R5: Past(회상) 블록까지 지나갔는지. 프롤로그 본문이 채워지기 전에는 함께 표시된다.
 var past_seen := false
@@ -135,14 +128,8 @@ func _setup_debug_flags() -> void:
 
 
 func generate_procedural_universe(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
-	procedural_mode = true
 	procedural.initialize(seed_value)
 	universe_seed = procedural.used_seed
-	galaxy_seed = universe_seed
-	galaxy_systems.clear()
-	current_system_id = "procedural"
-	story.configure(galaxy_systems)
-	_saved_body_states.clear()
 	_sync_procedural_bodies()
 	current_planet = 0
 	return_planet_index = 0
@@ -158,8 +145,6 @@ func _sync_procedural_bodies() -> void:
 
 
 func update_exploration(player_position: Vector2, direction: Vector2, delta: float) -> Dictionary:
-	if not procedural_mode:
-		return {"changed": false, "emergency_resource": ""}
 	var needs := {
 		"oxygen": oxygen,
 		"fuel": fuel,
@@ -182,8 +167,6 @@ func update_exploration(player_position: Vector2, direction: Vector2, delta: flo
 func complete_prologue() -> void:
 	prologue_seen = true
 	past_seen = true
-	if not procedural_mode:
-		generate_procedural_universe()
 	earth_launch_pending = true
 	returning_to_space = false
 	player_in_ship = true
@@ -195,10 +178,9 @@ func complete_prologue() -> void:
 		get_tree().change_scene_to_file(SPACE_SCENE_PATH)
 
 
+## R6: 관문 통과는 엔딩 조건이 아니다. 드라이브를 켜고 우주 끝 거리에 닿으면 넘어간다.
 func begin_edge_crossing() -> bool:
-	if not procedural_mode or not drive_ready:
-		return false
-	return story.begin_procedural_crossing()
+	return drive_ready
 
 
 ## M8.1 경계 드라이브 실시간 토글. 제작된 상태에서만 켤 수 있고,
@@ -362,162 +344,9 @@ func _mark_milestone(name: String) -> bool:
 	return true
 
 
-func generate_universe(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
-	procedural_mode = false
-	var galaxy_generator := GalaxyGeneratorScript.new()
-	var galaxy_result: Dictionary = galaxy_generator.generate(seed_value)
-	if galaxy_result.is_empty():
-		push_error("Failed to generate EDGEWARD galaxy")
-		return
-	galaxy_seed = int(galaxy_result["seed"])
-	galaxy_systems = galaxy_result["systems"]
-	story.configure(galaxy_systems)
-	_saved_body_states.clear()
-	for index in galaxy_systems.size():
-		var system: Dictionary = galaxy_systems[index]
-		system["config"] = _system_generation_config(system, index)
-		system["visited"] = index == 0
-	current_system_id = String(galaxy_systems[0]["id"])
-	if not _load_system(galaxy_systems[0]):
-		push_error("Failed to load starting star system")
-		return
-	universe_seed = galaxy_seed
-	current_planet = 0
-	return_planet_index = 0
-
-
-func _system_generation_config(system: Dictionary, index: int) -> Dictionary:
-	var kind := String(system["type"])
-	var counts := {"iron_ore": 4, "methane": 5, "ice": 6}
-	var config := {
-		"id_prefix": "" if index == 0 else String(system["id"]),
-		"star_name": String(system["name"]),
-		"star_scale": float(system["star_scale"]),
-		"star_color": system["star_color"],
-		"guaranteed_planets": index == 0,
-		"planet_counts": counts,
-		"planet_scale_min": 0.85,
-		"planet_scale_max": 1.2,
-		"node_multiplier": 1.0,
-		"asteroid_multiplier": 1.0,
-		"moon_count": -1,
-		"comet_count": 2,
-		"derelict_count": 2,
-		"nebula_count": 2,
-		"story_site": String(system["id"]) == story.story_system_id,
-	}
-	if index > 0:
-		match kind:
-			"ice":
-				counts = {"iron_ore": 2, "methane": 3, "ice": 9}
-				config["comet_count"] = 4
-				config["derelict_count"] = 1
-				config["nebula_count"] = 1
-			"methane":
-				counts = {"iron_ore": 3, "methane": 9, "ice": 3}
-				config["comet_count"] = 1
-				config["derelict_count"] = 2
-				config["nebula_count"] = 1
-			"metal":
-				counts = {"iron_ore": 9, "methane": 3, "ice": 2}
-				config["comet_count"] = 0
-				config["derelict_count"] = 2
-				config["nebula_count"] = 0
-				config["asteroid_multiplier"] = 1.8
-			"mixed":
-				counts = {"iron_ore": 4, "methane": 4, "ice": 4}
-				config["moon_count"] = 6
-				config["comet_count"] = 0
-				config["derelict_count"] = 2
-				config["nebula_count"] = 1
-			"ruin":
-				counts = {"iron_ore": 3, "methane": 3, "ice": 3}
-				config["comet_count"] = 0
-				config["derelict_count"] = 5
-				config["nebula_count"] = 2
-			"nebula":
-				counts = {"iron_ore": 3, "methane": 4, "ice": 5}
-				config["comet_count"] = 0
-				config["derelict_count"] = 2
-				config["nebula_count"] = 4
-		config["guaranteed_planets"] = false
-	var distance := Vector2(system["position"]).distance_to(Vector2(galaxy_systems[0]["position"]))
-	if distance > Tuning.GALAXY_NODE_DISTANCE_FAR:
-		config["node_multiplier"] = Tuning.GALAXY_NODE_MULTIPLIER_FAR
-	elif distance >= Tuning.GALAXY_NODE_DISTANCE_MID:
-		config["node_multiplier"] = Tuning.GALAXY_NODE_MULTIPLIER_MID
-	config["planet_counts"] = counts
-	if int(config["moon_count"]) < 0:
-		config.erase("moon_count")
-	return config
-
-
-func _load_system(system: Dictionary) -> bool:
-	var generator := UniverseGeneratorScript.new()
-	var result: Dictionary = generator.generate(int(system["seed"]), system["config"])
-	if result.is_empty():
-		push_error("Failed to generate star system %s" % String(system["id"]))
-		return false
-	bodies = result["bodies"]
-	planets = result["planets"]
-	landable_bodies = result["landable_bodies"]
-	ship_start = result["ship_start"]
-	system["bodies"] = bodies
-	system["planets"] = planets
-	system["landable_bodies"] = landable_bodies
-	system["ship_start"] = ship_start
-	var saved: Dictionary = _saved_body_states.get(String(system["id"]), {})
-	for body in bodies:
-		if saved.has(body.id):
-			var state: Dictionary = saved[body.id]
-			body.reward_claimed = bool(state.get("reward_claimed", false))
-			body.node_states = state.get("node_states", {}).duplicate(true)
-	universe_seed = int(system["seed"])
-	return true
-
-
-func _save_current_system_state() -> void:
-	var snapshot: Dictionary = {}
-	for body in bodies:
-		snapshot[body.id] = {
-			"reward_claimed": body.reward_claimed,
-			"node_states": body.node_states.duplicate(true),
-		}
-	_saved_body_states[current_system_id] = snapshot
-
-
-func get_system_by_id(system_id: String) -> Dictionary:
-	for system in galaxy_systems:
-		if String(system["id"]) == system_id:
-			return system
-	return {}
-
-
-func switch_system(system_id: String) -> bool:
-	if system_id == current_system_id:
-		return false
-	var destination := get_system_by_id(system_id)
-	if destination.is_empty():
-		return false
-	_save_current_system_state()
-	if not _load_system(destination):
-		return false
-	current_system_id = system_id
-	story.on_normal_warp_completed(system_id)
-	destination["visited"] = true
-	current_planet = 0
-	return_planet_index = 0
-	returning_to_space = false
-	player_in_ship = true
-	return true
-
-
 func restart_universe(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
 	telemetry_event("restart", {"reason": "restart"})
-	if procedural_mode:
-		generate_procedural_universe(seed_value)
-	else:
-		generate_universe(seed_value)
+	generate_procedural_universe(seed_value)
 	reset_progress()
 
 
@@ -536,7 +365,7 @@ func get_landable_index(body_id: String) -> int:
 
 
 func reset_progress() -> void:
-	if procedural_mode and procedural.used_seed != 0:
+	if procedural.used_seed != 0:
 		generate_procedural_universe(universe_seed)
 	story.reset_progress()
 	prologue_seen = false
@@ -601,8 +430,6 @@ func gain_resource(resource_id: String, amount: int = 1, source: String = "") ->
 		return
 	resource_counts[resource_id] = get_resource_count(resource_id) + amount
 	if resource_id == ResourceCatalogScript.EXIUM:
-		if story.stage == StoryStateScript.Stage.SEARCHING:
-			story.on_material_discovered()
 		if _mark_milestone("exium_acquired"):
 			telemetry_event("exium_acquired", {"amount": amount, "source": source})
 	if source == "mining":
@@ -785,9 +612,6 @@ func craft_recipe(recipe_index: int) -> Dictionary:
 	match stat_id:
 		"drive":
 			drive_ready = true
-			if story.stage == StoryStateScript.Stage.SEARCHING:
-				story.on_material_discovered()
-			story.install_boundary_drive()
 			restored = 1.0
 			stats_changed.emit()
 			telemetry_event("drive_crafted")
@@ -944,20 +768,14 @@ func snapshot() -> Dictionary:
 	var nodes := {}
 	for key in resource_node_states:
 		nodes[String(key)] = int(resource_node_states[key].get("remaining", 0))
-	var claimed := {}
-	if procedural_mode:
-		claimed = procedural.claimed_state()
-	else:
-		for body in bodies:
-			if body.reward_claimed:
-				claimed[body.id] = true
+	var claimed := procedural.claimed_state()
 	var landmarks: Array = []
 	for key in investigated_landmarks:
 		landmarks.append(String(key))
 	return {
 		"saved_at_unix": int(Time.get_unix_time_from_system()),
 		"play_seconds": snappedf(run_elapsed, 0.01),
-		"world": {"seed": universe_seed, "mode": "procedural" if procedural_mode else "galaxy"},
+		"world": {"seed": universe_seed},
 		"scene": scene_data,
 		"stats": {
 			"fuel": snappedf(fuel, 0.1),
@@ -1041,9 +859,6 @@ func restore_from(data: Dictionary) -> bool:
 	has_signal_amplifier = bool(progress.get("has_signal_amplifier", false))
 	has_long_scanner = bool(progress.get("has_long_scanner", false))
 	procedural.set_scanner_bonus(has_long_scanner)
-	if drive_ready:
-		story.on_material_discovered()
-		story.install_boundary_drive()
 	distance_from_earth = float(progress.get("distance_from_earth", 0.0))
 	max_distance_from_earth = float(progress.get("max_distance_from_earth", distance_from_earth))
 	landing_count = int(progress.get("landing_count", 0))

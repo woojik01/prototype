@@ -161,10 +161,9 @@ func _create_starting_region() -> void:
 	argo.story_role = "argo"
 	_store_body(argo)
 	_store_body(_make_nebula("starting_nebula", "먼 성운", Vector2(-1050.0, -350.0), 330.0, 92))
-	var boundary := _make_exotic("tutorial_exium", Vector2(40.0, -1420.0), 93, false)
-	boundary.story_role = "boundary_signal"
-	boundary.display_name = "경계 신호 · 엑시움"
-	_store_body(boundary)
+	var signal_body := _make_exotic("tutorial_exium", Vector2(40.0, -1420.0), 93, false)
+	signal_body.display_name = "경계 신호 · 엑시움"
+	_store_body(signal_body)
 	for index in 12:
 		var angle := TAU * float(index) / 12.0
 		var pos := Vector2.from_angle(angle) * _rng.randf_range(780.0, 980.0) + Vector2(0.0, -700.0)

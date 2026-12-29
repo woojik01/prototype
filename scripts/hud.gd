@@ -119,8 +119,7 @@ func _draw() -> void:
 		var notice_rect := Rect2((w - 440.0) * 0.5, 64, 440, 40)
 		UIStyle.draw_panel(self, notice_rect, 14, Color(0.025, 0.045, 0.10, 0.90), Color(0.72, 0.82, 0.95, 0.30))
 		UIStyle.draw_text(self, _font, notice_rect.position + Vector2(0, 26), notice_text, HORIZONTAL_ALIGNMENT_CENTER, notice_rect.size.x, 18)
-	if GameState.procedural_mode:
-		_draw_voyage_status(w)
+	_draw_voyage_status(w)
 	if not show_navigation:
 		return
 	var nearest := nearest_planet()

@@ -95,18 +95,6 @@ func set_star_density(value: float) -> void:
 	queue_redraw()
 
 
-func set_system_tint(color: Color) -> void:
-	# 항성 색의 색상만 아주 옅게 배경에 반영한다 (밝기 정규화 후 강도 제한).
-	var brightest := maxf(color.r, maxf(color.g, color.b))
-	if brightest > 0.001:
-		system_tint = Color(color.r / brightest, color.g / brightest, color.b / brightest) * SYSTEM_TINT_STRENGTH
-	else:
-		system_tint = DEFAULT_TINT
-	if _nebula_material != null:
-		_nebula_material.set_shader_parameter("system_tint", Vector3(system_tint.r, system_tint.g, system_tint.b))
-	queue_redraw()
-
-
 func _wrap(v: Vector2) -> Vector2:
 	return Vector2(fposmod(v.x, TILE.x), fposmod(v.y, TILE.y))
 

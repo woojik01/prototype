@@ -151,13 +151,8 @@ func _test_drive_toggle_blocked_contexts() -> void:
 	_press_q(scene)
 	_check(not _gs.drive_active, "제작 패널이 열려 있으면 Q가 무시된다")
 	scene._close_crafting()
-	# 이야기 창이 열린 동안에는 토글되지 않는다.
-	scene._open_story_record("테스트", "토글 차단 확인", "확인")
-	_press_q(scene)
-	_check(not _gs.drive_active, "이야기 창이 열려 있으면 Q가 무시된다")
-	scene._close_story_panel()
-	# 이착륙 전환·워프·게임 오버·엔딩 중에는 토글되지 않는다.
-	for phase in [scene.Phase.TRANSITION, scene.Phase.RETURN_TRANSITION, scene.Phase.WARP, scene.Phase.GAME_OVER, scene.Phase.ENDING, scene.Phase.EARTH_LAUNCH]:
+	# 이착륙 전환·게임 오버·엔딩 중에는 토글되지 않는다.
+	for phase in [scene.Phase.TRANSITION, scene.Phase.RETURN_TRANSITION, scene.Phase.GAME_OVER, scene.Phase.ENDING, scene.Phase.EARTH_LAUNCH]:
 		scene._phase = phase
 		_press_q(scene)
 		_check(not _gs.drive_active, "Phase %d에서는 Q가 무시된다" % phase)
