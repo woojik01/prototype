@@ -19,9 +19,11 @@ const ProceduralUniverseScript = preload("res://scripts/procedural_universe.gd")
 const TelemetryScript = preload("res://scripts/telemetry.gd")
 const KnowledgeScript = preload("res://scripts/knowledge.gd")
 const SaveSystemScript = preload("res://scripts/save_system.gd")
+const GameSettingsScript = preload("res://scripts/game_settings.gd")
 
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
 const PLANET_SCENE_PATH := "res://scenes/planet_scene.tscn"
+const TITLE_SCENE_PATH := "res://scenes/title.tscn"
 
 var fuel := ShipScript.MAX_FUEL
 var hull := ShipScript.MAX_HULL
@@ -76,7 +78,10 @@ var nav_gates_cleared := 0
 var nav_gates_missed := 0
 var rescue_count := 0
 var run_elapsed := 0.0
+## R7 설정. 값 자체는 GameSettings 파일이 보관하고, 여기에는 적용된 결과만 둔다.
 var assisted_mode := Tuning.ASSISTED_MODE_DEFAULT
+var touch_mode := GameSettingsScript.TOUCH_AUTO
+var autosave_enabled := true
 var telemetry = TelemetryScript.new()
 var _milestones: Dictionary = {}
 var _exium_seen := false
@@ -107,6 +112,7 @@ var _autosave_interval := 0.0
 
 func _ready() -> void:
 	_setup_input_actions()
+	load_settings()
 	_setup_debug_flags()
 	generate_procedural_universe()
 	reset_progress()
@@ -119,7 +125,10 @@ func _process(delta: float) -> void:
 
 
 func _setup_debug_flags() -> void:
-	assisted_mode = OS.get_cmdline_args().has(Tuning.ASSISTED_FLAG)
+	# 명령줄 플래그는 설정보다 우선한다(테스트·계측 실행용).
+	if OS.get_cmdline_args().has(Tuning.ASSISTED_FLAG):
+		assisted_mode = true
+		procedural.assisted_mode = true
 	telemetry.configure(TelemetryScript.requested_from_command_line())
 	if assisted_mode:
 		print("EDGEWARD M8 ASSISTED=on")
@@ -939,7 +948,7 @@ func save_now(reason: String = "") -> bool:
 
 ## 자동 저장 요청. 실제 쓰기는 디바운스 뒤에 한 번만 일어난다.
 func request_autosave(reason: String = "") -> void:
-	if not save_enabled or not game_started:
+	if not save_enabled or not game_started or not autosave_enabled:
 		return
 	_autosave_pending = AUTOSAVE_DEBOUNCE
 	_pending_reason = reason
@@ -949,7 +958,7 @@ var _pending_reason := ""
 
 
 func _tick_autosave(delta: float) -> void:
-	if not save_enabled or not game_started:
+	if not save_enabled or not game_started or not autosave_enabled:
 		return
 	if _autosave_pending > 0.0:
 		_autosave_pending = maxf(_autosave_pending - delta, 0.0)
@@ -962,6 +971,58 @@ func _tick_autosave(delta: float) -> void:
 	if _autosave_interval >= AUTOSAVE_INTERVAL:
 		_autosave_interval = 0.0
 		save_now("interval")
+
+
+# --- R7 설정 ----------------------------------------------------------------
+
+func load_settings() -> void:
+	apply_settings(GameSettingsScript.read_file())
+
+
+func settings_snapshot() -> Dictionary:
+	return {
+		"version": GameSettingsScript.VERSION,
+		"assisted_mode": assisted_mode,
+		"touch_mode": touch_mode,
+		"autosave": autosave_enabled,
+	}
+
+
+func apply_settings(data: Dictionary) -> void:
+	var settings := GameSettingsScript.normalize(data)
+	assisted_mode = bool(settings["assisted_mode"])
+	procedural.assisted_mode = assisted_mode
+	touch_mode = String(settings["touch_mode"])
+	autosave_enabled = bool(settings["autosave"])
+
+
+func save_settings() -> bool:
+	return GameSettingsScript.write_file(settings_snapshot())
+
+
+func reset_settings() -> void:
+	apply_settings(GameSettingsScript.defaults())
+	save_settings()
+
+
+## 터치 조작을 강제로 켜고 끌 수 있다. "auto"면 기기 특성을 따른다.
+func touch_input_enabled() -> bool:
+	match touch_mode:
+		GameSettingsScript.TOUCH_ON:
+			return true
+		GameSettingsScript.TOUCH_OFF:
+			return false
+		_:
+			return OS.has_feature("mobile")
+
+
+## 일시정지 메뉴의 "타이틀로". 그 시점의 진행을 저장하고 시작 화면으로 돌아간다.
+func return_to_title() -> void:
+	save_now("title")
+	game_started = false
+	get_tree().paused = false
+	if auto_change_scenes:
+		get_tree().change_scene_to_file(TITLE_SCENE_PATH)
 
 
 func request_planet_scene() -> void:

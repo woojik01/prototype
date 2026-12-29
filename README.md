@@ -2,7 +2,7 @@
 
 우주 끝까지 항해하는 게임의 프로토타입입니다. 프롤로그와 지구 이륙으로 시작해, 고정 지도 없이 진행 방향에 펼쳐지는 절차적 우주를 항해합니다. 행성 착륙·원주 탐험·채굴과 산소·연료·선체 제작은 유지하고, 미지 물질 엑시움으로 경계 드라이브를 만들어 우주 끝에 도달합니다.
 
-## 리디자인 진행 상황 (R1~R6 완료)
+## 리디자인 진행 상황 (R1~R7 완료)
 
 강제 퀘스트 체인을 없애고 개방형 탐험으로 전환하는 중입니다. 전체 설계는 [`docs/REDESIGN_SPEC.md`](docs/REDESIGN_SPEC.md)를 봅니다.
 
@@ -76,6 +76,13 @@ R1에서 적용된 것:
 - **`story_state.gd`**: `Stage`·`BOUNDARY_ID`·경계 드라이브 충전을 지우고 **지구 통신 4단계(거리 기반 환경 단서)** 만 남겼습니다.
 - **`tuning.gd`**: 쓰이지 않게 된 상수 47개(은하·궤도대·위성·혜성·잔해·성운·소행성 배치, 경계 워프, 핸드오프 좌표)를 삭제했습니다. 남은 상수는 전부 코드에서 참조됩니다.
 - **검증**: 15개 스위트 전부 통과. `open_world_runner`·`procedural_voyage_runner`는 "레거시 지도/이야기 창 경로가 존재하지 않는다"는 형태로 갱신했습니다.
+
+### R7 메뉴·설정·일시정지 (완료)
+
+- **타이틀 메뉴**: 메인 화면은 **플레이 / 설정 / 종료** 세 버튼뿐입니다. **플레이**를 누르면 **새로하기**와, 저장이 있는 슬롯만 **이어하기**로 나열합니다(슬롯이 여러 개면 여러 줄). **새로하기**는 슬롯 3개 중 하나를 고르게 하고, 기록이 있으면 덮어쓰기 확인을 띄웁니다.
+- **설정**: `scripts/game_settings.gd`가 `user://edgeward_settings.json` 하나에 보관합니다. 항목은 **도움 모드(생존 완화) · 터치 조작(자동/항상/숨김) · 자동 저장(켜기/끄기)** 세 가지이며, 바꾸면 즉시 적용되고 다음 실행에도 유지됩니다. `기본값`으로 초기화할 수 있습니다. 자동 저장을 꺼도 엔딩·슬롯 시작·타이틀 복귀 같은 즉시 저장은 동작합니다.
+- **일시정지**: 우주·표면 두 씬 모두 Esc 또는 화면의 `일시정지` 버튼(터치 조작이 켜졌을 때)으로 열립니다. `계속하기 / 설정 / 타이틀로 / 게임 종료`를 제공하고, `타이틀로`는 그 시점 진행을 저장한 뒤 시작 화면으로 돌아갑니다. 일시정지는 `SceneTree.paused`를 쓰고 메뉴 자신은 `PROCESS_MODE_ALWAYS`라서, 게임이 멈춘 동안에도 버튼과 Esc가 동작합니다. 제작 패널이 열려 있으면 Esc는 일시정지가 아니라 제작 패널을 먼저 닫습니다.
+- **검증**: `tests/menu_runner.gd`.
 
 아래 M8~M8.2 절은 이력 기록입니다. 위 항목과 충돌하는 설명(필수 순서, 다음 목표, 해독기, 관문 3회)은 더 이상 현재 동작이 아닙니다.
 
@@ -280,6 +287,7 @@ godot --headless --path . --script res://tests/cosmic_field_runner.gd
 godot --headless --path . --script res://tests/knowledge_runner.gd
 godot --headless --path . --script res://tests/save_load_runner.gd
 godot --headless --path . --script res://tests/prologue_runner.gd
+godot --headless --path . --script res://tests/menu_runner.gd
 godot --headless --path . --script res://tests/m8_telemetry_flag_runner.gd --m8-telemetry
 ```
 
@@ -290,6 +298,8 @@ M8.1 `m8_1_camera_drive_runner`는 드라이브 제작 전 활성화 차단, Q �
 M8.2의 UI·퀘스트 추종 스위트는 R1에서 목표 시스템 자체가 삭제되어 폐기했습니다(이력은 git 기록에 남습니다).
 
 `knowledge_runner`는 R3 발견형 제작을 검증합니다: 레시피 8종과 기본 지식 3종, 조각 배정의 결정론과 중복 계상 차단, 지식이 없을 때 제작 차단(재료 미소모), 해금 후 제작, 랜드마크 조사의 1회성, 개량·스캐너·증폭기 효과의 실제 수치, 미발견 레시피 비노출, 지식 상태의 직렬화 왕복.
+
+`menu_runner`는 R7 메뉴·설정·일시정지를 검증합니다: 설정 파일의 정규화·기본값 복구·깨진 파일 처리와 터치 모드 순환, 설정 변경의 즉시 적용·파일 저장·`load_settings` 복구·기본값 초기화, 자동 저장을 끄면 요청해도 쓰지 않는지(즉시 저장은 유지), 타이틀 메인 메뉴의 플레이/설정/종료 버튼과 플레이 화면의 새로하기·이어하기 분기·슬롯 선택·덮어쓰기 확인, 설정 패널의 값 변경과 닫기, 일시정지의 트리 정지·Esc 닫기·설정 열기·타이틀 복귀 저장, 두 씬의 Esc 일시정지와 제작 패널 우선 닫기·터치 일시정지 버튼.
 
 `prologue_runner`는 R5 서사 골격을 검증합니다: 프롤로그·Past 대사가 비어 있는지, 빈 프롤로그가 즉시 이륙 준비로 끝나며 `prologue_seen`·`past_seen`을 세우는지, 검은 배경·건너뛰기 버튼·타자기·진행 표시·Enter 진행·Esc 건너뛰기가 살아 있는지, 작성자가 문구를 넣었을 때 프롤로그 → Past 순서로 재생되는지, `past_seen`의 저장·복원과 옛 저장 마이그레이션, 엔딩이 엔진을 정지하고 관문 요약 없이 도달·정지·확장판 떡밥만 그리는지.
 
@@ -342,7 +352,10 @@ tests/systems_runner.gd      헤드리스 산소·제작·구조 테스트
 tests/progression_runner.gd  헤드리스 자원 채굴·제작·행성 이동 통합 테스트
 tests/crafting_panel_runner.gd 헤드리스 제작 카드 UI 테스트
 tests/procedural_voyage_runner.gd M7 생성·프롤로그·드라이브·엔딩 통합 테스트
-scripts/title.gd            R4 타이틀 화면(슬롯 요약·시작/이어하기/덮어쓰기)
+scripts/title.gd            R7 타이틀(플레이/설정/종료·새로하기·이어하기·덮어쓰기)
+scripts/settings_panel.gd   R7 공용 설정 패널(도움 모드·터치 조작·자동 저장)
+scripts/game_settings.gd    R7 설정 파일(user://edgeward_settings.json) 읽기·쓰기·정규화
+scripts/pause_menu.gd       R7 일시정지 메뉴(계속/설정/타이틀로/종료, PROCESS_MODE_ALWAYS)
 scripts/save_system.gd      R4 슬롯 3개 원자적 저장·백업 복구·마이그레이션·요약
 scripts/cosmic_field.gd      R2 환경 단서 순수 계산(별 밀도·존·중력 이상·조향·잡음·청크 가중치)
 scripts/knowledge.gd         R3 레시피 8종 정의·조각 상태·해금 판정·직렬화
@@ -351,6 +364,7 @@ tests/cosmic_field_runner.gd R2 환경 단서(밀도 곡선·중력장·재현�
 tests/knowledge_runner.gd   R3 발견형 제작(조각·해금·노출 규칙·개량 효과) 테스트
 tests/save_load_runner.gd   R4 저장·백업 복구·마이그레이션·복원 왕복·타이틀 테스트
 tests/prologue_runner.gd    R5 프롤로그 여백·연출 골격·past 플래그·엔딩 문구 테스트
+tests/menu_runner.gd        R7 타이틀 메뉴·설정 저장·일시정지 테스트
 tests/m8_1_camera_drive_runner.gd M8.1 드라이브 토글·카메라·갇힘 회귀·온보딩 테스트
 tests/m8_telemetry_flag_runner.gd M8 계측 opt-in 테스트
 .github/workflows/package.yml  main 푸시 시 prototype-m7.zip 생성

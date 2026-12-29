@@ -1,20 +1,32 @@
 extends Control
 
-## R4 타이틀: 저장 슬롯 3개와 새 게임·이어하기·덮어쓰기·종료.
+## R7 타이틀: 플레이(새로하기·이어하기) / 설정 / 종료.
 ##
-## 자동 저장이 켜진 게임이라 "새 게임"과 "이어하기"의 차이는 슬롯 하나뿐이다.
-## 그래서 타이틀은 슬롯 목록 그 자체를 화면으로 쓰고, 별도 메뉴를 두지 않는다.
+## 자동 저장이 켜진 게임이라 "새로하기"와 "이어하기"의 차이는 슬롯 하나뿐이다.
+## 그래서 플레이를 누르면 저장된 슬롯만 이어하기로 늘어놓고, 새로하기를 고르면
+## 슬롯을 한 번 더 고르게 한다(기록이 있으면 덮어쓰기 확인).
 
 const SaveSystemScript = preload("res://scripts/save_system.gd")
 const UIStyleScript = preload("res://scripts/ui_style.gd")
+const SettingsPanelScript = preload("res://scripts/settings_panel.gd")
 
 const PROLOGUE_SCENE_PATH := "res://scenes/prologue.tscn"
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
 const PLANET_SCENE_PATH := "res://scenes/planet_scene.tscn"
 
+const PANEL_MAIN := "main"
+const PANEL_PLAY := "play"
+const PANEL_SLOTS := "slots"
+const PANEL_SETTINGS := "settings"
+
 var _font: Font
+var _panels: Dictionary = {}
+var _current_panel := PANEL_MAIN
+var _hints: Dictionary = {}
+var _play_list: VBoxContainer
+var _continue_rows: Array[Dictionary] = []
 var _slot_rows: Array[Dictionary] = []
-var _hint: Label
+var _settings_panel: Control
 var _confirm_root: Control
 var _confirm_label: Label
 var _confirm_slot := 0
@@ -25,28 +37,76 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_font = _make_korean_font()
 	_build_background()
-	_build_layout()
+	_build_main_panel()
+	_build_play_panel()
+	_build_slot_panel()
+	_build_settings_panel()
 	_build_confirm()
 	refresh_slots()
+	show_panel(PANEL_MAIN)
 
 
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
+	if _settings_panel != null and _settings_panel.visible:
+		return
 	if _confirm_root != null and _confirm_root.visible:
+		return
+	if event.keycode == KEY_ESCAPE and _current_panel != PANEL_MAIN:
+		show_panel(PANEL_MAIN)
+		get_viewport().set_input_as_handled()
 		return
 	if event.keycode < KEY_1 or event.keycode > KEY_3:
 		return
 	var slot := int(event.keycode) - KEY_0
-	if SaveSystemScript.has_slot(slot):
+	if _current_panel == PANEL_PLAY and SaveSystemScript.has_slot(slot):
 		_continue_slot(slot)
-	else:
+		get_viewport().set_input_as_handled()
+	elif _current_panel == PANEL_SLOTS:
 		_new_game_slot(slot)
-	get_viewport().set_input_as_handled()
+		get_viewport().set_input_as_handled()
 
 
-## 슬롯 요약을 다시 읽어 화면에 반영한다. 저장·삭제 뒤에 호출한다.
+func current_panel() -> String:
+	return _current_panel
+
+
+func show_panel(name: String) -> void:
+	if not _panels.has(name):
+		return
+	_current_panel = name
+	for key in _panels:
+		var panel: Control = _panels[key]
+		panel.visible = key == name
+	if name == PANEL_SETTINGS:
+		_settings_panel.refresh()
+	elif name == PANEL_PLAY:
+		refresh_slots()
+	for key in _hints:
+		var label: Label = _hints[key]
+		label.text = _hint_text(key)
+
+
+func show_main() -> void:
+	show_panel(PANEL_MAIN)
+
+
+func show_play() -> void:
+	show_panel(PANEL_PLAY)
+
+
+func show_slot_picker() -> void:
+	show_panel(PANEL_SLOTS)
+
+
+func show_settings() -> void:
+	show_panel(PANEL_SETTINGS)
+
+
+## 저장 상태를 다시 읽어 플레이 목록(이어하기)과 슬롯 목록(새로하기)을 갱신한다.
 func refresh_slots() -> void:
+	_rebuild_continue_rows()
 	for row in _slot_rows:
 		var slot := int(row["slot"])
 		var summary := SaveSystemScript.slot_summary(slot)
@@ -54,13 +114,63 @@ func refresh_slots() -> void:
 		var summary_label: Label = row["summary"]
 		summary_label.text = "슬롯 %d   %s" % [slot, _summary_text(summary)]
 		summary_label.add_theme_color_override("font_color", UIStyleScript.TEXT_COLOR if filled else UIStyleScript.MUTED_TEXT)
-		var continue_button: Button = row["continue"]
-		continue_button.disabled = not filled
-		continue_button.tooltip_text = "저장된 항해를 이어서 시작합니다" if filled else "저장된 기록이 없습니다"
-		var new_button: Button = row["new"]
-		new_button.text = "덮어쓰기" if filled else "새 게임"
-	if _hint != null:
-		_hint.text = "숫자 1~3 으로 바로 시작 · 클릭해서 선택"
+		var start_button: Button = row["start"]
+		start_button.text = "덮어쓰기" if filled else "시작"
+		start_button.tooltip_text = "기존 기록을 덮어씁니다" if filled else "이 슬롯으로 새로 시작합니다"
+
+
+func has_continue_rows() -> bool:
+	return not _continue_rows.is_empty()
+
+
+func continue_slots() -> Array:
+	var slots: Array = []
+	for row in _continue_rows:
+		slots.append(int(row["slot"]))
+	return slots
+
+
+func _hint_text(panel: String) -> String:
+	match panel:
+		PANEL_MAIN:
+			return "Enter 없이 클릭/터치로 선택합니다."
+		PANEL_PLAY:
+			return "숫자 1~3 으로 이어하기 · Esc 뒤로"
+		PANEL_SLOTS:
+			return "숫자 1~3 으로 슬롯 선택 · Esc 뒤로"
+		PANEL_SETTINGS:
+			return "Esc 로 닫기"
+		_:
+			return ""
+
+
+func _rebuild_continue_rows() -> void:
+	for child in _play_list.get_children():
+		child.queue_free()
+	_continue_rows.clear()
+	for slot in range(1, SaveSystemScript.SLOT_COUNT + 1):
+		var summary := SaveSystemScript.slot_summary(slot)
+		if not bool(summary.get("exists", false)):
+			continue
+		var panel := PanelContainer.new()
+		panel.add_theme_stylebox_override("panel", UIStyleScript.panel_style(10, Color(0.03, 0.05, 0.11, 0.72)))
+		_play_list.add_child(panel)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		panel.add_child(row)
+		var summary_label := UIStyleScript.make_label("슬롯 %d   %s" % [slot, _summary_text(summary)], _font, UIStyleScript.FONT_BODY)
+		summary_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(summary_label)
+		var button := _make_button("이어하기", 140)
+		button.pressed.connect(_continue_slot.bind(slot))
+		row.add_child(button)
+		_continue_rows.append({
+			"slot": slot,
+			"summary": summary_label,
+			"button": button,
+			"panel": panel,
+		})
 
 
 func _summary_text(summary: Dictionary) -> String:
@@ -106,14 +216,22 @@ func _build_background() -> void:
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
-func _build_layout() -> void:
+func _new_panel() -> Control:
+	var panel := Control.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return panel
+
+
+func _panel_column(panel: Control, title_text: String = "") -> VBoxContainer:
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_theme_constant_override("margin_left", 96)
 	margin.add_theme_constant_override("margin_right", 96)
 	margin.add_theme_constant_override("margin_top", 64)
 	margin.add_theme_constant_override("margin_bottom", 56)
-	add_child(margin)
+	panel.add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var column := VBoxContainer.new()
@@ -122,60 +240,114 @@ func _build_layout() -> void:
 	column.add_theme_constant_override("separation", 14)
 	margin.add_child(column)
 
-	var title := UIStyleScript.make_label("EDGEWARD", _font, 38)
+	var title := UIStyleScript.make_label("EDGEWARD", _font, 34)
 	column.add_child(title)
-	var subtitle := UIStyleScript.make_label("우주 끝 너머로 · 개방형 탐험 프로토타입", _font, UIStyleScript.FONT_SMALL)
-	subtitle.add_theme_color_override("font_color", UIStyleScript.MUTED_TEXT)
-	column.add_child(subtitle)
+	if not title_text.is_empty():
+		var subtitle := UIStyleScript.make_label(title_text, _font, UIStyleScript.FONT_SMALL)
+		subtitle.add_theme_color_override("font_color", UIStyleScript.MUTED_TEXT)
+		column.add_child(subtitle)
+	return column
 
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 18)
-	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_child(gap)
 
-	for slot in range(1, SaveSystemScript.SLOT_COUNT + 1):
-		_build_slot_row(slot, column)
-
+func _add_footer(column: VBoxContainer, panel_name: String) -> HBoxContainer:
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 12)
 	column.add_child(footer)
-	_hint = UIStyleScript.make_label("", _font, UIStyleScript.FONT_CAPTION)
-	_hint.add_theme_color_override("font_color", UIStyleScript.MUTED_TEXT)
-	_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	footer.add_child(_hint)
-	var quit_button := _make_button("종료", 96)
+	var hint := UIStyleScript.make_label("", _font, UIStyleScript.FONT_CAPTION)
+	hint.add_theme_color_override("font_color", UIStyleScript.MUTED_TEXT)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer.add_child(hint)
+	_hints[panel_name] = hint
+	return footer
+
+
+func _build_main_panel() -> void:
+	var panel := _new_panel()
+	_panels[PANEL_MAIN] = panel
+	var column := _panel_column(panel, "우주 끝 너머로 · 개방형 탐험 프로토타입")
+
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 18)
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(spacer)
+
+	var play_button := _make_button("플레이", 300)
+	play_button.pressed.connect(_on_play_pressed)
+	column.add_child(play_button)
+
+	var settings_button := _make_button("설정", 300)
+	settings_button.pressed.connect(_on_settings_pressed)
+	column.add_child(settings_button)
+
+	var quit_button := _make_button("종료", 300)
 	quit_button.pressed.connect(_on_quit_pressed)
-	footer.add_child(quit_button)
+	column.add_child(quit_button)
+
+	_add_footer(column, PANEL_MAIN)
 
 
-func _build_slot_row(slot: int, parent: Node) -> void:
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UIStyleScript.panel_style(UIStyleScript.PANEL_RADIUS))
-	parent.add_child(panel)
+func _build_play_panel() -> void:
+	var panel := _new_panel()
+	_panels[PANEL_PLAY] = panel
+	var column := _panel_column(panel, "플레이")
 
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	panel.add_child(row)
+	var new_button := _make_button("새로하기", 300)
+	new_button.pressed.connect(show_slot_picker)
+	new_button.tooltip_text = "새 게임을 시작할 슬롯을 고릅니다"
+	column.add_child(new_button)
 
-	var summary := UIStyleScript.make_label("", _font, UIStyleScript.FONT_BODY)
-	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	row.add_child(summary)
+	var list_label := UIStyleScript.make_label("이어할 기록", _font, UIStyleScript.FONT_SMALL)
+	list_label.add_theme_color_override("font_color", UIStyleScript.MUTED_TEXT)
+	column.add_child(list_label)
 
-	var continue_button := _make_button("이어하기", 128)
-	continue_button.pressed.connect(_continue_slot.bind(slot))
-	row.add_child(continue_button)
+	_play_list = VBoxContainer.new()
+	_play_list.add_theme_constant_override("separation", 8)
+	column.add_child(_play_list)
 
-	var new_button := _make_button("새 게임", 128)
-	new_button.pressed.connect(_new_game_slot.bind(slot))
-	row.add_child(new_button)
+	var footer := _add_footer(column, PANEL_PLAY)
+	var back_button := _make_button("뒤로", 110)
+	back_button.pressed.connect(show_main)
+	footer.add_child(back_button)
 
-	_slot_rows.append({
-		"slot": slot,
-		"summary": summary,
-		"continue": continue_button,
-		"new": new_button,
-	})
+
+func _build_slot_panel() -> void:
+	var panel := _new_panel()
+	_panels[PANEL_SLOTS] = panel
+	var column := _panel_column(panel, "새 게임 · 슬롯 선택")
+
+	for slot in range(1, SaveSystemScript.SLOT_COUNT + 1):
+		var row_panel := PanelContainer.new()
+		row_panel.add_theme_stylebox_override("panel", UIStyleScript.panel_style(UIStyleScript.PANEL_RADIUS))
+		column.add_child(row_panel)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		row_panel.add_child(row)
+		var summary := UIStyleScript.make_label("", _font, UIStyleScript.FONT_BODY)
+		summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(summary)
+		var start_button := _make_button("시작", 128)
+		start_button.pressed.connect(_new_game_slot.bind(slot))
+		row.add_child(start_button)
+		_slot_rows.append({
+			"slot": slot,
+			"summary": summary,
+			"start": start_button,
+		})
+
+	var footer := _add_footer(column, PANEL_SLOTS)
+	var back_button := _make_button("뒤로", 110)
+	back_button.pressed.connect(show_play)
+	footer.add_child(back_button)
+
+
+func _build_settings_panel() -> void:
+	_settings_panel = SettingsPanelScript.new()
+	add_child(_settings_panel)
+	_settings_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings_panel.visible = false
+	_settings_panel.closed.connect(show_main)
+	_panels[PANEL_SETTINGS] = _settings_panel
 
 
 func _make_button(text_value: String, width: float) -> Button:
@@ -230,6 +402,22 @@ func _build_confirm() -> void:
 	buttons.add_child(cancel)
 
 
+func _on_play_pressed() -> void:
+	show_play()
+
+
+func _on_settings_pressed() -> void:
+	show_settings()
+
+
+func _on_quit_pressed() -> void:
+	get_tree().quit()
+
+
+func is_confirm_open() -> bool:
+	return _confirm_root != null and _confirm_root.visible
+
+
 func _continue_slot(slot: int) -> void:
 	if not GameState.continue_from_slot(slot):
 		refresh_slots()
@@ -274,10 +462,6 @@ func change_to_scene(path: String) -> void:
 	if not GameState.auto_change_scenes:
 		return
 	get_tree().change_scene_to_file(path)
-
-
-func _on_quit_pressed() -> void:
-	get_tree().quit()
 
 
 func _make_korean_font() -> Font:

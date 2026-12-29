@@ -7,6 +7,7 @@ const MiningEffectScript = preload("res://scripts/mining_effect.gd")
 const UIStyle = preload("res://scripts/ui_style.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const CraftingPanelScript = preload("res://scripts/crafting_panel.gd")
+const PauseMenuScript = preload("res://scripts/pause_menu.gd")
 const INTERACT_RANGE := Tuning.SHIP_INTERACT_RANGE
 const VISIBLE_ARC := 1.0
 
@@ -30,6 +31,7 @@ var data: PlanetData
 var _comet_travel := Vector2.ZERO
 
 var _phase := Phase.LANDING
+var _pause_menu
 var _landing_angle := 0.0
 var _focus_angle := 0.0
 var _contact_screen := Vector2.ZERO
@@ -76,7 +78,7 @@ var _pickup_duration := 1.0
 
 
 func _ready() -> void:
-	_touch_input_active = OS.has_feature("mobile")
+	_touch_input_active = GameState.touch_input_enabled()
 	GameState.player_in_ship = false
 	GameState.current_scene_kind = "planet"
 	data = GameState.landable_bodies[GameState.current_planet]
@@ -107,6 +109,7 @@ func _ready() -> void:
 	_build_status_hud()
 	_build_crafting_panel()
 	_build_mining_system()
+	_build_pause_menu()
 	if not GameState.rescue_requested.is_connected(_on_rescue_requested):
 		GameState.rescue_requested.connect(_on_rescue_requested)
 	resource_hud.panel_offset = Vector2(16, 242)
@@ -140,6 +143,15 @@ func _build_status_hud() -> void:
 	_status_hud.visible = false
 
 
+func _can_pause() -> bool:
+	return _phase != Phase.CHANGING
+
+
+func _build_pause_menu() -> void:
+	_pause_menu = PauseMenuScript.new()
+	add_child(_pause_menu)
+
+
 func _build_crafting_panel() -> void:
 	_crafting_layer = CanvasLayer.new()
 	_crafting_layer.layer = 8
@@ -161,12 +173,17 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_ESCAPE and _is_crafting_open():
 			_close_crafting()
 			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_ESCAPE and _can_pause():
+			_pause_menu.open()
+			get_viewport().set_input_as_handled()
 		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_8:
 			_craft_recipe(event.keycode - KEY_1)
 			get_viewport().set_input_as_handled()
 
 
 func _set_touch_input(value: bool) -> void:
+	if GameState.touch_mode != "auto":
+		return
 	if _touch_input_active == value:
 		return
 	_touch_input_active = value
@@ -184,6 +201,8 @@ func _apply_input_mode() -> void:
 		_interact_button.visible = _touch_input_active and exploring
 	if _craft_button != null:
 		_craft_button.visible = _touch_input_active and exploring and _can_craft_here()
+	if _pause_menu != null:
+		_pause_menu.set_pause_button_visible(_touch_input_active and _can_pause())
 
 
 func _build_resource_nodes() -> void:

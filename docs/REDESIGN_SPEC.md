@@ -536,6 +536,7 @@ Recipe:
 | **R4 저장 (완료)** | `save_system.gd`, 타이틀, 이어하기, 복원 순서 | `save_load_runner` 통과 + 기존 19개 스위트 회귀 없음 |
 | **R5 서사 (완료)** | 프롤로그 골격(빈 `LINES`·`PAST_LINES`), 엔딩 문구·엔진 정지, Past 삽입 지점, `flags.past_seen` | `prologue_runner` 통과 + 기존 20개 스위트 회귀 없음. 작성자 문구 삽입 시 재생 확인 |
 | **R6 정리 (완료)** | 레거시 은하·경계 경로 삭제, `story_state` 축소, README·테스트 정리 | 15개 스위트 통과, 사용하지 않는 파일 0, 미참조 Tuning 상수 0 |
+| **R7 메뉴 (완료)** | 타이틀 메인/플레이/슬롯/설정, 설정 파일, 일시정지(두 씬 공용) | `menu_runner` 통과 + 15개 스위트 회귀 없음. 설정은 재실행 후에도 유지 |
 
 각 단계는 이전 단계의 테스트를 깨지 않는다. `godot --headless` 스위트는 README에 명시된 목록을 갱신해 유지한다.
 
@@ -659,3 +660,17 @@ Recipe:
 - 갱신 테스트: `open_world_runner`·`procedural_voyage_runner`는 삭제된 경로를 `has_method()` 부재로 검증하고, `m8_1_camera_drive_runner`는 이야기 창·`Phase.WARP` 전제를 제거했다.
 
 실측: 15개 스위트 전부 통과. `scripts/` 68개 파일 모두 참조됨, Tuning 상수 미참조 0개. 은하 관련 코드 약 1,900줄(스크립트 5종 + 테스트 8종) 삭제.
+
+### R7 메뉴·설정·일시정지 (완료)
+
+적용:
+
+- `scripts/game_settings.gd`(신규): `user://edgeward_settings.json` 하나에 `assisted_mode`·`touch_mode`(auto/on/off)·`autosave`를 보관. `normalize()`가 기본값과 모르는 값을 정리하고, 파일이 없거나 깨져도 기본값으로 읽는다.
+- `scripts/settings_panel.gd`(신규): 타이틀과 일시정지가 함께 쓰는 설정 패널. 값을 누르면 즉시 적용·저장하고, `기본값`·`닫기`를 제공한다.
+- `scripts/pause_menu.gd`(신규): `CanvasLayer` + `PROCESS_MODE_ALWAYS`. `계속하기/설정/타이틀로/게임 종료`, 터치용 `일시정지` 버튼(HUD 오른쪽 계기 블록 아래 y 204~250). `타이틀로`는 저장 후 `GameState.return_to_title()`.
+- `scripts/title.gd`: 메인(`플레이/설정/종료`) → 플레이(`새로하기` + 저장된 슬롯의 `이어하기`) → 슬롯 선택(3개, 기록이 있으면 덮어쓰기 확인) → 설정 구조로 재구성. 숫자 1~3과 Esc 뒤로가기를 유지.
+- `scripts/game_state.gd`: `touch_mode`·`autosave_enabled`, `load_settings()`/`apply_settings()`/`settings_snapshot()`/`save_settings()`/`reset_settings()`, `touch_input_enabled()`, `return_to_title()`. 자동 저장 스위치는 `request_autosave()`·`_tick_autosave()`만 막고 `save_now()`는 그대로 둔다.
+- `scripts/space_scene.gd`·`scripts/planet_scene.gd`: 일시정지 메뉴 부착, Esc 우선순위(제작 패널 → 일시정지), 터치 조작 설정 반영(`GameState.touch_input_enabled()`, "auto"가 아니면 입력 장치에 따른 자동 전환을 멈춘다), 터치 시 일시정지 버튼 노출.
+- `tests/menu_runner.gd`(신규): 설정 파일 정규화·복구·순환, 설정 적용·저장·복원, 자동 저장 스위치, 타이틀 메뉴 구조와 플레이 분기, 설정 패널 동작, 일시정지 트리 정지·Esc·설정·타이틀 복귀, 두 씬의 Esc 일시정지와 제작 패널 우선 처리.
+
+실측: 16개 스위트 전부 통과(회귀 0). 설정 파일은 3개 키 JSON, 일시정지 중에도 Esc·버튼 동작, `타이틀로` 시 슬롯 파일 갱신 확인.

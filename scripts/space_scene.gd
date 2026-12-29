@@ -8,6 +8,7 @@ const NavGateLaneScript = preload("res://scripts/nav_gate_lane.gd")
 const EndingScreenScript = preload("res://scripts/ending_screen.gd")
 const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const CameraRigScript = preload("res://scripts/camera_rig.gd")
+const PauseMenuScript = preload("res://scripts/pause_menu.gd")
 const RETURN_GRACE := 2.0
 
 enum Phase {
@@ -89,13 +90,14 @@ var _return_start_ship := Vector2.ZERO
 var _return_end_ship := Vector2.ZERO
 var _return_starfield_start := Vector2.ZERO
 
+var _pause_menu
 var _result_root: Control
 var _result_title: Label
 var _result_detail: Label
 
 
 func _ready() -> void:
-	_touch_input_active = OS.has_feature("mobile")
+	_touch_input_active = GameState.touch_input_enabled()
 	GameState.player_in_ship = true
 	GameState.current_scene_kind = "space"
 	_build_planets()
@@ -109,6 +111,7 @@ func _ready() -> void:
 	_build_drive_button()
 	_build_crafting_panel()
 	_build_ending_screen()
+	_build_pause_menu()
 	_result_root.visible = false
 	resource_hud.visible = true
 	resource_hud.modulate.a = 1.0
@@ -153,6 +156,10 @@ func _input(event: InputEvent) -> void:
 				_close_crafting()
 				get_viewport().set_input_as_handled()
 				return
+			if _can_pause():
+				_pause_menu.open()
+				get_viewport().set_input_as_handled()
+				return
 		if event.is_action_pressed("mine"):
 			_try_docking()
 			get_viewport().set_input_as_handled()
@@ -165,6 +172,15 @@ func _input(event: InputEvent) -> void:
 		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_8:
 			_craft_recipe(event.keycode - KEY_1)
 			get_viewport().set_input_as_handled()
+
+
+func _build_pause_menu() -> void:
+	_pause_menu = PauseMenuScript.new()
+	add_child(_pause_menu)
+
+
+func _can_pause() -> bool:
+	return _phase == Phase.PLAYING or _phase == Phase.EARTH_LAUNCH
 
 
 func _build_ending_screen() -> void:
@@ -219,6 +235,8 @@ func _on_ending_whiteout() -> void:
 
 
 func _set_touch_input(value: bool) -> void:
+	if GameState.touch_mode != "auto":
+		return
 	if _touch_input_active == value:
 		return
 	_touch_input_active = value
@@ -236,6 +254,8 @@ func _apply_input_mode() -> void:
 	if _drive_button != null:
 		_drive_button.visible = _touch_input_active and playing and GameState.player_in_ship and GameState.drive_ready
 		_update_drive_button_text()
+	if _pause_menu != null:
+		_pause_menu.set_pause_button_visible(_touch_input_active and _can_pause())
 	# M8.2: 제작 패널·이야기 창이 열리면 뒤쪽 HUD·자원창을 숨겨
 	# "모달 뒤로 목표 문구가 삐져나오고 [F] 도킹이 그대로 보이는" 겹침을 없앤다.
 	# 전환 연출 중 가시성은 기존 코드가 관리하므로 PLAYING/이륙 상태에서만 건드린다.

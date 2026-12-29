@@ -285,14 +285,32 @@ func _test_title_slots() -> void:
 	await process_frame
 	title.set_process(false)
 
-	_check(title._slot_rows.size() == 3, "타이틀은 슬롯 3개를 그린다")
-	var filled_row: Dictionary = title._slot_rows[TEST_SLOT - 1]
-	_check(not filled_row["continue"].disabled, "저장된 슬롯은 이어하기가 열린다")
-	_check(filled_row["new"].text == "덮어쓰기", "저장된 슬롯의 새 게임은 덮어쓰기다")
-	_check(String(filled_row["summary"].text).contains("지식 3/8"), "요약에 지식 진척이 보인다")
-	_check(String(filled_row["summary"].text).contains("표면"), "요약에 장면 종류가 보인다")
-	_check(String(filled_row["summary"].text).contains("1,234"), "요약에 거리 표기")
+	_check(title.current_panel() == "main", "타이틀은 메인 메뉴에서 시작한다")
+	title.show_play()
+	_check(title.current_panel() == "play", "플레이 화면으로 전환된다")
+	_check(title.has_continue_rows(), "저장이 있으면 이어하기 목록이 나온다")
+	_check(title.continue_slots().has(TEST_SLOT), "저장된 슬롯이 이어하기 목록에 있다")
+	var filled_row: Dictionary = {}
+	for candidate in title._continue_rows:
+		if int(candidate["slot"]) == TEST_SLOT:
+			filled_row = candidate
+			break
+	_check(not filled_row.is_empty(), "테스트 슬롯의 이어하기 줄이 있다")
+	if not filled_row.is_empty():
+		_check(String(filled_row["summary"].text).contains("지식 3/8"), "요약에 지식 진척이 보인다")
+		_check(String(filled_row["summary"].text).contains("표면"), "요약에 장면 종류가 보인다")
+		_check(String(filled_row["summary"].text).contains("1,234"), "요약에 거리 표기")
 
+	title.show_slot_picker()
+	_check(title.current_panel() == "slots", "새로하기는 슬롯 선택 화면을 연다")
+	_check(title._slot_rows.size() == 3, "새 게임은 슬롯 3개를 보여준다")
+	var slot_row: Dictionary = title._slot_rows[TEST_SLOT - 1]
+	_check(slot_row["start"].text == "덮어쓰기", "기록이 있는 슬롯은 덮어쓰기다")
+	title._new_game_slot(TEST_SLOT)
+	_check(title.is_confirm_open(), "기록이 있는 슬롯은 덮어쓰기 확인을 띄운다")
+	title._close_confirm()
+
+	title.show_play()
 	title._continue_slot(TEST_SLOT)
 	_check(_gs.game_started, "이어하기는 게임을 시작 상태로 만든다")
 	_check(_gs.current_scene_kind == "planet", "이어하기는 저장된 장면 종류를 따른다")
@@ -300,9 +318,9 @@ func _test_title_slots() -> void:
 
 	SaveSystemScript.delete_slot(TEST_SLOT)
 	title.refresh_slots()
-	_check(filled_row["continue"].disabled, "기록을 지우면 이어하기가 잠긴다")
-	_check(filled_row["new"].text == "새 게임", "기록을 지우면 새 게임으로 돌아간다")
-	_check(String(filled_row["summary"].text).contains("빈 슬롯"), "빈 슬롯 표시")
+	title.show_play()
+	_check(not title.has_continue_rows(), "모든 기록을 지우면 이어하기 목록이 빈다")
+	_check(slot_row["start"].text == "시작", "기록이 없으면 시작 버튼으로 돌아간다")
 
 	title.queue_free()
 	await process_frame
