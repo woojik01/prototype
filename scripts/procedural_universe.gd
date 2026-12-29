@@ -13,6 +13,8 @@ const NAME_PREFIXES := ["아", "벨", "카", "드", "에", "프", "기", "노", 
 const NAME_SUFFIXES := ["론", "리아", "카이", "테", "미르", "온", "바", "엑스", "니", "울"]
 
 var used_seed := 0
+## R3: 장거리 스캐너를 만들면 활성 청크 반경이 한 겹 늘어 더 멀리 보인다.
+var active_radius := ACTIVE_RADIUS
 ## M8: 위기 자원 자동 생성은 기본으로 꺼져 있다. 접근성/테스트에서만 명시적으로 켠다.
 var assisted_mode := Tuning.ASSISTED_MODE_DEFAULT
 var bodies: Array = []
@@ -37,6 +39,7 @@ func initialize(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
 	else:
 		used_seed = seed_value
 	_rng.seed = used_seed
+	active_radius = ACTIVE_RADIUS
 	chunks_clear()
 	_create_starting_region()
 	for coord in _chunks.keys():
@@ -58,14 +61,23 @@ func chunks_clear() -> void:
 	_emergency_serial = 0
 
 
+## R3 장거리 스캐너. 청크 활성 반경을 늘려 옅게나마 더 먼 우주까지 보이게 한다.
+func set_scanner_bonus(enabled: bool) -> void:
+	active_radius = ACTIVE_RADIUS + (Tuning.SCANNER_ACTIVE_RADIUS_BONUS if enabled else 0)
+
+
+func active_radius_value() -> int:
+	return active_radius
+
+
 func update_exploration(player_position: Vector2, direction: Vector2, delta: float, needs: Dictionary = {}) -> Dictionary:
 	_emergency_cooldown = maxf(_emergency_cooldown - maxf(delta, 0.0), 0.0)
 	var forward := direction.normalized() if direction.length_squared() > 0.0001 else Vector2.ZERO
 	var focus := player_position + forward * FORWARD_LOOKAHEAD
 	var center := chunk_coord(focus)
 	var desired: Array[Vector2i] = []
-	for x in range(center.x - ACTIVE_RADIUS, center.x + ACTIVE_RADIUS + 1):
-		for y in range(center.y - ACTIVE_RADIUS, center.y + ACTIVE_RADIUS + 1):
+	for x in range(center.x - active_radius, center.x + active_radius + 1):
+		for y in range(center.y - active_radius, center.y + active_radius + 1):
 			desired.append(Vector2i(x, y))
 	desired.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
 		return chunk_center(a).distance_squared_to(focus) < chunk_center(b).distance_squared_to(focus)

@@ -135,18 +135,20 @@ func _test_high_speed_streaming() -> void:
 func _test_crafting_and_edge_state() -> void:
 	_gs.generate_procedural_universe(42)
 	_gs.reset_progress()
+	for index in 3:
+		_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "voyage:%d" % index)
 	_gs.gain_resource("exium", 1)
-	var failed: Dictionary = _gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
+	var failed: Dictionary = _gs.craft_recipe(Knowledge.drive_index())
 	_check(not bool(failed["success"]), "drive needs its own material only")
 	_check(String(failed["reason"]) == "재료 부족", "drive is limited by material, not by a prerequisite chain")
 	_check(not _gs.drive_ready, "failed drive craft preserves state")
 	_gs.gain_resource("exium", 1)
 	_check(_gs.story.stage == StoryStateScript.Stage.MATERIAL_FOUND, "exium discovery advances story")
-	var crafted: Dictionary = _gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
+	var crafted: Dictionary = _gs.craft_recipe(Knowledge.drive_index())
 	_check(bool(crafted["success"]), "drive crafting succeeds")
 	_check(_gs.drive_ready and _gs.get_resource_count("exium") == 0, "drive consumes exium")
 	_check(_gs.story.stage == StoryStateScript.Stage.DRIVE_READY, "drive readies boundary crossing")
-	_check(String(_gs.crafting_unavailable_reason(Tuning.DRIVE_RECIPE_INDEX)) == "이미 제작됨", "duplicate drive rejected")
+	_check(String(_gs.crafting_unavailable_reason(Knowledge.drive_index())) == "이미 제작됨", "duplicate drive rejected")
 	_check(_gs.begin_edge_crossing(), "edge crossing needs no gate quota")
 	_check(not _gs.begin_edge_crossing(), "edge crossing cannot repeat")
 	_gs.story.finish_ending()
@@ -199,8 +201,10 @@ func _test_prologue_launch_and_voyage_scene() -> void:
 		# 개방형: 해독기·아르고 조사 같은 선행 없이 신호를 그대로 회수한다.
 		_check(_gs.get_resource_count("exium") == 2, "signal yields exium without any prerequisite")
 		_check(not scene._is_story_open(), "collecting the signal needs no blocking dialog")
+	for index in 3:
+		_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "voyage_scene:%d" % index)
 	scene._open_crafting()
-	scene._craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
+	scene._craft_recipe(Knowledge.drive_index())
 	_check(_gs.drive_ready, "scene crafts boundary drive")
 	# M8.1: 제작만으로 자동 활성화되지 않고 플레이어 토글로 켠다.
 	_check(not _gs.drive_active, "drive craft does not auto-activate")

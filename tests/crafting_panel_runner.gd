@@ -41,7 +41,7 @@ func _test_cards(panel: Control) -> void:
 	_game_state.fuel = 89.0
 	_game_state.hull = 83.0
 	panel.refresh()
-	_check(panel._rows.size() == 4, "four recipe cards")
+	_check(panel._rows.size() == 8, "eight recipe slots")
 	for i in panel._rows.size():
 		_check(panel._rows[i].recipe_index == i, "card key badge index %d" % i)
 	for i in 3:
@@ -53,17 +53,27 @@ func _test_cards(panel: Control) -> void:
 	_check(absf(float(panel._rows[0]._data["after"]) - 100.0) < 0.001, "oxygen capped after value")
 	_check(absf(float(panel._rows[1]._data["actual"]) - 11.0) < 0.001, "fuel overflow actual recovery")
 	_check(absf(float(panel._rows[2]._data["after"]) - 95.0) < 0.001, "hull after value")
-	# 개방형: 어떤 레시피도 다른 레시피를 선행 조건으로 요구하지 않는다.
-	# 경계 드라이브는 엑시움 재료만 있으면 즉시 만들 수 있다.
-	_check(String(panel._rows[3]._data["reason"]) == "재료 부족", "drive card reports missing material only")
+	# 개방형 + 발견형: 미발견 레시피는 카드 자체가 없다.
+	var visible := 0
+	for row in panel._rows:
+		if row.visible:
+			visible += 1
+	_check(visible == 3, "only the maintenance recipes are visible at start (%d)" % visible)
+	var drive_index := Knowledge.drive_index()
+	_check(not panel._rows[drive_index].visible, "undiscovered drive card is not drawn")
+	_check(panel._objective_label.text.contains("지식"), "panel header shows the knowledge counter")
 	_check(not panel._objective_label.text.contains("다음 목표"), "panel header does not show a next objective")
 	_check(not panel._objective_label.text.contains("미충족"), "panel header does not show unmet prerequisites")
+	# 지식을 얻으면 카드가 나타나고, 재료만 있으면 바로 만들 수 있다.
+	for index in 3:
+		_game_state.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "panel:%d" % index)
 	_game_state.gain_resource("exium", 2)
 	panel.refresh()
-	_check(bool(panel._rows[3]._data["available"]), "drive unlocks with exium alone")
-	_check(bool(_game_state.craft_recipe(3)["success"]), "drive crafts without any prerequisite")
+	_check(panel._rows[drive_index].visible, "drive card appears after discovery")
+	_check(bool(panel._rows[drive_index]._data["available"]), "discovered drive becomes craftable")
+	_check(bool(_game_state.craft_recipe(drive_index)["success"]), "drive crafts after discovery")
 	panel.refresh()
-	_check(String(panel._rows[3]._data["reason"]) == "이미 제작됨", "drive cannot be built twice")
+	_check(String(panel._rows[drive_index]._data["reason"]) == "이미 제작됨", "drive cannot be built twice")
 	_check(panel._objective_label.text.contains("드라이브"), "panel header shows the drive state")
 
 

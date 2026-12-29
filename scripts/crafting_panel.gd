@@ -55,12 +55,12 @@ func _build() -> void:
 	panel.add_child(box)
 	var title := UIStyle.make_label("제작", _font, 22)
 	box.add_child(title)
-	# M8: 지금 무엇이 막고 있는지 패널 안에서 바로 보여준다.
+	# R3: 목표를 지시하지 않는다. 지금까지 모은 지식의 개수만 보여준다.
 	_objective_label = UIStyle.make_label("", _font, 15)
 	_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_objective_label.custom_minimum_size = Vector2(760, 0)
 	box.add_child(_objective_label)
-	for i in Tuning.CRAFTING_RECIPES.size():
+	for i in Knowledge.RECIPES.size():
 		var row := CraftingCardScript.new()
 		box.add_child(row)
 		row.configure(i, _font)
@@ -108,7 +108,11 @@ func refresh() -> void:
 		_objective_label.text = _objective_text()
 		_objective_label.add_theme_color_override("font_color", UIStyle.MUTED_TEXT)
 	for i in _rows.size():
-		var recipe: Dictionary = Tuning.CRAFTING_RECIPES[i]
+		var recipe: Dictionary = Knowledge.RECIPES[i]
+		# 미발견 레시피는 목록에 그리지 않는다(잠긴 카드로 존재를 노출하지 않는다).
+		_rows[i].visible = GameState.knowledge.known(String(recipe["id"]))
+		if not _rows[i].visible:
+			continue
 		var resource_id := String(recipe["resource_id"])
 		var resource_amount := int(recipe["resource_amount"])
 		var resource_count := GameState.get_resource_count(resource_id)
@@ -142,11 +146,12 @@ func refresh() -> void:
 		})
 
 
-## 제작 패널 상단에는 목표를 지시하지 않는다. 드라이브 가동 상태만 사실대로 보여준다.
+## 제작 패널 상단에는 목표를 지시하지 않는다. 지식 개수와 드라이브 상태만 사실대로 보여준다.
 func _objective_text() -> String:
+	var summary := GameState.knowledge_summary_text()
 	if GameState.drive_ready:
-		return "드라이브 상태 · %s" % GameState.drive_status_text()
-	return "정비 · 재료가 모이면 바로 제작할 수 있습니다"
+		return "%s · 드라이브 %s" % [summary, GameState.drive_status_text()]
+	return summary
 
 
 func _stat_color(stat_id: String) -> Color:

@@ -19,6 +19,7 @@ const GalaxyGeneratorScript = preload("res://scripts/galaxy_generator.gd")
 const StoryStateScript = preload("res://scripts/story_state.gd")
 const ProceduralUniverseScript = preload("res://scripts/procedural_universe.gd")
 const TelemetryScript = preload("res://scripts/telemetry.gd")
+const KnowledgeScript = preload("res://scripts/knowledge.gd")
 
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
 const PLANET_SCENE_PATH := "res://scenes/planet_scene.tscn"
@@ -54,6 +55,14 @@ var procedural_mode := true
 var prologue_seen := false
 var earth_launch_pending := false
 var drive_ready := false
+var drive_upgrade_1 := false
+var drive_upgrade_2 := false
+## R3: 지식(해금)과 보유(제작 완료)는 다르다. 재료를 써서 만든 뒤에 효과가 붙는다.
+var has_signal_amplifier := false
+var has_long_scanner := false
+var knowledge = KnowledgeScript.new()
+## R3: 조사한 표면 랜드마크("planet_id:index"). 같은 곳을 다시 조사해도 조각이 늘지 않는다.
+var investigated_landmarks: Dictionary = {}
 ## M8.1: 제작 여부(drive_ready)와 현재 가동 여부(drive_active)를 분리한다.
 ## 제작 직후에도 자동으로 켜지지 않고, 플레이어가 Q 키/모바일 버튼으로 토글한다.
 var drive_active := false
@@ -504,6 +513,12 @@ func reset_progress() -> void:
 	prologue_seen = false
 	earth_launch_pending = false
 	drive_ready = false
+	drive_upgrade_1 = false
+	drive_upgrade_2 = false
+	has_signal_amplifier = false
+	has_long_scanner = false
+	knowledge.reset()
+	investigated_landmarks.clear()
 	drive_active = false
 	distance_from_earth = 0.0
 	max_distance_from_earth = 0.0
@@ -609,6 +624,14 @@ func get_stat_value(stat_id: String) -> float:
 			return hull
 		"drive":
 			return 1.0 if drive_ready else 0.0
+		"signal_amplifier":
+			return 1.0 if has_signal_amplifier else 0.0
+		"long_scanner":
+			return 1.0 if has_long_scanner else 0.0
+		"drive_upgrade_1":
+			return 1.0 if drive_upgrade_1 else 0.0
+		"drive_upgrade_2":
+			return 1.0 if drive_upgrade_2 else 0.0
 		_:
 			return 0.0
 
@@ -622,6 +645,14 @@ func get_stat_max(stat_id: String) -> float:
 		"hull":
 			return ShipScript.MAX_HULL
 		"drive":
+			return 1.0
+		"signal_amplifier":
+			return 1.0
+		"long_scanner":
+			return 1.0
+		"drive_upgrade_1":
+			return 1.0
+		"drive_upgrade_2":
 			return 1.0
 		_:
 			return 0.0
@@ -688,27 +719,34 @@ func can_open_crafting(distance_to_ship: float) -> bool:
 	return player_in_ship or distance_to_ship <= Tuning.SHIP_INTERACT_RANGE
 
 
+## R3: 미발견 레시피는 목록에 노출되지 않는다. 직접 호출되면 "지식 부족"으로 막는다.
 func crafting_unavailable_reason(recipe_index: int) -> String:
-	if recipe_index < 0 or recipe_index >= Tuning.CRAFTING_RECIPES.size():
+	if recipe_index < 0 or recipe_index >= KnowledgeScript.RECIPES.size():
 		return "제작할 수 없음"
-	var recipe: Dictionary = Tuning.CRAFTING_RECIPES[recipe_index]
+	var recipe: Dictionary = KnowledgeScript.RECIPES[recipe_index]
+	if not knowledge.known(String(recipe["id"])):
+		return "지식 부족"
 	var stat_id := String(recipe["stat"])
 	var resource_id := String(recipe["resource_id"])
 	var resource_amount := int(recipe["resource_amount"])
-	if stat_id == "drive" and drive_ready:
-		return "이미 제작됨"
+	if get_stat_value(stat_id) >= get_stat_max(stat_id) - 0.001:
+		# 한 번만 만드는 장비는 "이미 제작됨", 회복 게이지는 "가득 참"으로 구분한다.
+		return "이미 제작됨" if is_one_shot_stat(stat_id) else "게이지 가득 참"
 	if get_resource_count(resource_id) < resource_amount:
 		return "재료 부족"
-	if get_stat_value(stat_id) >= get_stat_max(stat_id) - 0.001:
-		return "게이지 가득 참"
 	return ""
+
+
+## 반복 생산이 아니라 한 번만 만드는 장비인지.
+func is_one_shot_stat(stat_id: String) -> bool:
+	return stat_id in ["drive", "signal_amplifier", "long_scanner", "drive_upgrade_1", "drive_upgrade_2"]
 
 
 func craft_recipe(recipe_index: int) -> Dictionary:
 	var reason := crafting_unavailable_reason(recipe_index)
 	if not reason.is_empty():
 		return {"success": false, "reason": reason}
-	var recipe: Dictionary = Tuning.CRAFTING_RECIPES[recipe_index]
+	var recipe: Dictionary = KnowledgeScript.RECIPES[recipe_index]
 	var resource_id := String(recipe["resource_id"])
 	var resource_amount := int(recipe["resource_amount"])
 	resource_counts[resource_id] = get_resource_count(resource_id) - resource_amount
@@ -723,6 +761,23 @@ func craft_recipe(recipe_index: int) -> Dictionary:
 			restored = 1.0
 			stats_changed.emit()
 			telemetry_event("drive_crafted")
+		"signal_amplifier":
+			has_signal_amplifier = true
+			restored = 1.0
+			stats_changed.emit()
+		"long_scanner":
+			has_long_scanner = true
+			procedural.set_scanner_bonus(true)
+			restored = 1.0
+			stats_changed.emit()
+		"drive_upgrade_1":
+			drive_upgrade_1 = true
+			restored = 1.0
+			stats_changed.emit()
+		"drive_upgrade_2":
+			drive_upgrade_2 = true
+			restored = 1.0
+			stats_changed.emit()
 		_:
 			restored = restore_stat(stat_id, float(recipe["restore"]))
 	on_crafted(recipe_index)
@@ -730,6 +785,78 @@ func craft_recipe(recipe_index: int) -> Dictionary:
 	resource_counts_changed.emit()
 	craft_completed.emit(recipe_index, feedback)
 	return {"success": true, "feedback": feedback, "restored": restored}
+
+
+# --- R3 지식·발견 -------------------------------------------------------
+
+## 신호 증폭기 보유 여부. 엑시움 신호 도킹 판정 반경을 넓힌다.
+func signal_amplifier_ready() -> bool:
+	return has_signal_amplifier
+
+
+func long_scanner_ready() -> bool:
+	return has_long_scanner
+
+
+## 드라이브 최고 속도. 개량 단계가 더해진다.
+func drive_speed_cap() -> float:
+	var cap := Tuning.DRIVE_SPEED_CAP
+	if drive_upgrade_1:
+		cap += Tuning.DRIVE_MK2_SPEED_BONUS
+	if drive_upgrade_2:
+		cap += Tuning.DRIVE_MK3_SPEED_BONUS
+	return cap
+
+
+func drive_fuel_burn() -> float:
+	var burn := Tuning.DRIVE_FUEL_BURN_RATE
+	if drive_upgrade_1:
+		burn *= Tuning.DRIVE_MK2_FUEL_SCALE
+	return burn
+
+
+## 경계 조향 이상 상쇄 비율 0..1. 개량 II가 절반을 상쇄한다.
+func turn_anomaly_relief() -> float:
+	return Tuning.DRIVE_MK3_TURN_RELIEF if drive_upgrade_2 else 0.0
+
+
+## 조각 획득. source_kind: derelict / cluster / signal / landmark.
+## 반환: {"recipe_id", "fragment_id", "added"} 또는 빈 사전.
+func acquire_fragment(source_kind: String, source_id: String) -> Dictionary:
+	var result := knowledge.collect(source_kind, source_id, universe_seed)
+	if result.is_empty():
+		return result
+	if bool(result["added"]):
+		var recipe_id := String(result["recipe_id"])
+		var entry := KnowledgeScript.recipe(recipe_id)
+		telemetry_event("knowledge_fragment", {
+			"source": source_kind,
+			"source_id": source_id,
+			"recipe": recipe_id,
+			"known": knowledge.known(recipe_id),
+		})
+		core_loop_changed.emit()
+		if knowledge.known(recipe_id) and not entry.is_empty():
+			craft_completed.emit(-1, "지식 해금 · %s" % String(entry["display_name"]))
+	return result
+
+
+func landmark_investigated(key: String) -> bool:
+	return investigated_landmarks.has(key)
+
+
+## 표면 랜드마크 조사. 처음 조사하는 곳이면 지식 조각을 얻는다.
+func investigate_landmark(planet_id: String, landmark_index: int) -> Dictionary:
+	var key := "%s:%d" % [planet_id, landmark_index]
+	if investigated_landmarks.has(key):
+		return {"first": false, "fragment": {}}
+	investigated_landmarks[key] = true
+	var fragment := acquire_fragment(KnowledgeScript.SOURCE_LANDMARK, key)
+	return {"first": true, "fragment": fragment}
+
+
+func knowledge_summary_text() -> String:
+	return knowledge.summary_text()
 
 
 func request_planet_scene() -> void:

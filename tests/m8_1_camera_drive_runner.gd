@@ -93,8 +93,10 @@ func _press_q(scene: Node, echo: bool = false) -> void:
 
 ## 엑시움 재료만 모아 경계 드라이브를 제작한다(선행 체인 없음).
 func _prepare_drive_crafted() -> void:
+	for index in 3:
+		_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "camera:%d" % index)
 	_gs.gain_resource("exium", 2, "signal")
-	_gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
+	_gs.craft_recipe(Knowledge.drive_index())
 
 
 # ---------------------------------------------------------------- 1, 2, 3) 토글 기본

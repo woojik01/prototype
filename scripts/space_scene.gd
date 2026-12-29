@@ -201,7 +201,7 @@ func _input(event: InputEvent) -> void:
 		elif event.is_action_pressed("toggle_drive"):
 			_toggle_drive()
 			get_viewport().set_input_as_handled()
-		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_5:
+		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_8:
 			_craft_recipe(event.keycode - KEY_1)
 			get_viewport().set_input_as_handled()
 
@@ -643,9 +643,10 @@ func _craft_recipe(recipe_index: int) -> void:
 func _apply_drive_state() -> void:
 	# M8.1: 제작 여부가 아니라 현재 가동 여부(drive_active)가 비행 성능을 결정한다.
 	var active := GameState.drive_active
-	ship.speed_cap = Tuning.DRIVE_SPEED_CAP if active else Tuning.SOFT_SPEED_CAP
+	# R3: 드라이브 개량 단계가 최고 속도·연료 소모를 바꾼다.
+	ship.speed_cap = GameState.drive_speed_cap() if active else Tuning.SOFT_SPEED_CAP
 	ship.thrust_acceleration = Tuning.DRIVE_THRUST_ACCEL if active else Tuning.THRUST_ACCEL
-	ship.fuel_burn_rate = Tuning.DRIVE_FUEL_BURN_RATE if active else Tuning.FUEL_BURN_RATE
+	ship.fuel_burn_rate = GameState.drive_fuel_burn() if active else Tuning.FUEL_BURN_RATE
 	if not active:
 		ship.cap_pull_rate = Tuning.SOFT_CAP_PULL
 
@@ -795,7 +796,7 @@ func _physics_process(delta: float) -> void:
 	# R2 환경 단서: 경계 지역에서는 위치만으로 결정되는 중력 이상이 걸리고
 	# 조향 관성이 느려진다. 거리 d < 60,000에서는 둘 다 정확히 평범한 값이다.
 	ship.apply_acceleration(CosmicField.gravity_at(ship.position, GameState.universe_seed), delta)
-	ship.turn_rate_scale = CosmicField.turn_scale(GameState.distance_from_earth)
+	ship.turn_rate_scale = lerpf(1.0, CosmicField.turn_scale(GameState.distance_from_earth), 1.0 - GameState.turn_anomaly_relief())
 	var previous_position := ship.position
 	# M8.1: 고속에서 드라이브 OFF로 전환한 구간은 완만한 감속률을 적용해
 	# 일반 속도 범위로 자연스럽게 돌아오게 한다(순간이동·즉사 충돌 방지).
@@ -1099,7 +1100,11 @@ func _try_docking() -> void:
 	if target == null:
 		return
 	var distance := ship.position.distance_to(target.position)
-	if distance > target.data.radius + Tuning.DOCKING_RANGE:
+	# R3: 신호 증폭기가 있으면 엑시움 신호를 더 멀리서 붙잡는다.
+	var dock_range := Tuning.DOCKING_RANGE
+	if String(target.data.body_type) == "exotic_matter" and GameState.signal_amplifier_ready():
+		dock_range *= Tuning.SIGNAL_AMPLIFIER_RANGE_SCALE
+	if distance > target.data.radius + dock_range:
 		hud.show_notice("도킹 범위 안으로 접근하세요")
 		return
 	if ship.velocity.length() > Tuning.DOCKING_MAX_SPEED:
@@ -1121,7 +1126,11 @@ func _try_docking() -> void:
 		target.data.reward_claimed = true
 		target.queue_redraw()
 		GameState.telemetry_event("derelict_interaction", {"target": String(target.data.id), "kind": "salvage"})
-		hud.show_notice("보상 획득: 자원 +2 · 선체 +10")
+		var fragment := GameState.acquire_fragment(Knowledge.SOURCE_DERELICT, String(target.data.id))
+		if bool(fragment.get("added", false)):
+			hud.show_notice("보상 획득: 자원 +2 · 선체 +10 · 데이터 조각")
+		else:
+			hud.show_notice("보상 획득: 자원 +2 · 선체 +10")
 	else:
 		hud.show_notice("이미 보상을 획득한 폐우주선입니다")
 	ship.velocity = Vector2.ZERO
@@ -1143,7 +1152,11 @@ func _collect_resource_body(target: Node) -> void:
 	target.queue_redraw()
 	if resource_id == ResourceCatalogScript.EXIUM:
 		GameState.telemetry_event("exium_acquired", {"amount": amount, "source": String(target.data.id)})
-		hud.show_notice("엑시움 +%d" % amount)
+		var fragment := GameState.acquire_fragment(Knowledge.SOURCE_SIGNAL, String(target.data.id))
+		if bool(fragment.get("added", false)):
+			hud.show_notice("엑시움 +%d · 신호에서 데이터 조각" % amount)
+		else:
+			hud.show_notice("엑시움 +%d" % amount)
 	else:
 		hud.show_notice("%s +%d" % [ResourceCatalogScript.display_name(resource_id), amount])
 
@@ -1176,10 +1189,32 @@ func _try_story_docking(target: Node) -> void:
 			pass
 
 
+## R3 발견 경로: 성단·성운에 가까이 가면 관측 기록이 남고 지식 조각을 얻는다.
+## 충돌·도킹 없이 지나가도 된다(관측은 접촉이 아니다).
+func _check_observation() -> void:
+	if not GameState.procedural_mode:
+		return
+	for node in _body_nodes:
+		var body_type := String(node.data.body_type)
+		if body_type != "cluster" and body_type != "nebula":
+			continue
+		if node.data.reward_claimed:
+			continue
+		if ship.position.distance_to(node.position) > float(node.data.radius) + 40.0:
+			continue
+		node.data.reward_claimed = true
+		var fragment := GameState.acquire_fragment(Knowledge.SOURCE_CLUSTER, String(node.data.id))
+		if bool(fragment.get("added", false)):
+			hud.show_notice("관측 기록 · 데이터 조각")
+		else:
+			hud.show_notice("관측 기록")
+
+
 func _update_environment(delta: float = 0.5) -> void:
 	# R2 환경 단서: 배경 별 밀도가 실제 천체 밀도와 같은 함수를 따른다.
 	if starfield != null:
 		starfield.set_star_density(CosmicField.star_density(GameState.distance_from_earth))
+	_check_observation()
 	var was_inside := _nebula_active
 	var inside_nebula := false
 	for node in _body_nodes:
@@ -1667,8 +1702,8 @@ func restart() -> void:
 		_show_intro_if_needed()
 
 
-## M8.2: 사망 원인 문구를 실제 원인과 일치시킨다. 기존에는 소행성 충돌·고속 표면
-## 충돌·관문 이탈 누적도 모두 "착륙 충격"으로 표시돼 상태와 문구가 어긋났다.
+## 사망 원인 문구를 실제 원인과 일치시킨다(소행성 충돌·고속 표면 충돌·착륙 충격).
+## R1부터 관문 이탈은 사망 원인이 아니다(연료 손실만).
 func _show_game_over(cause: String, detail: String) -> void:
 	GameState.telemetry_event("game_over", {"cause": cause})
 	_result_title.text = "게임 오버"

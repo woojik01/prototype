@@ -8,14 +8,18 @@ const OXYGEN_START := 100.0
 const OXYGEN_DRAIN_RATE := 0.6
 const OXYGEN_LOW_THRESHOLD := 30.0
 const OXYGEN_EMERGENCY := 25.0
-const CRAFTING_RECIPES := [
-	{"stat": "oxygen", "stat_label": "산소", "resource_id": "ice", "resource_amount": 1, "restore": 40.0, "feedback": "산소 +40"},
-	{"stat": "fuel", "stat_label": "연료", "resource_id": "methane", "resource_amount": 1, "restore": 15.0, "feedback": "연료 +15"},
-	{"stat": "hull", "stat_label": "선체", "resource_id": "iron_ore", "resource_amount": 1, "restore": 12.0, "feedback": "선체 +12"},
-	{"stat": "drive", "stat_label": "경계 드라이브", "resource_id": "exium", "resource_amount": 2, "restore": 1.0, "feedback": "경계 드라이브 제작 완료 · Q 키(모바일: 드라이브 버튼)로 켜기"},
-]
-# 개방형 루프: 어떤 레시피도 다른 레시피의 선행 조건이 아니다.
-const DRIVE_RECIPE_INDEX := 3
+# R3: 레시피 정의와 지식 상태는 scripts/knowledge.gd가 소유한다.
+# 개방형 루프: 어떤 제작도 다른 제작을 선행 조건으로 요구하지 않는다.
+
+# 드라이브 개량 효과(R3).
+const DRIVE_MK2_SPEED_BONUS := 800.0
+const DRIVE_MK2_FUEL_SCALE := 0.8
+const DRIVE_MK3_SPEED_BONUS := 1200.0
+const DRIVE_MK3_TURN_RELIEF := 0.5
+# 신호 증폭기: 엑시움 신호 도킹 판정 반경 배율.
+const SIGNAL_AMPLIFIER_RANGE_SCALE := 2.2
+# 장거리 스캐너: 활성 청크 반경 보너스(1 -> 2면 3x3이 5x5가 된다).
+const SCANNER_ACTIVE_RADIUS_BONUS := 1
 const MAX_TURN_SPEED := PI
 const THRUST_ACCEL := 160.0
 const SOFT_SPEED_CAP := 460.0

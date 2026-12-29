@@ -69,6 +69,8 @@ var _mining_button_pressed := false
 var _mining_input := 0.0
 var _jump_button_requested := false
 var _pickup_label: Label
+## 조사 가능 거리(호 길이). 이 밖에서는 조사 프롬프트가 뜨지 않는다.
+const LANDMARK_INVESTIGATE_ARC := 170.0
 var _pickup_time := 0.0
 var _pickup_duration := 1.0
 
@@ -147,7 +149,7 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_ESCAPE and _is_crafting_open():
 			_close_crafting()
 			get_viewport().set_input_as_handled()
-		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_5:
+		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_8:
 			_craft_recipe(event.keycode - KEY_1)
 			get_viewport().set_input_as_handled()
 
@@ -342,6 +344,9 @@ func _physics_process(delta: float) -> void:
 	if jump_pressed:
 		astronaut.request_jump()
 	astronaut.move_axis = move_axis
+	# R3: 채굴 대상이 없을 때 F를 짧게 누르면 표면 랜드마크를 조사한다.
+	if Input.is_action_just_pressed("mine") and _mining_controller.current_node == null:
+		_try_investigate_landmark()
 	_mining_input = 1.0 if Input.is_action_pressed("mine") or _mining_button_pressed else 0.0
 	_mining_controller.update_mining(delta, _mining_input, move_axis, jump_pressed, astronaut.on_floor)
 
@@ -432,6 +437,39 @@ func _update_notice(delta: float) -> void:
 	_notice_label.modulate.a = clampf(_notice_time * 2.0, 0.0, 1.0)
 
 
+## 현재 서 있는 곳에서 가장 가까운, 아직 조사하지 않은 랜드마크.
+func _nearest_landmark() -> Dictionary:
+	var best := {}
+	var best_arc := LANDMARK_INVESTIGATE_ARC
+	for index in data.landmarks.size():
+		var landmark: Dictionary = data.landmarks[index]
+		var key := "%s:%d" % [String(data.id), index]
+		if GameState.landmark_investigated(key):
+			continue
+		var delta: float = data.angle_delta(astronaut.theta, float(landmark["angle"]))
+		var arc := absf(delta) * Tuning.PLANET_SURFACE_RADIUS
+		if arc < best_arc:
+			best_arc = arc
+			best = {"index": index, "kind": String(landmark["kind"]), "key": key}
+	return best
+
+
+## R3 발견 경로: 표면 랜드마크 조사. 처음 조사하는 곳만 지식 조각을 준다.
+func _try_investigate_landmark() -> void:
+	if _phase != Phase.EXPLORE or not astronaut.on_floor:
+		return
+	var landmark := _nearest_landmark()
+	if landmark.is_empty():
+		return
+	var result := GameState.investigate_landmark(String(data.id), int(landmark["index"]))
+	var fragment: Dictionary = result.get("fragment", {})
+	if bool(fragment.get("added", false)):
+		_show_notice("조사 완료 · 데이터 조각 확보")
+	else:
+		_show_notice("조사 완료")
+	_update_prompt()
+
+
 func _update_prompt() -> void:
 	if _prompt == null or _mining_button == null or _prompt_panel == null:
 		return
@@ -447,9 +485,13 @@ func _update_prompt() -> void:
 	var can_mine := node != null and not node.is_depleted() and astronaut.on_floor
 	var can_takeoff := astronaut.position.distance_to(ship.position) <= INTERACT_RANGE
 	var can_craft := _can_craft_here()
+	var landmark := _nearest_landmark()
+	var can_investigate := not landmark.is_empty() and not can_mine and astronaut.on_floor
 	var lines: Array[String] = []
 	if can_mine:
 		lines.append("[채굴] 길게 누르기" if _is_touch_layout() else "[F] 길게 눌러 채굴")
+	elif can_investigate:
+		lines.append("[조사]" if _is_touch_layout() else "[F] 조사")
 	if can_takeoff:
 		lines.append("[이륙]" if _is_touch_layout() else "[E] 이륙")
 	if can_craft:
@@ -924,6 +966,8 @@ func _on_jump_pressed() -> void:
 func _on_mining_button_down() -> void:
 	if not _is_crafting_open():
 		_mining_button_pressed = true
+		if _mining_controller.current_node == null:
+			_try_investigate_landmark()
 
 
 func _on_mining_button_up() -> void:

@@ -63,6 +63,11 @@ func _free_scene(scene: Node) -> void:
 	await process_frame
 
 
+func _unlock_drive() -> void:
+	for index in 3:
+		_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "open_world:%d" % index)
+
+
 func _find_body(scene: Node, body_id: String):
 	for node in scene._body_nodes:
 		if String(node.data.id) == body_id:
@@ -78,14 +83,19 @@ func _source(path: String) -> String:
 func _test_no_prerequisites() -> void:
 	_gs.generate_procedural_universe(4242)
 	_gs.reset_progress()
-	_check(Tuning.CRAFTING_RECIPES.size() == 4, "레시피는 정비 3종 + 경계 드라이브 4종이다")
-	for recipe in Tuning.CRAFTING_RECIPES:
+	_check(Knowledge.RECIPES.size() == 8, "레시피는 정비 3종 + 발견 5종, 모두 8종이다")
+	for recipe in Knowledge.RECIPES:
 		_check(String(recipe["stat"]) != "decoder", "신호 해독기 레시피가 제거되었다")
-	var blocked: String = _gs.crafting_unavailable_reason(Tuning.DRIVE_RECIPE_INDEX)
-	_check(blocked == "재료 부족", "드라이브는 재료로만 막힌다 (사유: %s)" % blocked)
+	var drive_index := Knowledge.drive_index()
+	var blocked: String = _gs.crafting_unavailable_reason(drive_index)
+	# 어떤 제작도 다른 제작을 선행 조건으로 요구하지 않는다. 드라이브를 막는 것은
+	# 오직 "아직 모른다"는 지식과 재료뿐이다.
+	_check(blocked == "지식 부족", "드라이브는 지식으로만 막힌다 (사유: %s)" % blocked)
 	_gs.gain_resource("exium", 2, "signal")
-	_check(_gs.crafting_unavailable_reason(Tuning.DRIVE_RECIPE_INDEX) == "", "엑시움만 있으면 드라이브를 만들 수 있다")
-	var crafted: Dictionary = _gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
+	_check(_gs.crafting_unavailable_reason(drive_index) == "지식 부족", "재료가 있어도 모르면 못 만든다")
+	_unlock_drive()
+	_check(_gs.crafting_unavailable_reason(drive_index) == "", "지식과 재료가 모두 있으면 만들 수 있다")
+	var crafted: Dictionary = _gs.craft_recipe(drive_index)
 	_check(bool(crafted["success"]), "드라이브 제작이 성공한다")
 	_check(_gs.drive_ready, "드라이브가 준비 상태가 된다")
 	# 정비 3종도 어떤 잠금도 없다.
@@ -106,7 +116,8 @@ func _test_edge_without_gates() -> void:
 	_gs.generate_procedural_universe(4242)
 	_gs.reset_progress()
 	_gs.gain_resource("exium", 2, "signal")
-	_gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
+	_unlock_drive()
+	_gs.craft_recipe(Knowledge.drive_index())
 	_check(_gs.nav_gates_cleared == 0, "관문 통과 기록이 없다")
 	_check(_gs.begin_edge_crossing(), "관문 통과 없이도 경계를 넘을 수 있다")
 
@@ -141,12 +152,13 @@ func _test_gate_miss_is_gentle() -> void:
 	_gs.reset_progress()
 	var scene = await _make_space_scene()
 	_gs.gain_resource("exium", 2, "signal")
-	_gs.craft_recipe(Tuning.DRIVE_RECIPE_INDEX)
+	_unlock_drive()
+	_gs.craft_recipe(Knowledge.drive_index())
 	scene._toggle_drive()
 	_check(_gs.drive_active, "드라이브가 켜졌다")
 	scene.ship.velocity = Vector2.RIGHT * (Tuning.DRIVE_CRUISE_SPEED + 100.0)
 	# 첫 호출로 관문 항로를 시작한다.
-	scene._update_high_speed(scene.ship.position, scene.ship.position)
+	scene._update_high_speed(scene.ship.position, 0.016)
 	_check(scene._gate_lane.begun, "고속 항해에서 관문 항로가 시작된다")
 	var direction: Vector2 = scene._gate_lane.lane_direction()
 	var lateral: Vector2 = Vector2(-direction.y, direction.x)
@@ -158,12 +170,12 @@ func _test_gate_miss_is_gentle() -> void:
 	scene.ship.position = current
 	var hull_before: float = scene.ship.hull
 	var fuel_before: float = scene.ship.fuel
-	scene._update_high_speed(previous, current)
+	scene._update_high_speed(previous, 0.016)
 	_check(is_equal_approx(scene.ship.hull, hull_before), "관문 이탈로 선체가 손상되지 않는다 (선체 %.1f)" % scene.ship.hull)
 	_check(is_equal_approx(scene.ship.fuel, fuel_before - Tuning.NAV_GATE_MISS_FUEL), "관문 이탈은 연료만 3 소모한다")
 	_check(scene._phase != scene.Phase.GAME_OVER, "관문 이탈로 게임 오버가 되지 않는다")
 	_check(_gs.nav_gates_missed == 1, "이탈 횟수는 통계로만 남는다")
-	_check(_source("res://scripts/space_scene.gd").find("관문 이탈 누적") == -1, "관문 이탈 사망 문구가 삭제되었다")
+	_check(_source("res://scripts/space_scene.gd").find('_show_game_over("관문') == -1, "관문 이탈 사망 처리가 삭제되었다")
 	await _free_scene(scene)
 
 
