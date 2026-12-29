@@ -164,23 +164,38 @@ func _generate_chunk(coord: Vector2i) -> void:
 	rng.seed = chunk_seed(used_seed, coord)
 	var center := chunk_center(coord)
 	var prefix := "%d_%d" % [coord.x, coord.y]
+	# R2 환경 단서: 청크 내용물의 확률표가 지구 거리의 별 밀도를 따라간다.
+	# 좌표 -> 밀도 -> 내용이 모두 결정론적이므로 같은 시드·좌표는 항상 같다.
+	var density := CosmicField.star_density(center.length())
 	var roll := rng.randf()
-	if roll < 0.20:
-		_generate_star_system(coord, center, prefix, rng)
-	elif roll < 0.32:
-		_generate_cluster(coord, center, prefix, rng)
-	elif roll < 0.46:
-		_generate_nebula_field(coord, center, prefix, rng)
-	elif roll < 0.64:
-		_generate_meteor_field(coord, center, prefix, rng)
-	elif roll < 0.78:
-		_generate_rogue_planets(coord, center, prefix, rng)
-	elif roll < 0.90:
-		_generate_derelict_field(coord, center, prefix, rng)
-	else:
-		_generate_empty_region(coord, center, prefix, rng)
-	if rng.randf() < 0.24:
+	match _pick_chunk_kind(roll, density):
+		"star_system":
+			_generate_star_system(coord, center, prefix, rng)
+		"cluster":
+			_generate_cluster(coord, center, prefix, rng)
+		"nebula":
+			_generate_nebula_field(coord, center, prefix, rng)
+		"meteor":
+			_generate_meteor_field(coord, center, prefix, rng)
+		"rogue":
+			_generate_rogue_planets(coord, center, prefix, rng)
+		"derelict":
+			_generate_derelict_field(coord, center, prefix, rng)
+		_:
+			_generate_empty_region(coord, center, prefix, rng, density)
+	if rng.randf() < CosmicField.exium_chance(density):
 		_store_body(_make_exotic("%s_exium" % prefix, _random_position(center, 260.0, rng), rng.randi(), false))
+
+
+## 가중치 누적 분포로 청크 종류를 고른다. 순서를 고정해 결정성을 유지한다.
+func _pick_chunk_kind(roll: float, density: float) -> String:
+	var weights := CosmicField.chunk_weights(density)
+	var accumulated := 0.0
+	for kind in ["star_system", "cluster", "nebula", "meteor", "rogue", "derelict", "empty"]:
+		accumulated += float(weights[kind])
+		if roll < accumulated:
+			return String(kind)
+	return "empty"
 
 
 func _generate_star_system(coord: Vector2i, center: Vector2, prefix: String, rng: RandomNumberGenerator) -> void:
@@ -309,10 +324,11 @@ func _generate_derelict_field(coord: Vector2i, center: Vector2, prefix: String, 
 	_store_body(_make_exotic("%s_derelict_exium" % prefix, _random_position(center, 260.0, rng), rng.randi(), false))
 
 
-func _generate_empty_region(coord: Vector2i, center: Vector2, prefix: String, rng: RandomNumberGenerator) -> void:
+func _generate_empty_region(coord: Vector2i, center: Vector2, prefix: String, rng: RandomNumberGenerator, density: float) -> void:
 	for index in rng.randi_range(2, 5):
 		_store_body(_make_asteroid("%s_dust_%d" % [prefix, index], _random_position(center, 180.0, rng), 12, rng.randi(), false))
-	if rng.randf() < 0.45:
+	# 별이 적은 구역에서는 멀리 보이는 항성도 그만큼 드물다.
+	if rng.randf() < 0.45 * clampf(density, 0.0, 1.0):
 		_store_body(_make_star("%s_distant_star" % prefix, _random_name(rng), _random_position(center, 350.0, rng), rng.randf_range(45.0, 85.0), rng.randi()))
 
 

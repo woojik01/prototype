@@ -2,7 +2,7 @@
 
 우주 끝까지 항해하는 게임의 프로토타입입니다. 프롤로그와 지구 이륙으로 시작해, 고정 지도 없이 진행 방향에 펼쳐지는 절차적 우주를 항해합니다. 행성 착륙·원주 탐험·채굴과 산소·연료·선체 제작은 유지하고, 미지 물질 엑시움으로 경계 드라이브를 만들어 우주 끝에 도달합니다.
 
-## 리디자인 진행 상황 (R1 개방화 완료)
+## 리디자인 진행 상황 (R1·R2 완료)
 
 강제 퀘스트 체인을 없애고 개방형 탐험으로 전환하는 중입니다. 전체 설계는 [`docs/REDESIGN_SPEC.md`](docs/REDESIGN_SPEC.md)를 봅니다.
 
@@ -13,6 +13,16 @@ R1에서 적용된 것:
 - **경계 관문 재해석**: 관문은 목표가 아니라 항해 중 만나는 현상입니다. 통과하면 연료 +4, 지나치면 연료 -3이며 선체 손상과 게임 오버는 없습니다.
 - **엔딩 조건**: 드라이브를 켜고 지구 거리 300,000에 도달하면 관문 통과 횟수와 무관하게 엔딩으로 넘어갑니다.
 - **검증**: `tests/open_world_runner.gd`가 위 항목을 확인합니다.
+
+### R2 환경 단서 (완료)
+
+방향을 알려주는 UI 대신, 세계 자체가 "멀어졌다"를 알려줍니다. 모든 값은 지구로부터의 거리만으로 결정되는 순수 함수(`scripts/cosmic_field.gd`)입니다.
+
+- **별 밀도**: 지구에서 100% → 60,000에서 60% → 150,000에서 30% → 300,000에서 8% → 5% 하한. 실제 청크 생성 확률표가 이 값을 따라가고, 배경 별 레이어도 같은 함수를 씁니다. 별빛은 밀도가 낮을수록 청색 → 보랏빛으로 이동합니다.
+- **중력 이상**: 16,000px 격자의 조석 매듭 9개를 합성한 가속장. 최대 55 px/s²(실측 42.4), 방향은 위치와 월드 시드로 결정됩니다. `d < 60,000`에서는 정확히 0입니다.
+- **조향 관성 이상**: 최대 회전 속도가 거리에 따라 최대 18% 느려집니다(1.0 → 0.82).
+- **항법 잡음**: HUD 오른쪽에 `항법 잡음 · 0.42` 같은 정밀도 값이 표시됩니다. 방향을 가리키지 않으므로 목적지 마커가 아닙니다.
+- **검증**: `tests/cosmic_field_runner.gd`.
 
 아래 M8~M8.2 절은 이력 기록입니다. 위 항목과 충돌하는 설명(필수 순서, 다음 목표, 해독기, 관문 3회)은 더 이상 현재 동작이 아닙니다.
 
@@ -219,6 +229,7 @@ godot --headless --path . --script res://tests/story_runner.gd
 godot --headless --path . --script res://tests/procedural_voyage_runner.gd
 godot --headless --path . --script res://tests/m8_1_camera_drive_runner.gd
 godot --headless --path . --script res://tests/open_world_runner.gd
+godot --headless --path . --script res://tests/cosmic_field_runner.gd
 godot --headless --path . --script res://tests/m8_telemetry_flag_runner.gd --m8-telemetry
 ```
 
@@ -227,6 +238,8 @@ godot --headless --path . --script res://tests/m8_telemetry_flag_runner.gd --m8-
 M8.1 `m8_1_camera_drive_runner`는 드라이브 제작 전 활성화 차단, Q 토글 ON/OFF, 제작·속도 도달만으로 자동 활성화되지 않음, 모달·전환·키 반복 중 토글 차단, OFF 시 일반 충돌·착륙·속도 규칙 복구, 고속 OFF 전환 후 순간이동 없는 자연 감속, 반복 토글에도 관문 보상·진행도 중복 없음, 속도별 줌 단조성·부드러움, 고속 이동+청크 리빌드 중 카메라 추적, 작은 운석·항성 갇힘 회귀(시드·좌표 기록), 충돌 상태에서의 재시작·구조, 드라이브 계측 이벤트·opt-in 정책, 프롤로그 분량·건너뛰기, 크리티컬 패스·줌 범위 재측정을 확인합니다.
 
 M8.2의 UI·퀘스트 추종 스위트는 R1에서 목표 시스템 자체가 삭제되어 폐기했습니다(이력은 git 기록에 남습니다).
+
+`cosmic_field_runner`는 R2 환경 단서를 검증합니다: 별 밀도의 단조성·범위·존 경계 연속성, 존 판정, `d < 60,000` 무영향, 중력 이상의 결정론·상한·방향 분산, 조향·잡음 단조성, 청크 가중치 합, 밀도 변조 후에도 같은 시드·좌표가 같은 천체를 만드는지, 먼 구역의 별이 실제로 줄어드는지, 배경 별 레이어가 밀도를 따라 줄어드는지.
 
 M7 `procedural_voyage_runner`는 여러 좌표의 시드 재현성과 천체 종류, 활성 청크 제한, 재방문 시 채굴 상태 유지, 위기 자원 생성, 프롤로그·지구 이륙·지도 미생성·엑시움 도킹·드라이브 제작·초고속 항해·우주 끝 엔딩을 확인합니다. 나머지 스위트는 기존 물리·채굴·제작·착륙과 레거시 고정 은하 코드의 회귀를 검사합니다. 시각 캡처와 실제 터치 기기 테스트는 표시·터치 환경을 별도로 사용해야 합니다.
 
@@ -283,7 +296,9 @@ tests/galaxy_systems_runner.gd 항성계별 천체 수·노드 배율·상태 �
 tests/warp_runner.gd           헤드리스 M5.5 워프·은하 지도 통합 테스트
 tests/story_runner.gd          레거시 M6 스토리 회귀 테스트
 tests/procedural_voyage_runner.gd M7 생성·프롤로그·드라이브·엔딩 통합 테스트
+scripts/cosmic_field.gd      R2 환경 단서 순수 계산(별 밀도·존·중력 이상·조향·잡음·청크 가중치)
 tests/open_world_runner.gd  R1 개방화(선행 조건·목표 UI 부재·관문 보상화) 테스트
+tests/cosmic_field_runner.gd R2 환경 단서(밀도 곡선·중력장·재현성·시각화) 테스트
 tests/m8_1_camera_drive_runner.gd M8.1 드라이브 토글·카메라·갇힘 회귀·온보딩 테스트
 tests/m8_telemetry_flag_runner.gd M8 계측 opt-in 테스트
 .github/workflows/package.yml  main 푸시 시 prototype-m7.zip 생성

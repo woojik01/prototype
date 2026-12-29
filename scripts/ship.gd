@@ -28,6 +28,8 @@ var thrust_acceleration := Tuning.THRUST_ACCEL
 var fuel_burn_rate := Tuning.FUEL_BURN_RATE
 # M8.1: 소프트 캡 감쇠율. 고속 드라이브 OFF 전환 구간에서만 완만한 값으로 바뀐다.
 var cap_pull_rate := Tuning.SOFT_CAP_PULL
+## R2: 경계 지역 조향 관성 이상 계수(1.0 = 평범). 우주 씬이 거리에 따라 갱신한다.
+var turn_rate_scale := 1.0
 
 var _flame_time := 0.0
 
@@ -48,6 +50,7 @@ func reset(start_position: Vector2) -> void:
 	thrust_acceleration = Tuning.THRUST_ACCEL
 	fuel_burn_rate = Tuning.FUEL_BURN_RATE
 	cap_pull_rate = Tuning.SOFT_CAP_PULL
+	turn_rate_scale = 1.0
 	_flame_time = 0.0
 	queue_redraw()
 
@@ -95,7 +98,7 @@ func _update_heading(delta: float) -> void:
 		target = velocity.angle() + PI
 	elif stick_input.length_squared() > 0.0001:
 		target = stick_input.angle()
-	heading = rotate_toward_angle(heading, target, Tuning.MAX_TURN_SPEED * delta)
+	heading = rotate_toward_angle(heading, target, Tuning.MAX_TURN_SPEED * clampf(turn_rate_scale, 0.1, 1.0) * delta)
 
 
 static func rotate_toward_angle(from: float, to: float, max_step: float) -> float:

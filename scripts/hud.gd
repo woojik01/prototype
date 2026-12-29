@@ -155,6 +155,10 @@ func _draw_voyage_status(w: float) -> void:
 		else:
 			UIStyle.draw_text(self, _font, Vector2(x, 98.0), "경계 드라이브 OFF · Q로 켜기", HORIZONTAL_ALIGNMENT_RIGHT, block_width, UIStyle.FONT_SMALL + 1, Color(0.62, 0.52, 0.78))
 	UIStyle.draw_text(self, _font, Vector2(x, 120.0), "속도 · %d m/s" % int(ship.velocity.length()), HORIZONTAL_ALIGNMENT_RIGHT, block_width, 15, UIStyle.MUTED_TEXT)
+	# R2: 항법 잡음은 목적지가 아니라 계기의 정밀도다. 방향을 가리키지 않는다.
+	var noise := CosmicField.nav_noise(GameState.distance_from_earth)
+	var noise_color := UIStyle.MUTED_TEXT if noise < 0.25 else Color(0.94, 0.68, 0.42) if noise < 0.6 else Color(0.86, 0.56, 1.0)
+	UIStyle.draw_text(self, _font, Vector2(x, 142.0), "항법 잡음 · %.2f" % noise, HORIZONTAL_ALIGNMENT_RIGHT, block_width, 15, noise_color)
 
 
 func _draw_stat_bar(pos: Vector2, title: String, ratio: float, value: int, color: Color) -> void:

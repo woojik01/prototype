@@ -792,6 +792,10 @@ func _physics_process(delta: float) -> void:
 	for planet in _planets:
 		ship.apply_acceleration(planet.gravity_at(ship.position), delta)
 		planet.apply_atmosphere_drag(ship, delta)
+	# R2 환경 단서: 경계 지역에서는 위치만으로 결정되는 중력 이상이 걸리고
+	# 조향 관성이 느려진다. 거리 d < 60,000에서는 둘 다 정확히 평범한 값이다.
+	ship.apply_acceleration(CosmicField.gravity_at(ship.position, GameState.universe_seed), delta)
+	ship.turn_rate_scale = CosmicField.turn_scale(GameState.distance_from_earth)
 	var previous_position := ship.position
 	# M8.1: 고속에서 드라이브 OFF로 전환한 구간은 완만한 감속률을 적용해
 	# 일반 속도 범위로 자연스럽게 돌아오게 한다(순간이동·즉사 충돌 방지).
@@ -1173,6 +1177,9 @@ func _try_story_docking(target: Node) -> void:
 
 
 func _update_environment(delta: float = 0.5) -> void:
+	# R2 환경 단서: 배경 별 밀도가 실제 천체 밀도와 같은 함수를 따른다.
+	if starfield != null:
+		starfield.set_star_density(CosmicField.star_density(GameState.distance_from_earth))
 	var was_inside := _nebula_active
 	var inside_nebula := false
 	for node in _body_nodes:

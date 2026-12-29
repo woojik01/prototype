@@ -31,6 +31,22 @@ const DRIVE_FUEL_BURN_RATE := 0.35
 const DRIVE_CRUISE_SPEED := 900.0
 const UNIVERSE_EDGE_DISTANCE := 300000.0
 
+# --- R2 환경 단서 ---------------------------------------------------------
+# 별 밀도·존 경계. 지구로부터의 거리만으로 결정된다(cosmic_field.gd).
+const STAR_DENSITY_HOME := 12000.0
+const STAR_DENSITY_OUTER := 60000.0
+const STAR_DENSITY_FRINGE := 150000.0
+const STAR_DENSITY_ABYSS := 300000.0
+const STAR_DENSITY_EDGE_FLOOR := 0.05
+# 경계 지역 중력 이상: 16,000px 격자의 매듭 하나가 반경 9,000px를 최대 55px/s²로 당긴다.
+const GRAVITY_ANOMALY_CELL := 16000.0
+const GRAVITY_ANOMALY_RADIUS := 9000.0
+const GRAVITY_ANOMALY_MAX := 55.0
+# 경계 지역 조향 관성 이상: 최대 회전 속도에 곱하는 계수의 하한.
+const TURN_ANOMALY_FLOOR := 0.82
+# 계기 잡음이 0에서 시작하는 거리. 우주 끝에서 1에 가까워진다.
+const NAV_NOISE_HOME := 12000.0
+
 # 경계 관문은 목표가 아니라 항해 중 만나는 현상이다. 통과는 보상, 이탈은 가벼운 손실이다.
 # M8.2: 첫 관문을 24,000→8,000으로 당겨 "관문을 통과하라"는 안내 직후에도
 # 관문이 보이지 않는 구간을 줄였다. 항로 유도 화살표·거리 표시와 함께 사용한다.
