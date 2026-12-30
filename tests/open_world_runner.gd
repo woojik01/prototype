@@ -6,7 +6,7 @@ extends SceneTree
 ##  1) 어떤 제작도 다른 제작을 선행 조건으로 요구하지 않는다
 ##  2) 엑시움 신호는 착륙·채굴·조사 같은 선행 없이 즉시 회수된다
 ##  3) 관문 통과 0회로 우주 끝 엔딩에 도달한다
-##  4) 관문 이탈은 선체 손상·게임 오버를 만들지 않는다
+##  4) 관문 이탈은 선체 손상·선체 파손을 만들지 않는다
 ##  5) 화면에 목표 지시 요소(다음 목표·미충족·목표 화살표·관문 진행)가 없다
 ##  6) 강제 온보딩 문구가 없다
 ##  7) 아르고는 특별 취급 없이 일반 폐우주선 보상만 준다
@@ -173,7 +173,7 @@ func _test_gate_miss_is_gentle() -> void:
 	scene._update_high_speed(previous, 0.016)
 	_check(is_equal_approx(scene.ship.hull, hull_before), "관문 이탈로 선체가 손상되지 않는다 (선체 %.1f)" % scene.ship.hull)
 	_check(is_equal_approx(scene.ship.fuel, fuel_before - Tuning.NAV_GATE_MISS_FUEL), "관문 이탈은 연료만 3 소모한다")
-	_check(scene._phase != scene.Phase.GAME_OVER, "관문 이탈로 게임 오버가 되지 않는다")
+	_check(scene._phase != scene.Phase.WRECK, "관문 이탈로 선체가 파손되지 않는다")
 	_check(_gs.nav_gates_missed == 1, "이탈 횟수는 통계로만 남는다")
 	_check(_source("res://scripts/space_scene.gd").find('_show_game_over("관문') == -1, "관문 이탈 사망 처리가 삭제되었다")
 	await _free_scene(scene)

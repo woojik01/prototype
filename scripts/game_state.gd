@@ -571,7 +571,7 @@ func rescue_from_oxygen_depletion() -> void:
 		if resource_id == ResourceCatalogScript.EXIUM:
 			continue  # 엑시움은 진행 필수 자원이므로 구조 사고로 사라지지 않는다.
 		resource_counts[resource_id] = int(floor(float(get_resource_count(resource_id)) * Tuning.OXYGEN_RESCUE_KEEP_RATIO))
-	var hull_cost := Tuning.OXYGEN_RESCUE_HULL_COST * (1.0 + Tuning.OXYGEN_RESCUE_ESCALATION * float(rescue_count - 1))
+	var hull_cost: float = Tuning.OXYGEN_RESCUE_HULL_COST
 	hull = maxf(hull - hull_cost, 0.0)
 	fuel = maxf(fuel - Tuning.OXYGEN_RESCUE_FUEL_COST, 0.0)
 	resource_counts_changed.emit()
@@ -940,10 +940,33 @@ func resource_hud_needs_sync() -> void:
 func save_now(reason: String = "") -> bool:
 	if not save_enabled or not game_started:
 		return false
+	if hull <= 0.0:
+		return false
 	var ok := SaveSystemScript.write_slot(current_slot, snapshot())
 	_autosave_pending = 0.0
 	telemetry_event("save", {"slot": current_slot, "reason": reason, "ok": ok})
 	return ok
+
+
+## R8: 선체가 0이 되면 게임 오버 화면 대신 마지막 기록 지점에서 다시 시작한다.
+## 저장이 없으면 현장 수리로 이어서 플레이한다.
+func recover_from_wreck() -> bool:
+	if not continue_from_slot(current_slot):
+		emergency_repair()
+		return false
+	if hull <= 0.0:
+		hull = Tuning.WRECK_REPAIR_HULL
+	if auto_change_scenes:
+		get_tree().change_scene_to_file(PLANET_SCENE_PATH if current_scene_kind == "planet" else SPACE_SCENE_PATH)
+	return true
+
+
+func emergency_repair() -> void:
+	hull = Tuning.WRECK_REPAIR_HULL
+	fuel = maxf(fuel, Tuning.WRECK_REPAIR_FUEL)
+	oxygen = maxf(oxygen, Tuning.OXYGEN_EMERGENCY)
+	stats_changed.emit()
+	resource_hud_needs_sync()
 
 
 ## 자동 저장 요청. 실제 쓰기는 디바운스 뒤에 한 번만 일어난다.

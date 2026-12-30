@@ -5,7 +5,7 @@ const INPUT_DEADZONE := 0.15
 const SHIP_INTERACT_RANGE := 110.0
 const OXYGEN_MAX := 100.0
 const OXYGEN_START := 100.0
-const OXYGEN_DRAIN_RATE := 0.6
+const OXYGEN_DRAIN_RATE := 0.35
 const OXYGEN_LOW_THRESHOLD := 30.0
 const OXYGEN_EMERGENCY := 25.0
 # R3: 레시피 정의와 지식 상태는 scripts/knowledge.gd가 소유한다.
@@ -65,7 +65,7 @@ const NAV_GATE_CLEAR_FUEL := 4.0
 const NAV_GATE_MISS_SLOW := 0.7
 const NAV_GATE_MISS_FUEL := 3.0
 const NAV_GATE_FAIRNESS_MARGIN := 0.6
-const HIGH_SPEED_SURFACE_DAMAGE := 30.0
+const HIGH_SPEED_SURFACE_DAMAGE := 15.0
 const HIGH_SPEED_SURFACE_SLOW := 0.35
 
 # --- M8.1 조작 신뢰성·카메라·온보딩 ---------------------------------------
@@ -108,10 +108,12 @@ const TRAP_SUSPECT_RANGE := 10.0
 # M8 생존 경제: 기본 모드에서는 위기 자원을 자동 생성하지 않는다.
 const ASSISTED_MODE_DEFAULT := false
 const ASSISTED_FLAG := "--m8-assisted"
-const OXYGEN_RESCUE_FUEL_COST := 8.0
-const OXYGEN_RESCUE_HULL_COST := 10.0
-const OXYGEN_RESCUE_ESCALATION := 1.0
-const OXYGEN_RESCUE_KEEP_RATIO := 0.5
+const OXYGEN_RESCUE_FUEL_COST := 5.0
+const OXYGEN_RESCUE_HULL_COST := 5.0
+const OXYGEN_RESCUE_KEEP_RATIO := 0.75
+const WRECK_RECOVERY_DELAY := 1.4
+const WRECK_REPAIR_HULL := 40.0
+const WRECK_REPAIR_FUEL := 40.0
 # 연료가 0이어도 완전히 멈춰 진행이 막히지 않도록 남기는 잔여 추력 비율.
 const EMPTY_TANK_THRUST_RATIO := 0.12
 const EARTH_LINK_DELAY_DISTANCE := 1200.0

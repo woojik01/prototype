@@ -32,9 +32,9 @@ func _test_oxygen_rules() -> void:
 	_game_state.drain_oxygen(2.0, false)
 	_check(is_equal_approx(_game_state.oxygen, 100.0), "oxygen does not drain while inactive")
 	_game_state.drain_oxygen(1.0, true)
-	_check(absf(_game_state.oxygen - 99.4) < 0.001, "oxygen drains at 0.6 per second")
+	_check(absf(_game_state.oxygen - 99.65) < 0.001, "oxygen drains at 0.35 per second")
 	_game_state.drain_oxygen(1.0, false)
-	_check(absf(_game_state.oxygen - 99.4) < 0.001, "oxygen pause preserves value")
+	_check(absf(_game_state.oxygen - 99.65) < 0.001, "oxygen pause preserves value")
 	_game_state.set_oxygen(80.0)
 	_game_state.player_in_ship = true
 	_game_state.drain_oxygen(1.0, false)
@@ -96,9 +96,9 @@ func _test_rescue_and_persistence() -> void:
 	_game_state.set_oxygen(0.1)
 	_game_state.drain_oxygen(1.0, true)
 	_check(is_equal_approx(_game_state.oxygen, 25.0), "depletion sets emergency oxygen")
-	_check(_game_state.get_resource_count("ice") == 1, "rescue halves ice count downward")
-	_check(_game_state.get_resource_count("methane") == 0, "rescue halves single resource to zero")
-	_check(_game_state.get_resource_count("iron_ore") == 2, "rescue halves ore count downward")
+	_check(_game_state.get_resource_count("ice") == 2, "rescue keeps three quarters of ice")
+	_check(_game_state.get_resource_count("methane") == 0, "rescue rounds a single resource down")
+	_check(_game_state.get_resource_count("iron_ore") == 3, "rescue keeps three quarters of ore")
 	_game_state.set_oxygen(77.0)
 	_game_state.fuel = 63.0
 	_game_state.hull = 44.0
@@ -107,7 +107,7 @@ func _test_rescue_and_persistence() -> void:
 	_game_state.current_planet = 1
 	_check(is_equal_approx(_game_state.oxygen, 77.0), "oxygen persists across planet index")
 	_check(is_equal_approx(_game_state.fuel, 63.0) and is_equal_approx(_game_state.hull, 44.0), "ship stats persist across planet index")
-	_check(_game_state.get_resource_count("ice") == 3, "resources persist across planet index")
+	_check(_game_state.get_resource_count("ice") == 4, "resources persist across planet index")
 	_check(int(_game_state.get_resource_node_state("kerban", 0)["remaining"]) == 0, "mined node persists across planet index")
 	_game_state.reset_progress()
 	_check(is_equal_approx(_game_state.oxygen, 100.0), "restart resets oxygen")
@@ -137,7 +137,7 @@ func _test_planet_systems() -> void:
 	_game_state.set_oxygen(100.0)
 	_check(scene._oxygen_drain_active(), "surface exploration enables oxygen drain")
 	scene._process(1.0)
-	_check(absf(_game_state.oxygen - 99.4) < 0.001, "scene drains oxygen on surface")
+	_check(absf(_game_state.oxygen - 99.65) < 0.001, "scene drains oxygen on surface")
 	_check(InputMap.has_action("craft"), "craft input action exists")
 	var craft_event := InputEventKey.new()
 	craft_event.physical_keycode = KEY_C

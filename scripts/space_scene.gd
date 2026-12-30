@@ -16,7 +16,7 @@ enum Phase {
 	TRANSITION,
 	RETURN_TRANSITION,
 	CHANGING,
-	GAME_OVER,
+	WRECK,
 	ENDING,
 	EARTH_LAUNCH,
 }
@@ -91,9 +91,7 @@ var _return_end_ship := Vector2.ZERO
 var _return_starfield_start := Vector2.ZERO
 
 var _pause_menu
-var _result_root: Control
-var _result_title: Label
-var _result_detail: Label
+var _wreck_timer := 0.0
 
 
 func _ready() -> void:
@@ -105,14 +103,12 @@ func _ready() -> void:
 	hud.show_navigation = true
 	hud.visible = true
 	hud.modulate.a = 1.0
-	_build_result_screen()
 	_build_brake_button()
 	_build_craft_button()
 	_build_drive_button()
 	_build_crafting_panel()
 	_build_ending_screen()
 	_build_pause_menu()
-	_result_root.visible = false
 	resource_hud.visible = true
 	resource_hud.modulate.a = 1.0
 	_apply_input_mode()
@@ -474,6 +470,10 @@ func _process(delta: float) -> void:
 			_update_transition(delta)
 		Phase.RETURN_TRANSITION:
 			_update_return_transition(delta)
+		Phase.WRECK:
+			_wreck_timer = maxf(_wreck_timer - delta, 0.0)
+			if _wreck_timer <= 0.0:
+				_resolve_wreck()
 		Phase.ENDING:
 			pass
 	if _phase != Phase.RETURN_TRANSITION and _phase != Phase.ENDING:
@@ -697,10 +697,8 @@ func _check_obstacle_collisions(previous: Vector2 = Vector2.INF) -> void:
 			ship.hull = maxf(ship.hull - damage, 0.0)
 			_collision_invulnerability = Tuning.ASTEROID_COLLISION_INVULNERABILITY if body_data.body_type == "asteroid" else Tuning.COLLISION_INVULNERABILITY
 			if ship.hull <= 0.0:
-				GameState.hull = 0.0
-				_phase = Phase.GAME_OVER
 				var cause_name := "소행성 충돌" if body_data.body_type == "asteroid" else "장애물 충돌"
-				_show_game_over(cause_name, "%s으로 선체가 파괴되었습니다. (충돌 속도 %d)" % [cause_name, int(speed)])
+				_handle_wreck(cause_name)
 				return
 		# 속도 응답: 법선 성분만 반사하고 접선 성분은 보존한다(표면 슬라이딩).
 		var inward := ship.velocity.dot(normal)
@@ -963,9 +961,7 @@ func _apply_high_speed_surface_impact(planet: Planet, angle: float) -> bool:
 	_collision_invulnerability = maxf(_collision_invulnerability, 1.0)
 	_landing_grace = maxf(_landing_grace, 0.6)
 	if ship.hull <= 0.0:
-		GameState.hull = 0.0
-		_phase = Phase.GAME_OVER
-		_show_game_over("고속 표면 충돌", "고속 표면 충돌로 선체가 파괴되었습니다.")
+		_handle_wreck("고속 표면 충돌")
 		return true
 	hud.show_notice("표면 충돌 · 급감속 · 선체 -%d" % int(Tuning.HIGH_SPEED_SURFACE_DAMAGE))
 	return true
@@ -983,12 +979,7 @@ func _on_landing(index: int, result: Planet.LandingResult, approach: float) -> v
 		ship.hull = maxf(ship.hull - damage, 0.0)
 	GameState.hull = ship.hull
 	if result == Planet.LandingResult.GAME_OVER or ship.hull <= 0.0:
-		GameState.hull = 0.0
-		_phase = Phase.GAME_OVER
-		if result == Planet.LandingResult.GAME_OVER:
-			_show_game_over("착륙 과속", "과도한 접근 속도로 우주선이 파괴되었습니다. (접근 속도 %d)" % int(approach))
-		else:
-			_show_game_over("착륙 충격", "착륙 충격으로 선체가 파괴되었습니다.")
+		_handle_wreck("착륙 과속" if result == Planet.LandingResult.GAME_OVER else "착륙 충격")
 		return
 	GameState.current_planet = index
 	GameState.player_in_ship = false
@@ -1255,9 +1246,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _phase == Phase.TRANSITION and _transition_t > 0.5 and _is_skip_event(event):
 		_finish_transition()
 		get_viewport().set_input_as_handled()
-	elif _phase == Phase.GAME_OVER and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R:
-		restart()
-		get_viewport().set_input_as_handled()
 
 
 func _is_skip_event(event: InputEvent) -> bool:
@@ -1308,19 +1296,69 @@ func restart() -> void:
 	hud.visible = true
 	resource_hud.modulate.a = 1.0
 	resource_hud.visible = true
-	_result_root.visible = false
 	GameState.earth_launch_pending = true
 	_apply_input_mode()
 	_start_earth_launch()
 
 
-## 사망 원인 문구를 실제 원인과 일치시킨다(소행성 충돌·고속 표면 충돌·착륙 충격).
-## R1부터 관문 이탈은 사망 원인이 아니다(연료 손실만).
-func _show_game_over(cause: String, detail: String) -> void:
-	GameState.telemetry_event("game_over", {"cause": cause})
-	_result_title.text = "게임 오버"
-	_result_detail.text = "%s\n%s" % [detail, GameState.run_summary_text()]
-	_result_root.visible = true
+## R8: 선체 파손은 게임 오버 화면이 아니라 마지막 기록 지점 복귀다.
+func _handle_wreck(cause: String) -> void:
+	GameState.hull = 0.0
+	GameState.telemetry_event("wreck", {"cause": cause, "scene": "space"})
+	_phase = Phase.WRECK
+	_wreck_timer = Tuning.WRECK_RECOVERY_DELAY
+	ship.velocity = Vector2.ZERO
+	ship.thrusting = false
+	ship.braking = false
+	ship.control_enabled = false
+	GameState.drive_active = false
+	_apply_drive_state()
+	_update_drive_button_text()
+	hud.show_notice("선체 파손 · %s · 기록 지점에서 재개합니다" % cause)
+
+
+func _resolve_wreck() -> void:
+	var restored: bool = GameState.recover_from_wreck()
+	if not restored:
+		_resume_after_repair()
+		return
+	if GameState.auto_change_scenes:
+		return
+	_apply_recovery_in_place()
+
+
+func _apply_recovery_in_place() -> void:
+	for node in _body_nodes:
+		node.queue_free()
+	_body_nodes.clear()
+	_build_planets()
+	ship.reset(GameState.ship_start)
+	ship.rotation = GameState.restore_heading
+	ship.heading = GameState.restore_heading
+	ship.velocity = GameState.restore_velocity
+	ship.fuel = GameState.fuel
+	ship.hull = GameState.hull
+	ship.control_enabled = true
+	camera.position = ship.position
+	starfield.focus = ship.position
+	_collision_invulnerability = Tuning.COLLISION_INVULNERABILITY
+	_landing_grace = 0.0
+	GameState.restore_pending = false
+	_apply_drive_state()
+	_update_drive_button_text()
+	_phase = Phase.PLAYING
+	hud.show_notice("마지막 기록 지점에서 재개")
+
+
+func _resume_after_repair() -> void:
+	ship.hull = GameState.hull
+	ship.fuel = GameState.fuel
+	ship.velocity = Vector2.ZERO
+	ship.control_enabled = true
+	_collision_invulnerability = Tuning.COLLISION_INVULNERABILITY
+	_landing_grace = 0.0
+	_phase = Phase.PLAYING
+	hud.show_notice("현장 수리 완료 · 선체 %d" % int(GameState.hull))
 
 
 func _build_brake_button() -> void:
@@ -1347,49 +1385,6 @@ func _build_brake_button() -> void:
 	_brake_button.button_down.connect(func() -> void: _brake_button_pressed = true)
 	_brake_button.button_up.connect(func() -> void: _brake_button_pressed = false)
 	_brake_button.visible = false
-
-
-func _build_result_screen() -> void:
-	var layer := CanvasLayer.new()
-	layer.layer = 10
-	add_child(layer)
-	_result_root = Control.new()
-	layer.add_child(_result_root)
-	_result_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_result_root.mouse_filter = Control.MOUSE_FILTER_STOP
-	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.65)
-	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_result_root.add_child(dim)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_result_root.add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 24)
-	center.add_child(box)
-	var font := _make_korean_font()
-	_result_title = Label.new()
-	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result_title.add_theme_font_override("font", font)
-	_result_title.add_theme_font_size_override("font_size", 48)
-	box.add_child(_result_title)
-	_result_detail = Label.new()
-	_result_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_result_detail.add_theme_font_override("font", font)
-	_result_detail.add_theme_font_size_override("font_size", 22)
-	box.add_child(_result_detail)
-	var button_center := CenterContainer.new()
-	box.add_child(button_center)
-	var button := Button.new()
-	button.text = "다시 시작 (R)"
-	button.custom_minimum_size = Vector2(260, 56)
-	UIStyle.style_button(button)
-	button.add_theme_font_override("font", font)
-	button.add_theme_font_size_override("font_size", 22)
-	button.pressed.connect(restart)
-	button_center.add_child(button)
 
 
 func _draw() -> void:

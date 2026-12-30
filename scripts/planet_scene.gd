@@ -16,6 +16,7 @@ enum Phase {
 	EXPLORE,
 	TAKEOFF,
 	CHANGING,
+	WRECK,
 }
 
 @onready var starfield: Control = $StarfieldLayer/Starfield
@@ -75,6 +76,7 @@ var _pickup_label: Label
 const LANDMARK_INVESTIGATE_ARC := 170.0
 var _pickup_time := 0.0
 var _pickup_duration := 1.0
+var _wreck_timer := 0.0
 
 
 func _ready() -> void:
@@ -309,6 +311,10 @@ func _process(delta: float) -> void:
 			_update_explore(delta)
 		Phase.TAKEOFF:
 			_update_takeoff(delta)
+		Phase.WRECK:
+			_wreck_timer = maxf(_wreck_timer - delta, 0.0)
+			if _wreck_timer <= 0.0:
+				_resolve_wreck()
 	var oxygen_multiplier := Tuning.COMET_OXYGEN_MULTIPLIER if data.body_type == "comet" else 1.0
 	GameState.drain_oxygen(delta, drain_active, oxygen_multiplier)
 	_update_sky()
@@ -673,6 +679,36 @@ func _on_rescue_requested() -> void:
 	_set_camera_for_focus(_focus_angle, 1.0)
 	_apply_input_mode()
 	_show_notice("산소 고갈: 우주선으로 구조됨")
+	if GameState.hull <= 0.0:
+		_handle_wreck()
+
+
+## R8: 표면에서 선체가 0이 되면 게임 오버가 아니라 마지막 기록 지점 복귀다.
+func _handle_wreck() -> void:
+	GameState.telemetry_event("wreck", {"cause": "산소 고갈", "scene": "planet"})
+	_phase = Phase.WRECK
+	_wreck_timer = Tuning.WRECK_RECOVERY_DELAY
+	astronaut.physics_enabled = false
+	astronaut.move_axis = 0.0
+	_close_crafting()
+	_mining_controller.cancel()
+	_prompt_panel.visible = false
+	_prompt.visible = false
+	_show_notice("선체 파손 · 기록 지점에서 재개합니다")
+
+
+func _resolve_wreck() -> void:
+	var restored: bool = GameState.recover_from_wreck()
+	if restored and GameState.auto_change_scenes:
+		return
+	if not restored:
+		GameState.emergency_repair()
+	ship.hull = GameState.hull
+	ship.fuel = GameState.fuel
+	astronaut.physics_enabled = true
+	_phase = Phase.EXPLORE
+	_apply_input_mode()
+	_show_notice("현장 수리 완료 · 선체 %d" % int(GameState.hull))
 
 
 func _update_takeoff(delta: float) -> void:

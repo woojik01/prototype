@@ -80,6 +80,17 @@ func oxygen_warning_active() -> bool:
 	return GameState.oxygen <= Tuning.OXYGEN_LOW_THRESHOLD
 
 
+## R8: 압박 문구 대신 남은 시간을 계기로 보여준다.
+func oxygen_seconds_left() -> int:
+	if Tuning.OXYGEN_DRAIN_RATE <= 0.0:
+		return 0
+	return int(ceil(GameState.oxygen / Tuning.OXYGEN_DRAIN_RATE))
+
+
+func oxygen_seconds_text() -> String:
+	return "산소 · 남은 %d초" % oxygen_seconds_left()
+
+
 func show_notice(message: String) -> void:
 	notice_text = message
 	notice_time = Tuning.ZONE_NOTICE_DURATION
@@ -111,7 +122,7 @@ func _draw() -> void:
 	var oxygen_color := Color(0.90, 0.30, 0.32) if oxygen_warning_active() else Color(0.35, 0.75, 0.88)
 	_draw_stat_bar(Vector2(16, 130), "산소", GameState.oxygen / Tuning.OXYGEN_MAX, int(GameState.oxygen), oxygen_color)
 	if oxygen_warning_active():
-		UIStyle.draw_text(self, _font, Vector2(BAR_WIDTH + 28, 154), "산소 부족", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1.0, 0.42, 0.40))
+		UIStyle.draw_text(self, _font, Vector2(BAR_WIDTH + 28, 154), oxygen_seconds_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1.0, 0.42, 0.40))
 	if star_warning:
 		UIStyle.draw_text(self, _font, Vector2(0, 122 if notice_time > 0.0 else 76), "항성에 너무 가까움", HORIZONTAL_ALIGNMENT_CENTER, w, 18, Color(1.0, 0.72, 0.42))
 	if notice_time > 0.0 and not notice_text.is_empty():
