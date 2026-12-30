@@ -40,6 +40,14 @@ func set_active_planet(index: int) -> void:
 	queue_redraw()
 
 
+## R9: 바이옴마다 캘 수 있는 자원이 다르므로 표면에서는 현재 바이옴 자원을 강조한다.
+func set_active_resource(resource_id: String) -> void:
+	if active_resource_id == resource_id:
+		return
+	active_resource_id = resource_id
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
 	for resource_id in ResourceCatalogScript.IDS:
 		_pulse[resource_id] = maxf(0.0, float(_pulse.get(resource_id, 0.0)) - delta * 2.8)

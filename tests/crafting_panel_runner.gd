@@ -20,6 +20,7 @@ func _run() -> void:
 	_test_cards(panel)
 	_test_states(panel)
 	await _test_mouse_and_feedback(panel)
+	_test_shortcut_pages(panel)
 	panel.queue_free()
 	await process_frame
 	if _failures.is_empty():
@@ -41,7 +42,7 @@ func _test_cards(panel: Control) -> void:
 	_game_state.fuel = 89.0
 	_game_state.hull = 83.0
 	panel.refresh()
-	_check(panel._rows.size() == 8, "eight recipe slots")
+	_check(panel._rows.size() == Knowledge.RECIPES.size(), "recipe slots match the recipe table")
 	for i in panel._rows.size():
 		_check(panel._rows[i].recipe_index == i, "card key badge index %d" % i)
 	for i in 3:
@@ -118,6 +119,90 @@ func _test_mouse_and_feedback(panel: Control) -> void:
 	_check(panel._feedback_label.global_position.y >= last_card.global_position.y + last_card.size.y, "feedback does not overlap cards")
 	panel._rows[0]._process(1.0)
 	_check(is_zero_approx(panel._rows[0]._feedback_time), "success pulse is brief")
+
+
+## R9 단축키: 레시피가 11종이라 한 페이지(10키)로는 부족하다.
+## 페이지를 넘겨 11종 전부를 키보드로 제작할 수 있어야 하고,
+## 카드에 보이는 글자는 실제로 눌러야 하는 키여야 한다.
+func _test_shortcut_pages(panel: Control) -> void:
+	_game_state.reset_progress()
+	_game_state.player_in_ship = true
+	panel.set_page(0)
+	panel.refresh()
+	_check(panel.page_count() == 1, "레시피 3종일 때 페이지는 1개다")
+	_check(panel.visible_recipe_count() == 3, "기본 지식 3종만 보인다")
+	# 숨은(미발견) 레시피는 단축키도 받지 않는다.
+	var hidden_shortcut := 0
+	for row in panel._rows:
+		if not row.visible:
+			hidden_shortcut += row.shortcut_number
+	_check(hidden_shortcut == 0, "미발견 카드는 단축키 번호를 받지 않는다")
+	for index in Knowledge.RECIPES.size():
+		var entry: Dictionary = Knowledge.RECIPES[index]
+		if bool(entry["base_known"]):
+			continue
+		for fragment in int(entry["fragments"]):
+			_game_state.knowledge.add_fragment_for(String(entry["id"]), "shortcut:%s:%d" % [entry["id"], fragment])
+	panel.refresh()
+	_check(_game_state.knowledge.known_count() == Knowledge.RECIPES.size(), "레시피 11종 전체 발견(%d)" % _game_state.knowledge.known_count())
+	_check(panel.visible_recipe_count() == Knowledge.RECIPES.size(), "발견한 11종이 모두 목록에 있다")
+	_check(panel.page_count() == 2, "11종이면 단축키 페이지는 2개다")
+	_check(panel.page_index() == 0, "패널을 열면 첫 페이지다")
+
+	# 1페이지: 1~9는 1~9번째, 0은 10번째.
+	for number in range(1, panel.MAX_SHORTCUTS + 1):
+		var recipe_index: int = panel.recipe_for_shortcut(number)
+		_check(recipe_index == number - 1, "1페이지 %d번 키 → %d번 레시피" % [number, number - 1])
+	var expected_label := "0" if panel.MAX_SHORTCUTS == 10 else str(panel.MAX_SHORTCUTS)
+	_check(panel.shortcut_label_for(panel.MAX_SHORTCUTS - 1) == expected_label, "10번째 카드는 0 키로 표시된다")
+	_check(panel._rows[panel.MAX_SHORTCUTS - 1].shortcut_label() == expected_label, "카드 배지도 0으로 그린다")
+	_check(panel.shortcut_label_for(panel.MAX_SHORTCUTS) == "", "2페이지 카드는 1페이지에서 번호가 없다")
+	_check(panel.recipe_for_shortcut(panel.MAX_SHORTCUTS + 1) == -1, "없는 단축키 번호는 -1")
+
+	# 2페이지: 11번째 레시피가 1번 키.
+	panel.turn_page()
+	_check(panel.page_index() == 1, "Tab으로 2페이지로 넘어간다")
+	_check(panel.recipe_for_shortcut(1) == panel.MAX_SHORTCUTS, "2페이지 1번 키 → 11번째 레시피")
+	_check(panel.shortcut_label_for(panel.MAX_SHORTCUTS) == "1", "11번째 카드는 1 키로 표시된다")
+	_check(panel.shortcut_label_for(0) == "", "1페이지 카드는 2페이지에서 번호가 없다")
+	_check(panel.recipe_for_shortcut(2) == -1, "2페이지에는 2번 키 카드가 없다")
+	panel.turn_page()
+	_check(panel.page_index() == 0, "마지막 페이지 다음은 첫 페이지로 돌아온다")
+	panel.turn_page(-1)
+	_check(panel.page_index() == 1, "Shift+Tab은 이전 페이지로 간다")
+
+	# 페이지가 달라져도 11종 모두 키보드로 도달한다.
+	var reached := {}
+	for page_value in panel.page_count():
+		panel.set_page(page_value)
+		for number in range(1, panel.MAX_SHORTCUTS + 1):
+			var recipe_index: int = panel.recipe_for_shortcut(number)
+			if recipe_index >= 0:
+				reached[recipe_index] = true
+	_check(reached.size() == Knowledge.RECIPES.size(), "단축키로 11종 전부에 도달한다 (%d)" % reached.size())
+
+	# 실제 입력으로 마지막 레시피를 제작한다(2페이지 1번 키).
+	panel.set_page(1)
+	var last_index: int = panel.recipe_for_shortcut(1)
+	var last_recipe: Dictionary = Knowledge.RECIPES[last_index]
+	var resource_id := String(last_recipe["resource_id"])
+	_game_state.resource_counts[resource_id] = int(last_recipe["resource_amount"]) + 2
+	_game_state.set_oxygen(10.0)
+	_game_state.fuel = 10.0
+	_game_state.hull = 10.0
+	panel.refresh()
+	var before: int = _game_state.get_resource_count(resource_id)
+	_check(bool(_game_state.craft_recipe(last_index)["success"]), "2페이지 카드도 제작된다")
+	_check(_game_state.get_resource_count(resource_id) == before - int(last_recipe["resource_amount"]), "2페이지 제작도 재료를 소모한다")
+	panel.set_page(0)
+
+	# 미발견으로 되돌리면 카드도 단축키도 사라진다.
+	_game_state.reset_progress()
+	panel.set_page(0)
+	panel.refresh()
+	_check(panel.visible_recipe_count() == 3, "리셋하면 기본 지식 3종만 보인다")
+	_check(panel.page_count() == 1, "리셋하면 페이지가 1개다")
+	_check(panel.recipe_for_shortcut(1) == 0, "리셋 후 1번 키는 첫 카드다")
 
 
 func _check(condition: bool, message: String) -> void:

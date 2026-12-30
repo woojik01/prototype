@@ -3,7 +3,7 @@ extends SceneTree
 ## R3 "발견형 제작" 헤드리스 테스트.
 ##
 ## 검증:
-##  1) 레시피 8종 중 정비 3종만 처음부터 알고, 나머지는 발견 대상이다
+##  1) 레시피 11종 중 정비 3종만 처음부터 알고, 나머지는 발견 대상이다
 ##  2) 조각 배정이 결정론적이고, 같은 대상은 같은 조각을 주며 중복 계상되지 않는다
 ##  3) 지식이 없으면 제작할 수 없고 재료도 소모되지 않는다("지식 부족")
 ##  4) 조각을 모으면 해금되고, 해금된 레시피만 제작 목록에 그려진다
@@ -53,7 +53,7 @@ func _unlock_drive() -> void:
 
 # ------------------------------------------------------------------ 1) 레시피 표
 func _test_recipe_table() -> void:
-	_check(Knowledge.RECIPES.size() == 8, "레시피는 8종이다")
+	_check(Knowledge.RECIPES.size() == 11, "레시피는 11종이다")
 	var base_known := 0
 	for entry in Knowledge.RECIPES:
 		if bool(entry["base_known"]):
@@ -61,7 +61,7 @@ func _test_recipe_table() -> void:
 	_check(base_known == 3, "정비 3종만 기본 지식이다")
 	_gs.generate_procedural_universe(4242)
 	_gs.reset_progress()
-	_check(_gs.knowledge.known_count() == 3, "시작 지식은 3/8")
+	_check(_gs.knowledge.known_count() == 3, "시작 지식은 3/11")
 	_check(not _gs.knowledge.known(Knowledge.DRIVE_ID), "경계 드라이브는 처음엔 모른다")
 	_check(Knowledge.drive_index() >= 0, "드라이브 레시피 인덱스를 찾을 수 있다")
 	_check(String(Knowledge.recipe("oxygen")["stat"]) == "oxygen", "기본 정비 레시피 정의가 유지된다")
@@ -121,7 +121,7 @@ func _test_unlock_and_craft() -> void:
 	_check(_gs.crafting_unavailable_reason(index) == "지식 부족", "조각이 모자라면 여전히 지식 부족")
 	_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "probe:3")
 	_check(_gs.knowledge.known(Knowledge.DRIVE_ID), "조각 3/3에서 해금된다")
-	_check(_gs.knowledge_summary_text() == "지식 · 4/8", "지식 카운터가 4/8로 갱신된다")
+	_check(_gs.knowledge_summary_text() == "지식 · 4/11", "지식 카운터가 4/11로 갱신된다")
 	_check(_gs.crafting_unavailable_reason(index) == "", "해금되면 재료만 확인한다")
 	var crafted: Dictionary = _gs.craft_recipe(index)
 	_check(bool(crafted["success"]), "해금 후 제작에 성공한다")
@@ -208,7 +208,7 @@ func _test_panel_visibility() -> void:
 	root.add_child(panel)
 	await process_frame
 	panel.open_panel()
-	_check(panel._rows.size() == 8, "카드 슬롯은 레시피 수만큼 준비된다")
+	_check(panel._rows.size() == Knowledge.RECIPES.size(), "카드 슬롯은 레시피 수만큼 준비된다")
 	var visible := 0
 	for row in panel._rows:
 		if row.visible:

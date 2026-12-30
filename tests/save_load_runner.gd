@@ -34,6 +34,7 @@ func _run() -> void:
 	_test_atomic_write_and_backup()
 	_test_corrupt_main_uses_backup()
 	_test_version_migration()
+	_test_v1_to_v2_migration()
 	_test_empty_slot()
 	_test_snapshot_restore_roundtrip()
 	_test_planet_restore()
@@ -115,6 +116,107 @@ func _test_version_migration() -> void:
 
 	_write_raw(SaveSystemScript.slot_path(TEST_SLOT), JSON.stringify({"version": SaveSystemScript.VERSION + 1}))
 	_check(SaveSystemScript.read_slot(TEST_SLOT).is_empty(), "미래 버전은 읽지 않는다")
+
+
+# ------------------------------------------- 4b) v1 → v2 마이그레이션 왕복
+## R10의 첫 검증 작업. v1 파일이 v2로 올라가도 진행(자원·지식·천체 상태·위치)이
+## 그대로 남아야 하고, 항성계·일지 절이 새로 붙어 저장·로드가 반복돼도 안정적이어야 한다.
+func _test_v1_to_v2_migration() -> void:
+	SaveSystemScript.delete_slot(TEST_SLOT)
+	var v1 := {
+		"version": 1,
+		"saved_at_unix": 1700000000,
+		"play_seconds": 431.5,
+		"world": {"seed": TEST_SEED, "mode": "procedural"},
+		"scene": {
+			"kind": "space",
+			"planet_id": "",
+			"ship_position": [2200.0, -1750.0],
+			"ship_heading": 1.25,
+			"ship_velocity": [12.0, -9.5],
+			"surface_angle": 0.0,
+		},
+		"stats": {"fuel": 63.5, "hull": 81.0, "oxygen": 74.5},
+		"inventory": {"ice": 7, "methane": 3, "iron_ore": 2, "exium": 5},
+		"knowledge": {
+			"recipes": {"drive_mk1": ["drive:kerban:1", "drive:metia:2", "drive:roca:3"]},
+			"landmarks_investigated": ["kerban:2", "metia:0"],
+		},
+		"progress": {
+			"drive_ready": true,
+			"drive_upgrade_1": false,
+			"has_long_scanner": true,
+			"has_signal_amplifier": false,
+			"distance_from_earth": 2400,
+			"max_distance_from_earth": 3100,
+			"landing_count": 4,
+			"mining_count": 9,
+			"craft_count": 3,
+		},
+		"bodies": {
+			"claimed": {"starting_derelict": true},
+			"nodes": {"kerban:0": 1, "kerban:3": 2},
+		},
+		"flags": {"prologue_seen": true, "past_seen": true, "ending_seen": false},
+	}
+	_write_raw(SaveSystemScript.slot_path(TEST_SLOT), JSON.stringify(v1))
+
+	var migrated := SaveSystemScript.read_slot(TEST_SLOT)
+	_check(not migrated.is_empty(), "v1 저장을 읽는다")
+	_check(int(migrated.get("version", 0)) == 2, "v1은 v2로 올라간다 (%d)" % int(migrated.get("version", 0)))
+	_check(int(migrated["world"]["seed"]) == TEST_SEED, "월드 시드가 유지된다")
+	_check(int(migrated["inventory"]["ice"]) == 7, "자원이 유지된다")
+	_check(int(migrated["inventory"]["exium"]) == 5, "엑시움도 유지된다")
+	_check(absf(float(migrated["stats"]["hull"]) - 81.0) < 0.001, "선체 수치가 유지된다")
+	_check(bool(migrated["progress"]["drive_ready"]), "제작 진척이 유지된다")
+	_check((migrated["knowledge"]["recipes"] as Dictionary).has("drive_mk1"), "제작 지식이 유지된다")
+	_check((migrated["bodies"]["nodes"] as Dictionary).has("kerban:0"), "채굴 상태가 유지된다")
+	_check(bool((migrated["bodies"]["claimed"] as Dictionary).get("starting_derelict", false)), "보상 수령 상태가 유지된다")
+	_check(typeof(migrated.get("systems")) == TYPE_DICTIONARY, "v2 systems 절이 생긴다")
+	_check(typeof(migrated.get("discovery")) == TYPE_DICTIONARY, "v2 discovery 절이 생긴다")
+	var landmarks: Dictionary = migrated["discovery"].get("landmarks", {})
+	_check(landmarks.has("kerban:2") and landmarks.has("metia:0"), "조사한 랜드마크가 일지로 이관된다")
+	_check(int(migrated["discovery"].get("order", 0)) == 2, "이관된 항목의 발견 순서가 매겨진다")
+
+	# 복원해도 진행이 남아 있는가.
+	var ok: bool = _gs.restore_from(migrated)
+	_check(ok, "마이그레이션된 v1 저장을 복원한다")
+	_check(_gs.universe_seed == TEST_SEED, "복원 후 시드")
+	_check(_gs.get_resource_count(ResourceCatalogScript.ICE) == 7, "복원 후 얼음 개수")
+	_check(_gs.get_resource_count(ResourceCatalogScript.EXIUM) == 5, "복원 후 엑시움 개수")
+	_check(_gs.drive_ready and _gs.has_long_scanner, "복원 후 진척")
+	_check(_gs.knowledge.known(Knowledge.DRIVE_ID), "복원 후 드라이브 지식")
+	_check(_gs.player_position.distance_to(Vector2(2200.0, -1750.0)) < 0.01, "복원 후 위치")
+	_check(_gs.discovery.count("landmarks") >= 2, "복원 후 일지 랜드마크")
+	_check(int(_gs.resource_node_states.get(_gs.resource_node_key("kerban", 0), {}).get("remaining", -1)) == 1, "복원 후 채굴 잔량")
+
+	# v2로 다시 저장 → 다시 읽기 → 반복 저장 안정성.
+	_gs.current_scene_kind = "space"
+	var first: Dictionary = _gs.snapshot()
+	_check(int(first["discovery"].get("order", 0)) >= 2, "v2 스냅샷에 일지가 들어간다")
+	_check(first["systems"] is Dictionary, "v2 스냅샷에 항성계 절이 들어간다")
+	_check(SaveSystemScript.write_slot(TEST_SLOT, first), "v2 쓰기")
+	var reread := SaveSystemScript.read_slot(TEST_SLOT)
+	_check(int(reread.get("version", 0)) == 2, "다시 읽어도 v2")
+	_check(int(reread["inventory"]["ice"]) == 7, "v2 왕복에서도 자원 유지")
+	var discovery_before: Dictionary = first["discovery"]
+	var discovery_after: Dictionary = reread["discovery"]
+	# JSON은 숫자를 실수로 돌려주므로, 같은 정규화를 거친 뒤 비교한다.
+	var normalized_before := JSON.stringify(JSON.parse_string(JSON.stringify(discovery_before)))
+	var normalized_after := JSON.stringify(JSON.parse_string(JSON.stringify(discovery_after)))
+	_check(normalized_before == normalized_after, "일지가 손실 없이 왕복한다")
+	var stable := true
+	var previous := ""
+	for round_index in 3:
+		_gs.restore_from(reread)
+		_gs.current_scene_kind = "space"
+		var again: Dictionary = _gs.snapshot()
+		var text := JSON.stringify(again)
+		if not previous.is_empty() and text != previous:
+			stable = false
+		previous = text
+		SaveSystemScript.write_slot(TEST_SLOT, again)
+	_check(stable, "반복 저장·복원해도 스냅샷이 흔들리지 않는다")
 
 
 # --------------------------------------------------------------- 5) 빈 슬롯

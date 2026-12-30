@@ -203,6 +203,29 @@ func _test_title_menu() -> void:
 			break
 	_check(not continue_row.is_empty() and _find_button(title._panels["play"], "이어하기") != null, "이어하기 버튼이 있다")
 
+	# R10 항해 일지: 저장된 슬롯의 발견 기록만 연다.
+	SaveSystemScript.write_slot(TEST_SLOT, {
+		"world": {"seed": 4242},
+		"scene": {"kind": "space"},
+		"progress": {"distance_from_earth": 900, "knowledge_known": 2, "knowledge_total": 11},
+		"discovery": {
+			"order": 2,
+			"systems": {"sys_0_0": [1, "아라론", "정착권", "등급 3 · 행성 4", 8000]},
+			"planets": {"kerban": [2, "케르반", "얼음 행성", "home", 1000]},
+			"landmarks": {},
+			"resources": {},
+		},
+	})
+	title.refresh_slots()
+	title.show_play()
+	_check(_find_button(title._panels["play"], "일지") != null, "이어하기 줄에 일지 진입점이 있다")
+	_check(title.open_slot_journal(TEST_SLOT), "저장된 슬롯의 일지를 연다")
+	_check(title.journal_panel().visible, "타이틀 일지 화면이 보인다")
+	_check(title.journal_panel()._count_label.text.contains("2"), "타이틀 일지에 발견 건수가 나온다 (%s)" % title.journal_panel()._count_label.text)
+	title._close_journal()
+	_check(not title.journal_panel().visible, "타이틀 일지를 닫는다")
+	_check(not title.open_slot_journal(2), "빈 슬롯의 일지는 열지 않는다")
+
 	title.show_settings()
 	_check(title.current_panel() == "settings", "설정 버튼은 설정 화면을 연다")
 	_check(title._settings_panel.visible, "설정 패널이 보인다")
@@ -240,6 +263,15 @@ func _test_pause_menu() -> void:
 	pause.settings_panel().close()
 	_check(not pause.settings_panel().visible, "설정을 닫으면 일시정지로 돌아온다")
 
+	# R10 항해 일지: 일시정지 메뉴에서 현재 실행의 발견 기록을 연다.
+	_gs.discovery.reset()
+	_gs.discovery.record("systems", "sys_0_0", "아라론", "정착권 · 등급 3", "home", 8000.0)
+	pause.open_journal()
+	_check(pause.journal_panel().visible, "일시정지에서 항해 일지를 연다")
+	_check(pause.journal_panel()._count_label.text.contains("1"), "일지에 기록된 건수가 보인다")
+	pause._unhandled_input(_key(KEY_ESCAPE))
+	_check(not pause.journal_panel().visible, "Esc 로 일지가 먼저 닫힌다")
+	_check(pause.is_open(), "일지를 닫아도 일시정지는 유지된다")
 	pause._unhandled_input(_key(KEY_ESCAPE))
 	_check(not pause.is_open(), "Esc 로 일시정지가 닫힌다")
 	_check(not paused, "닫으면 트리가 다시 흐른다")

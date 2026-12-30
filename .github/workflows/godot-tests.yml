@@ -1,0 +1,112 @@
+name: Godot 4.8 headless tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: godot-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.8-stable
+  GODOT_BIN: Godot_v4.8-stable_linux.x86_64
+
+jobs:
+  test:
+    name: 21 headless suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig1 libgl1 libxcursor1 libxinerama1 libxrandr2 libxi6 unzip
+
+      - name: Cache Godot ${{ env.GODOT_VERSION }}
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Install Godot ${{ env.GODOT_VERSION }} (headless run)
+        run: |
+          mkdir -p "$HOME/godot"
+          cd "$HOME/godot"
+          if [ ! -x "$GODOT_BIN" ]; then
+            curl -fsSL -o godot.zip \
+              "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${GODOT_BIN}.zip"
+            unzip -o -q godot.zip
+            chmod +x "$GODOT_BIN"
+            rm -f godot.zip
+          fi
+          "$HOME/godot/$GODOT_BIN" --version
+
+      - name: Import project (register class_name and .uid)
+        run: |
+          "$HOME/godot/$GODOT_BIN" --headless --path . --import
+
+      - name: Run headless test suites
+        shell: bash
+        run: |
+          set -u
+          GODOT="$HOME/godot/$GODOT_BIN"
+          failed=()
+          passed=0
+          # 순서는 README와 같다. m8_telemetry_flag_runner만 --m8-telemetry 인자가 필요하다.
+          suites=(
+            test_runner
+            mining_runner
+            scene_mining_runner
+            transition_runner
+            systems_runner
+            progression_runner
+            crafting_panel_runner
+            procedural_voyage_runner
+            m8_1_camera_drive_runner
+            open_world_runner
+            cosmic_field_runner
+            knowledge_runner
+            save_load_runner
+            prologue_runner
+            menu_runner
+            relaxation_runner
+            biomes_runner
+            star_system_runner
+            journal_runner
+            perf_runner
+            m8_telemetry_flag_runner
+          )
+          for suite in "${suites[@]}"; do
+            args=(--headless --path . --script "res://tests/${suite}.gd")
+            if [ "$suite" = "m8_telemetry_flag_runner" ]; then
+              args+=(--m8-telemetry)
+            fi
+            log="$(mktemp)"
+            if "$GODOT" "${args[@]}" >"$log" 2>&1; then
+              status=0
+            else
+              status=$?
+            fi
+            if [ "$status" -ne 0 ] || ! grep -qi "tests passed" "$log"; then
+              echo "::error title=${suite}::실패 (exit ${status})"
+              grep -E "ERROR|SCRIPT ERROR|tests passed" "$log" | head -40 || true
+              failed+=("$suite")
+            else
+              passed=$((passed + 1))
+              echo "PASS ${suite}"
+            fi
+            rm -f "$log"
+          done
+          echo "----"
+          echo "passed: ${passed} / ${#suites[@]}"
+          if [ "${#failed[@]}" -ne 0 ]; then
+            echo "failed: ${failed[*]}"
+            exit 1
+          fi

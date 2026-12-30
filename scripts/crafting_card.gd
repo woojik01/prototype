@@ -5,6 +5,7 @@ const UIStyle = preload("res://scripts/ui_style.gd")
 const ResourceIcons = preload("res://scripts/resource_icons.gd")
 
 var recipe_index := 0
+var shortcut_number := 0
 
 var _font: Font
 var _data: Dictionary = {}
@@ -103,10 +104,15 @@ func _draw() -> void:
 	_draw_mini_gauge(w, result_color, material_missing)
 
 
+## 카드에 보이는 글자는 실제로 눌러야 하는 키다. 패널이 입력 키 문자열을 그대로 넘긴다.
+func shortcut_label() -> String:
+	return String(_data.get("shortcut_label", ""))
+
+
 func _draw_key_badge() -> void:
 	var rect := Rect2(16, 12, 26, 26)
 	UIStyle.draw_panel(self, rect, 8, Color(0.10, 0.17, 0.28, 0.96), Color(0.72, 0.82, 0.95, 0.38))
-	UIStyle.draw_text(self, _font, rect.position + Vector2(0, 18), str(recipe_index + 1), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13, UIStyle.TEXT_COLOR)
+	UIStyle.draw_text(self, _font, rect.position + Vector2(0, 18), shortcut_label(), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13, UIStyle.TEXT_COLOR)
 
 
 func _draw_arrow(color: Color) -> void:

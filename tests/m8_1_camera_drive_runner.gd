@@ -151,8 +151,8 @@ func _test_drive_toggle_blocked_contexts() -> void:
 	_press_q(scene)
 	_check(not _gs.drive_active, "제작 패널이 열려 있으면 Q가 무시된다")
 	scene._close_crafting()
-	# 이착륙 전환·게임 오버·엔딩 중에는 토글되지 않는다.
-	for phase in [scene.Phase.TRANSITION, scene.Phase.RETURN_TRANSITION, scene.Phase.GAME_OVER, scene.Phase.ENDING, scene.Phase.EARTH_LAUNCH]:
+	# 이착륙 전환·선체 파손·엔딩 중에는 토글되지 않는다.
+	for phase in [scene.Phase.TRANSITION, scene.Phase.RETURN_TRANSITION, scene.Phase.WRECK, scene.Phase.ENDING, scene.Phase.EARTH_LAUNCH]:
 		scene._phase = phase
 		_press_q(scene)
 		_check(not _gs.drive_active, "Phase %d에서는 Q가 무시된다" % phase)
@@ -266,7 +266,7 @@ func _test_high_speed_off_deceleration() -> void:
 	_check(max_frame_move < 200.0, "OFF 전환 중 위치 순간이동이 없다 (최대 프레임 이동 %.1fpx)" % max_frame_move)
 	_check(gentle_pull_seen, "전환 구간에 완만한 감속률(Tuning.DRIVE_OFF_CAP_PULL)이 적용된다")
 	_check(scene.ship.velocity.length() < 1200.0, "4초 후 속도가 일반 범위로 돌아온다 (%.0f)" % scene.ship.velocity.length())
-	_check(scene._phase != scene.Phase.GAME_OVER and scene.ship.hull > 0.0, "OFF 전환 자체가 즉사 충돌을 만들지 않는다")
+	_check(scene._phase != scene.Phase.WRECK and scene.ship.hull > 0.0, "OFF 전환 자체가 즉사 충돌을 만들지 않는다")
 	_measured["drive_off_decel_seconds_to_1200"] = 4.0
 	_measured["speed_after_4s_off"] = snappedf(scene.ship.velocity.length(), 1.0)
 	await _free_scene(scene)

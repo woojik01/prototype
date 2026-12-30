@@ -16,6 +16,7 @@ enum Phase {
 	EXPLORE,
 	TAKEOFF,
 	CHANGING,
+	WRECK,
 }
 
 @onready var starfield: Control = $StarfieldLayer/Starfield
@@ -75,13 +76,18 @@ var _pickup_label: Label
 const LANDMARK_INVESTIGATE_ARC := 170.0
 var _pickup_time := 0.0
 var _pickup_duration := 1.0
+var _wreck_timer := 0.0
 
 
 func _ready() -> void:
+	if not GameState.discovery_logged.is_connected(_on_discovery_logged):
+		GameState.discovery_logged.connect(_on_discovery_logged)
 	_touch_input_active = GameState.touch_input_enabled()
 	GameState.player_in_ship = false
 	GameState.current_scene_kind = "planet"
 	data = GameState.landable_bodies[GameState.current_planet]
+	# R10: 표면 장면에 들어올 때 이 행성의 지형·랜드마크·노드를 만든다.
+	data.ensure_surface()
 	_landing_angle = fposmod(GameState.handoff_ship_angle, TAU)
 	_focus_angle = fposmod(GameState.handoff_angle, TAU)
 	# R4 이어하기: 저장된 표면 각도에서 착륙 연출 없이 바로 걷기 상태로 시작한다.
@@ -94,7 +100,7 @@ func _ready() -> void:
 	starfield.focus = GameState.handoff_starfield_focus
 	_starfield_start = starfield.focus
 	astronaut.center = Vector2.ZERO
-	astronaut.surface_radius = Tuning.PLANET_SURFACE_RADIUS
+	astronaut.surface_radius = data.surface_radius
 	astronaut.height_query = Callable(data, "height_at")
 	astronaut.gravity = Tuning.BASE_GRAVITY * data.gravity_scale
 	astronaut.walk_speed = Tuning.WALK_SPEED
@@ -112,7 +118,7 @@ func _ready() -> void:
 	_build_pause_menu()
 	if not GameState.rescue_requested.is_connected(_on_rescue_requested):
 		GameState.rescue_requested.connect(_on_rescue_requested)
-	resource_hud.panel_offset = Vector2(16, 242)
+	resource_hud.panel_offset = Vector2(16, 274)
 	resource_hud.set_active_planet(GameState.current_planet)
 	resource_hud.visible = false
 	_ui_layer.visible = false
@@ -176,8 +182,16 @@ func _input(event: InputEvent) -> void:
 		elif event.keycode == KEY_ESCAPE and _can_pause():
 			_pause_menu.open()
 			get_viewport().set_input_as_handled()
-		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_8:
-			_craft_recipe(event.keycode - KEY_1)
+		elif _is_crafting_open() and event.keycode == KEY_TAB:
+			_crafting_panel.turn_page(-1 if event.shift_pressed else 1)
+			get_viewport().set_input_as_handled()
+		elif _is_crafting_open() and event.keycode >= KEY_0 and event.keycode <= KEY_9:
+			var digit: int = event.keycode - KEY_0
+			if digit == 0:
+				digit = 10
+			var shortcut_index: int = _crafting_panel.recipe_for_shortcut(digit)
+			if shortcut_index >= 0:
+				_craft_recipe(shortcut_index)
 			get_viewport().set_input_as_handled()
 
 
@@ -207,7 +221,7 @@ func _apply_input_mode() -> void:
 
 func _build_resource_nodes() -> void:
 	_resource_nodes.clear()
-	var angles := ResourceNodeScript.generate_angles(data.terrain_seed, maxi(data.node_count, 1))
+	var angles: Array = data.node_angles
 	for i in angles.size():
 		var node := ResourceNodeScript.new()
 		resource_nodes_root.add_child(node)
@@ -234,7 +248,7 @@ func _build_surface() -> void:
 
 
 func _surface_point(angle: float) -> Vector2:
-	return Vector2.from_angle(angle) * (Tuning.PLANET_SURFACE_RADIUS + data.height_at(angle))
+	return Vector2.from_angle(angle) * (data.surface_radius + data.height_at(angle))
 
 
 func _set_camera_for_focus(focus_angle: float, zoom_value: float) -> void:
@@ -255,7 +269,7 @@ func _anchor_contact(point: Vector2, desired_screen: Vector2) -> void:
 
 
 func _space_zoom() -> float:
-	return Tuning.PLANET_SURFACE_RADIUS / maxf(data.radius, 1.0)
+	return data.surface_radius / maxf(data.radius, 1.0)
 
 
 func _place_ship() -> void:
@@ -290,7 +304,7 @@ func _spawn_landing_dust() -> void:
 	elif GameState.last_landing_result == Planet.LandingResult.COLLISION:
 		count = 40
 		speed = 200.0
-	effect.setup(data.surface_color2, count, speed, data.terrain_seed + 91)
+	effect.setup(data.surface_color_at(_landing_angle), count, speed, data.terrain_seed + 91)
 
 
 func _oxygen_drain_active() -> bool:
@@ -309,6 +323,10 @@ func _process(delta: float) -> void:
 			_update_explore(delta)
 		Phase.TAKEOFF:
 			_update_takeoff(delta)
+		Phase.WRECK:
+			_wreck_timer = maxf(_wreck_timer - delta, 0.0)
+			if _wreck_timer <= 0.0:
+				_resolve_wreck()
 	var oxygen_multiplier := Tuning.COMET_OXYGEN_MULTIPLIER if data.body_type == "comet" else 1.0
 	GameState.drain_oxygen(delta, drain_active, oxygen_multiplier)
 	_update_sky()
@@ -354,6 +372,7 @@ func _finish_landing() -> void:
 
 func _update_explore(delta: float) -> void:
 	_focus_angle = astronaut.theta
+	resource_hud.set_active_resource(data.resource_at_angle(astronaut.theta))
 	camera.zoom = Vector2.ONE
 	_set_camera_for_focus(_focus_angle, 1.0)
 	_explore_blend = minf(_explore_blend + delta, 1.0)
@@ -448,6 +467,15 @@ func _craft_recipe(recipe_index: int) -> void:
 	_crafting_panel.refresh()
 
 
+## R10 표면에서의 발견 알림(랜드마크 조사·희귀 자원 채집).
+func _on_discovery_logged(category: String, display_name: String) -> void:
+	match category:
+		"landmarks":
+			_show_notice("항해 일지 · 랜드마크 %s" % display_name)
+		"resources":
+			_show_notice("항해 일지 · 희귀 자원 %s" % display_name)
+
+
 func _show_notice(message: String) -> void:
 	if _notice_label == null:
 		return
@@ -482,7 +510,7 @@ func _nearest_landmark() -> Dictionary:
 		if GameState.landmark_investigated(key):
 			continue
 		var delta: float = data.angle_delta(astronaut.theta, float(landmark["angle"]))
-		var arc := absf(delta) * Tuning.PLANET_SURFACE_RADIUS
+		var arc := absf(delta) * data.surface_radius
 		if arc < best_arc:
 			best_arc = arc
 			best = {"index": index, "kind": String(landmark["kind"]), "key": key}
@@ -496,7 +524,7 @@ func _try_investigate_landmark() -> void:
 	var landmark := _nearest_landmark()
 	if landmark.is_empty():
 		return
-	var result := GameState.investigate_landmark(String(data.id), int(landmark["index"]))
+	var result := GameState.investigate_landmark(String(data.id), int(landmark["index"]), String(landmark["kind"]))
 	GameState.request_autosave("landmark")
 	var fragment: Dictionary = result.get("fragment", {})
 	if bool(fragment.get("added", false)):
@@ -673,6 +701,36 @@ func _on_rescue_requested() -> void:
 	_set_camera_for_focus(_focus_angle, 1.0)
 	_apply_input_mode()
 	_show_notice("산소 고갈: 우주선으로 구조됨")
+	if GameState.hull <= 0.0:
+		_handle_wreck()
+
+
+## R8: 표면에서 선체가 0이 되면 게임 오버가 아니라 마지막 기록 지점 복귀다.
+func _handle_wreck() -> void:
+	GameState.telemetry_event("wreck", {"cause": "산소 고갈", "scene": "planet"})
+	_phase = Phase.WRECK
+	_wreck_timer = Tuning.WRECK_RECOVERY_DELAY
+	astronaut.physics_enabled = false
+	astronaut.move_axis = 0.0
+	_close_crafting()
+	_mining_controller.cancel()
+	_prompt_panel.visible = false
+	_prompt.visible = false
+	_show_notice("선체 파손 · 기록 지점에서 재개합니다")
+
+
+func _resolve_wreck() -> void:
+	var restored: bool = GameState.recover_from_wreck()
+	if restored and GameState.auto_change_scenes:
+		return
+	if not restored:
+		GameState.emergency_repair()
+	ship.hull = GameState.hull
+	ship.fuel = GameState.fuel
+	astronaut.physics_enabled = true
+	_phase = Phase.EXPLORE
+	_apply_input_mode()
+	_show_notice("현장 수리 완료 · 선체 %d" % int(GameState.hull))
 
 
 func _update_takeoff(delta: float) -> void:
@@ -726,7 +784,7 @@ func _update_sky() -> void:
 func _draw() -> void:
 	if data == null:
 		return
-	draw_colored_polygon(_surface_points, data.surface_color)
+	draw_polygon(_surface_points, _surface_colors())
 	_draw_strata()
 	_draw_surface_details()
 	_draw_textures()
@@ -737,12 +795,19 @@ func _draw() -> void:
 	draw_polyline(_surface_closed, Color(data.surface_color2, 0.88), 2.0)
 
 
+func _surface_colors() -> PackedColorArray:
+	var colors := PackedColorArray()
+	for i in Tuning.SAMPLE_COUNT:
+		colors.append(data.surface_color_at(TAU * float(i) / float(Tuning.SAMPLE_COUNT)))
+	return colors
+
+
 func _draw_strata() -> void:
 	for offset in data.strata_offsets:
 		var points := PackedVector2Array()
 		for i in 33:
 			var angle := _focus_angle - VISIBLE_ARC + VISIBLE_ARC * 2.0 * float(i) / 32.0
-			var radius := Tuning.PLANET_SURFACE_RADIUS + data.height_at(angle) - float(offset)
+			var radius := data.surface_radius + data.height_at(angle) - float(offset)
 			points.append(Vector2.from_angle(angle) * radius)
 		draw_polyline(points, Color(data.surface_color.darkened(0.32), 0.20), 1.2)
 
@@ -888,6 +953,56 @@ func _draw_landmark_shapes(landmark: Dictionary) -> void:
 				Vector2(-30, 2), Vector2(-18, -3), Vector2(-6, 3),
 				Vector2(7, -4), Vector2(20, 2), Vector2(30, -2),
 			]), Color(data.accent_color, 0.9), 3.0)
+		"glass_arch":
+			draw_arc(Vector2(0, 0), 26.0, PI, TAU, 26, Color(data.surface_color2, 0.72), 5.0)
+			draw_arc(Vector2(0, 0), 26.0, PI, TAU, 26, Color(data.accent_color, 0.85), 1.6)
+			draw_line(Vector2(-26, 0), Vector2(-26, -10), Color(light, 0.65), 2.0)
+			draw_line(Vector2(26, 0), Vector2(26, -10), Color(light, 0.65), 2.0)
+		"sulfur_vent":
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-16, 0), Vector2(-8, -13), Vector2(6, -16), Vector2(16, 0),
+			]), dark)
+			draw_circle(Vector2(0, -18), 6.0, Color(data.accent_color, 0.42))
+			draw_circle(Vector2(5, -27), 4.0, Color(data.accent_color, 0.28))
+			draw_circle(Vector2(-3, -9), 2.5, Color(1.0, 1.0, 0.72, 0.55))
+		"salt_spire":
+			for offset in [-14.0, 0.0, 14.0]:
+				var spire: float = 18.0 + (14.0 - absf(offset)) * 0.9
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(offset - 7, 0), Vector2(offset - 2, -spire * 0.6),
+					Vector2(offset + 3, -spire), Vector2(offset + 7, 0),
+				]), Color(data.surface_color2, 0.62))
+		"ruin":
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(-24, 0), Vector2(-22, -26), Vector2(-8, -24),
+				Vector2(-6, -12), Vector2(6, -14), Vector2(8, -30),
+				Vector2(23, -28), Vector2(24, 0),
+			]), Color(dark, 0.85))
+			for column in [-16.0, -2.0, 12.0]:
+				draw_line(Vector2(column, 0), Vector2(column, -22.0), Color(light, 0.55), 2.0)
+			draw_line(Vector2(-24, -26), Vector2(24, -28), Color(data.accent_color, 0.45), 2.0)
+		"wreck_field":
+			for plate in [
+				[-20.0, -3.0, 12.0, -0.22], [2.0, -8.0, 9.0, 0.34], [18.0, -2.0, 8.0, -0.12],
+			]:
+				var px: float = plate[0]
+				var py: float = plate[1]
+				var plate_size: float = plate[2]
+				var tilt: float = plate[3]
+				draw_set_transform(Vector2(px, py), tilt, Vector2(1.0, 0.7))
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(-plate_size, 0), Vector2(-plate_size * 0.4, -plate_size * 0.55),
+					Vector2(plate_size, -plate_size * 0.2), Vector2(plate_size * 0.6, plate_size * 0.4),
+				]), Color(dark, 0.9))
+				draw_polyline(PackedVector2Array([
+					Vector2(-plate_size, 0), Vector2(plate_size, -plate_size * 0.2),
+					Vector2(plate_size * 0.6, plate_size * 0.4),
+				]), Color(data.accent_color, 0.5), 1.5)
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		"anomaly":
+			draw_arc(Vector2(0, -18), 18.0, 0.0, TAU, 28, Color(data.accent_color, 0.68), 2.0)
+			draw_arc(Vector2(0, -18), 11.0, 0.0, TAU, 22, Color(data.surface_color2, 0.55), 1.5)
+			draw_circle(Vector2(0, -18), 4.0, Color(1.0, 1.0, 1.0, 0.75))
 
 
 func _draw_features() -> void:

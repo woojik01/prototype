@@ -30,8 +30,10 @@ func _run_tests() -> void:
 
 
 func _test_planet_data(data: PlanetData) -> void:
+	# R10: 표면 데이터는 근접 관측·착륙 시점에 만들어진다.
+	data.ensure_surface()
 	_check(data.height_samples.size() == Tuning.SAMPLE_COUNT, "%s height sample count" % data.display_name)
-	_check(data.landmarks.size() >= 3 and data.landmarks.size() <= 5, "%s landmark count" % data.display_name)
+	_check(data.landmarks.size() >= PlanetData.LANDMARK_COUNT_MIN and data.landmarks.size() <= PlanetData.LANDMARK_COUNT_MAX, "%s landmark count" % data.display_name)
 	_check(data.textures.size() >= 12, "%s ground texture count" % data.display_name)
 	_check(absf(data.sample_height_at(0.0) - data.sample_height_at(TAU)) < 0.0001, "%s height wrap" % data.display_name)
 	_check(absf(data.height_at(0.0) - data.height_at(TAU)) < 0.0001, "%s pixel height wrap" % data.display_name)
@@ -39,14 +41,14 @@ func _test_planet_data(data: PlanetData) -> void:
 	var planet := PlanetScript.new()
 	planet.setup(data)
 	for angle in [0.0, 0.7, 2.4, 4.8, TAU - 0.01]:
-		var scaled_radius: float = planet.surface_radius_at(angle) * Tuning.PLANET_SURFACE_RADIUS / data.radius
-		var polar_radius: float = Tuning.PLANET_SURFACE_RADIUS + data.height_at(angle)
+		var scaled_radius: float = planet.surface_radius_at(angle) * data.surface_radius / data.radius
+		var polar_radius: float = data.surface_radius + data.height_at(angle)
 		_check(absf(scaled_radius - polar_radius) < 0.01, "%s shared radius mapping" % data.display_name)
 	var maximum_step := 0.0
 	for i in Tuning.SAMPLE_COUNT:
 		var next: int = (i + 1) % Tuning.SAMPLE_COUNT
 		maximum_step = maxf(maximum_step, absf(data.height_samples[next] - data.height_samples[i]))
-	var arc_step: float = Tuning.PLANET_SURFACE_RADIUS * TAU / float(Tuning.SAMPLE_COUNT)
+	var arc_step: float = data.surface_radius * TAU / float(Tuning.SAMPLE_COUNT)
 	var slope: float = maximum_step * 2.0 * Tuning.HEIGHT_AMPLITUDE / arc_step
 	_check(slope < 0.5, "%s walkable slope %.3f" % [data.display_name, slope])
 	planet.free()

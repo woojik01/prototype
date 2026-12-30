@@ -54,14 +54,29 @@ const RECIPES := [
 		"resource_id": "exium", "resource_amount": 4, "restore": 1.0,
 		"feedback": "드라이브 개량 II · 최고 속도 +1,200 · 경계 조향 이상 절반 상쇄", "base_known": false, "fragments": 3, "sources": [],
 	},
+	{
+		"id": "silicate_seal", "display_name": "규화물 실런트", "stat": "hull", "stat_label": "선체",
+		"resource_id": "silicate", "resource_amount": 1, "restore": 16.0,
+		"feedback": "규화물 실런트 · 선체 +16", "base_known": false, "fragments": 2, "sources": [],
+	},
+	{
+		"id": "sulfur_fuel", "display_name": "황 연료", "stat": "fuel", "stat_label": "연료",
+		"resource_id": "sulfur", "resource_amount": 1, "restore": 22.0,
+		"feedback": "황 연료 · 연료 +22", "base_known": false, "fragments": 2, "sources": [],
+	},
+	{
+		"id": "crystal_oxygen", "display_name": "수정 산소 정제", "stat": "oxygen", "stat_label": "산소",
+		"resource_id": "crystal", "resource_amount": 1, "restore": 55.0,
+		"feedback": "수정 산소 정제 · 산소 +55", "base_known": false, "fragments": 2, "sources": [],
+	},
 ]
 
 ## 획득 경로별로 나올 수 있는 레시피. 결정론적 해시로 하나를 고른다.
 const SOURCE_POOLS := {
-	SOURCE_DERELICT: ["signal_amplifier", "drive_mk1"],
-	SOURCE_CLUSTER: ["long_scanner", "drive_mk1"],
-	SOURCE_SIGNAL: ["signal_amplifier", "drive_mk2"],
-	SOURCE_LANDMARK: ["long_scanner", "drive_mk2", "drive_mk3"],
+	SOURCE_DERELICT: ["signal_amplifier", "drive_mk1", "silicate_seal"],
+	SOURCE_CLUSTER: ["long_scanner", "drive_mk1", "crystal_oxygen"],
+	SOURCE_SIGNAL: ["signal_amplifier", "drive_mk2", "sulfur_fuel"],
+	SOURCE_LANDMARK: ["long_scanner", "drive_mk2", "drive_mk3", "silicate_seal"],
 }
 
 const DRIVE_ID := "drive_mk1"
