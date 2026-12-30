@@ -45,6 +45,8 @@ var _retired_system_states: Dictionary = {}
 var _emergency_bodies: Dictionary = {}
 var _emergency_cooldown := 0.0
 var _emergency_serial := 0
+## R11 공전 시각. 천체 위치는 이 값(과 시드)의 순수 함수다.
+var orbit_time := 0.0
 
 
 func initialize(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
@@ -82,6 +84,7 @@ func chunks_clear() -> void:
 	_emergency_bodies.clear()
 	_emergency_cooldown = 0.0
 	_emergency_serial = 0
+	orbit_time = 0.0
 
 
 ## R3 장거리 스캐너. 청크 활성 반경을 늘려 옅게나마 더 먼 우주까지 보이게 한다.
@@ -250,10 +253,14 @@ func _generate_system_cell(cell_coord: Vector2i) -> void:
 	for index in planets.size():
 		var planet_data: Dictionary = planets[index]
 		var star_data: Dictionary = stars[int(planet_data["star_index"])]
-		var position: Vector2 = star_data["pos"] + Vector2.from_angle(float(planet_data["angle"])) * float(planet_data["orbit"])
+		var orbit_center: Vector2 = plan.get("orbit_center", star_data["pos"])
+		var position: Vector2 = orbit_center + Vector2.from_angle(float(planet_data["angle"])) * float(planet_data["orbit"])
 		var planet := _make_planet("%s_planet_%d" % [system.id, index], String(planet_data["name"]), String(planet_data["resource"]), position, float(planet_data["radius"]), int(planet_data["seed"]))
 		planet.orbit_radius = float(planet_data["orbit"])
 		planet.orbit_angle = float(planet_data["angle"])
+		planet.orbit_phase = float(planet_data["angle"])
+		planet.orbit_speed = float(planet_data.get("speed", 0.0))
+		planet.orbit_center = orbit_center
 		planet.parent_id = system.id
 		planet.system_name = system.display_name
 		stored.append(planet)
@@ -263,6 +270,12 @@ func _generate_system_cell(cell_coord: Vector2i) -> void:
 			var moon_position: Vector2 = position + Vector2.from_angle(float(moon_data["angle"])) * float(moon_data["distance"])
 			var moon := _make_planet("%s_moon_%d_%d" % [system.id, index, moon_index], String(moon_data["name"]), String(moon_data["resource"]), moon_position, float(moon_data["radius"]), int(moon_data["seed"]))
 			moon.body_type = "moon"
+			moon.orbit_radius = float(moon_data["distance"])
+			moon.orbit_angle = float(moon_data["angle"])
+			moon.orbit_phase = float(moon_data["angle"])
+			moon.orbit_speed = float(moon_data.get("speed", 0.0))
+			moon.orbit_host_id = planet.id
+			moon.orbit_center = position
 			moon.parent_id = planet.id
 			moon.gravity_scale = 0.45
 			moon.system_name = system.display_name
@@ -281,6 +294,37 @@ func _generate_system_cell(cell_coord: Vector2i) -> void:
 	_system_bodies[cell_coord] = []
 	for body in stored:
 		_store_system_body(cell_coord, body)
+
+
+## R11 공전 시각을 정하고 활성 천체 위치를 다시 계산한다.
+## 위치는 시각의 순수 함수이므로 셀을 나갔다 들어와도, 저장을 불러와도 같은 자리에 있다.
+func set_orbit_time(value: float) -> void:
+	orbit_time = maxf(value, 0.0)
+	_apply_orbits()
+
+
+func advance_orbit_time(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	set_orbit_time(orbit_time + delta)
+
+
+## 활성 천체만 움직인다. 별·소행성은 제자리이고, 위성은 자기 행성을 따라간다.
+## 노드를 다시 만들지 않으므로(위치는 PlanetData가 들고 있다) 비용은 산술 연산뿐이다.
+func _apply_orbits() -> void:
+	if bodies.is_empty():
+		return
+	var planet_positions: Dictionary = {}
+	for body in bodies:
+		if body.orbit_speed == 0.0 or not body.orbit_host_id.is_empty():
+			continue
+		body.apply_orbit(body.orbit_center, orbit_time)
+		planet_positions[body.id] = body.space_position
+	for body in bodies:
+		if body.orbit_speed == 0.0 or body.orbit_host_id.is_empty():
+			continue
+		var host_position: Vector2 = planet_positions.get(body.orbit_host_id, body.orbit_center)
+		body.apply_orbit(host_position, orbit_time)
 
 
 func _update_system_cells(focus: Vector2) -> bool:

@@ -16,7 +16,7 @@ env:
 
 jobs:
   test:
-    name: 21 headless suites
+    name: 22 headless suites
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -80,6 +80,7 @@ jobs:
             biomes_runner
             star_system_runner
             journal_runner
+            orbit_runner
             perf_runner
             m8_telemetry_flag_runner
           )
@@ -108,5 +109,59 @@ jobs:
           echo "passed: ${passed} / ${#suites[@]}"
           if [ "${#failed[@]}" -ne 0 ]; then
             echo "failed: ${failed[*]}"
+            exit 1
+          fi
+
+  render-perf:
+    name: Rendered frame measurement (Xvfb)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install rendering libraries (software GL + Xvfb)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri \
+            libfontconfig1 libxcursor1 libxinerama1 libxrandr2 libxi6 unzip
+
+      - name: Cache Godot ${{ env.GODOT_VERSION }}
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Install Godot ${{ env.GODOT_VERSION }}
+        run: |
+          mkdir -p "$HOME/godot"
+          cd "$HOME/godot"
+          if [ ! -x "$GODOT_BIN" ]; then
+            curl -fsSL -o godot.zip \
+              "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${GODOT_BIN}.zip"
+            unzip -o -q godot.zip
+            chmod +x "$GODOT_BIN"
+            rm -f godot.zip
+          fi
+          "$HOME/godot/$GODOT_BIN" --version
+
+      - name: Import project
+        run: |
+          "$HOME/godot/$GODOT_BIN" --headless --path . --import
+
+      - name: Measure rendered frames (orbit on vs off)
+        shell: bash
+        run: |
+          set -u
+          log="$(mktemp)"
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            "$HOME/godot/$GODOT_BIN" --path . --script res://tests/fps_runner.gd \
+            --rendering-driver opengl3 >"$log" 2>&1
+          status=$?
+          grep -E "render perf" "$log" || true
+          if [ "$status" -ne 0 ] || ! grep -q "render perf PASSED" "$log"; then
+            echo "::error title=fps_runner::실패 (exit ${status})"
+            tail -40 "$log"
             exit 1
           fi

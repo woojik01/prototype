@@ -96,6 +96,7 @@ func _test_exploration_step() -> void:
 	universe.initialize(TEST_SEED)
 	universe.update_exploration(Vector2.ZERO, Vector2.RIGHT, 0.0, {})
 	var samples: Array[float] = []
+	var orbit_samples: Array[float] = []
 	var position := Vector2.ZERO
 	var cells_max := 0
 	var nodes_max := 0
@@ -104,9 +105,17 @@ func _test_exploration_step() -> void:
 		var start := _now_ms()
 		universe.update_exploration(position, Vector2.RIGHT, 0.016, {})
 		samples.append(_now_ms() - start)
+		# R11: 게임은 스트리밍 직후 공전 시각을 진행시킨다. 그 비용을 따로 잰다.
+		var orbit_start := _now_ms()
+		universe.advance_orbit_time(0.016)
+		orbit_samples.append(_now_ms() - orbit_start)
 		cells_max = maxi(cells_max, universe.active_cell_count())
 		nodes_max = maxi(nodes_max, universe.bodies.size())
 	var average := _average(samples)
+	_measured["orbit_update_ms_avg"] = snappedf(_average(orbit_samples), 0.001)
+	_measured["orbit_update_ms_best"] = snappedf(_min(orbit_samples), 0.001)
+	_check(_min(orbit_samples) <= 1.0, "공전 갱신 1회가 1ms 이하다 (%.3fms)" % _min(orbit_samples))
+	_check(_average(orbit_samples) <= 2.0, "공전 갱신 평균이 2ms 이하다 (%.3fms)" % _average(orbit_samples))
 	_measured["exploration_step_ms_avg"] = snappedf(average, 0.001)
 	_measured["exploration_step_ms_max"] = snappedf(_max(samples), 0.001)
 	_measured["active_cells_max"] = cells_max

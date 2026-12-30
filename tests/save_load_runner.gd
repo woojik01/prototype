@@ -37,6 +37,7 @@ func _run() -> void:
 	_test_v1_to_v2_migration()
 	_test_empty_slot()
 	_test_snapshot_restore_roundtrip()
+	_test_orbit_state_roundtrip()
 	_test_planet_restore()
 	await _test_scene_restore()
 	_test_autosave_debounce()
@@ -278,6 +279,52 @@ func _test_snapshot_restore_roundtrip() -> void:
 	_check(restored_body != null and restored_body.reward_claimed, "보상 수령 상태가 되돌아온다")
 	var node_key: String = _gs.resource_node_key(body.id, 0)
 	_check(int(_gs.resource_node_states.get(node_key, {}).get("remaining", -1)) == 1, "채굴 잔량이 되돌아온다")
+
+
+# ------------------------------------------------------ 6b) 공전 시각 복원
+## R11: 천체 위치는 공전 시각의 함수이므로 시각 하나만 저장하면 같은 우주가 돌아온다.
+func _test_orbit_state_roundtrip() -> void:
+	_gs.generate_procedural_universe(TEST_SEED)
+	_gs.reset_progress()
+	_gs.current_scene_kind = "space"
+	_gs.orbit_time = 137.25
+	_gs.procedural.set_orbit_time(_gs.orbit_time)
+	var before: Dictionary = {}
+	for body in _gs.bodies:
+		before[body.id] = body.space_position
+	var snapshot: Dictionary = _gs.snapshot()
+	_check(snapshot["world"].has("orbit_time"), "스냅샷에 공전 시각이 있다")
+	_check(absf(float(snapshot["world"]["orbit_time"]) - 137.25) < 0.02, "공전 시각이 저장된다 (%.2f)" % float(snapshot["world"]["orbit_time"]))
+	var stored_positions: Dictionary = before.duplicate()
+
+	_gs.generate_procedural_universe(999)
+	_check(absf(_gs.orbit_time) < 0.001, "새 우주는 공전 시각 0에서 시작한다")
+	_check(_gs.restore_from(snapshot), "공전 시각 복원 성공")
+	_check(absf(_gs.orbit_time - 137.25) < 0.02, "공전 시각이 되돌아온다 (%.2f)" % _gs.orbit_time)
+	var worst := 0.0
+	var missing := 0
+	for body in _gs.bodies:
+		if not stored_positions.has(body.id):
+			missing += 1
+			continue
+		worst = maxf(worst, body.space_position.distance_to(stored_positions[body.id]))
+	_check(missing == 0, "복원 후 천체가 모두 있다 (누락 %d개)" % missing)
+	_check(worst < 0.6, "복원 후 천체가 같은 자리에 있다 (최대 오차 %.3fpx)" % worst)
+
+	# 공전 시각이 없던 예전 저장(v1·초기 v2)은 0으로 시작한다.
+	var legacy_snapshot: Dictionary = snapshot.duplicate(true)
+	legacy_snapshot["world"] = {"seed": TEST_SEED}
+	_check(_gs.restore_from(legacy_snapshot), "공전 시각 없는 저장도 복원된다")
+	_check(absf(_gs.orbit_time) < 0.001, "공전 시각이 없는 저장은 0에서 시작한다 (%.3f)" % _gs.orbit_time)
+
+	# 반복 저장·복원에서도 값이 흔들리지 않는다.
+	var stable := true
+	for round_index in 3:
+		var again: Dictionary = _gs.snapshot()
+		if absf(float(again["world"]["orbit_time"]) - _gs.orbit_time) > 0.02:
+			stable = false
+		_gs.restore_from(again)
+	_check(stable, "반복 저장·복원에서도 공전 시각이 유지된다")
 
 
 # ------------------------------------------------------ 7) 표면(행성) 복원

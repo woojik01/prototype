@@ -664,9 +664,21 @@ func _update_procedural_streaming(delta: float) -> void:
 	var result: Dictionary = GameState.update_exploration(ship.position, direction, delta)
 	if bool(result.get("changed", false)):
 		_build_planets()
+	_sync_orbit_positions()
 	var emergency_resource := String(result.get("emergency_resource", ""))
 	if not emergency_resource.is_empty() and GameState.assisted_mode:
 		hud.show_notice("긴급 신호 포착 · 전방의 %s 화물을 확인하세요" % ResourceCatalogScript.display_name(emergency_resource))
+
+
+## R11 공전 반영. 데이터가 들고 있는 위치를 노드에 그대로 옮긴다.
+## 천체를 다시 만들지 않으므로(증분 갱신 유지) 공전이 재생성을 유발하지 않는다.
+func _sync_orbit_positions() -> void:
+	for body_data in GameState.bodies:
+		var node: Node2D = _body_nodes_by_id.get(body_data.id)
+		if node == null or not is_instance_valid(node):
+			continue
+		if node.position != body_data.space_position:
+			node.position = body_data.space_position
 
 
 func _advance_comets(delta: float) -> void:

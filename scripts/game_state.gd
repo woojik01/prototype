@@ -90,6 +90,10 @@ var telemetry = TelemetryScript.new()
 var _milestones: Dictionary = {}
 var _exium_seen := false
 var _discovery_cooldown := 0.0
+## R11 공전 시각. 시각 -> 위치가 순수 함수라 프레임레이트와 무관하고, 저장에도 이 값만 남긴다.
+var orbit_time := 0.0
+## 시간 배속. 일시정지는 트리 pause가 멈추고, 배속은 이 값이 담당한다.
+var orbit_rate := 1.0
 
 var auto_change_scenes := true
 
@@ -146,6 +150,7 @@ func _setup_debug_flags() -> void:
 
 
 func generate_procedural_universe(seed_value: int = Tuning.UNIVERSE_SEED) -> void:
+	orbit_time = 0.0
 	procedural.initialize(seed_value)
 	universe_seed = procedural.used_seed
 	_sync_procedural_bodies()
@@ -175,6 +180,10 @@ func update_exploration(player_position: Vector2, direction: Vector2, delta: flo
 		"assisted_mode": assisted_mode,
 	}
 	var result: Dictionary = procedural.update_exploration(player_position, direction, delta, needs)
+	# R11: 공전 시각을 진행시킨 뒤 위치를 다시 계산한다. 노드는 다시 만들지 않는다.
+	if delta > 0.0:
+		orbit_time += delta * maxf(orbit_rate, 0.0)
+		procedural.set_orbit_time(orbit_time)
 	_sync_procedural_bodies()
 	_observe_discoveries(player_position, delta)
 	distance_from_earth = player_position.length()
@@ -842,7 +851,7 @@ func snapshot() -> Dictionary:
 	return {
 		"saved_at_unix": int(Time.get_unix_time_from_system()),
 		"play_seconds": snappedf(run_elapsed, 0.01),
-		"world": {"seed": universe_seed},
+		"world": {"seed": universe_seed, "orbit_time": snappedf(orbit_time, 0.01)},
 		"scene": scene_data,
 		"stats": {
 			"fuel": snappedf(fuel, 0.1),
@@ -888,6 +897,9 @@ func restore_from(data: Dictionary) -> bool:
 	var world: Dictionary = data.get("world", {})
 	var seed_value := int(world.get("seed", Tuning.UNIVERSE_SEED))
 	generate_procedural_universe(seed_value)
+	# R11: 저장된 공전 시각으로 천체를 같은 자리에 되돌린다(v1 저장에는 없으므로 0).
+	orbit_time = maxf(float(world.get("orbit_time", 0.0)), 0.0)
+	procedural.set_orbit_time(orbit_time)
 
 	# 2) 상태 기본값 정리(지식·수집 상태를 지우지 않도록 reset_progress를 쓰지 않는다)
 	story.reset_progress()

@@ -8,6 +8,12 @@ extends RefCounted
 ##
 ## `plan()`은 순수 함수다. 같은 월드 시드·같은 셀 좌표는 언제나 같은 항성계를
 ## 돌려주므로, 저장에는 결과를 넣지 않고 "무엇을 발견했는지"만 남긴다.
+##
+## R11: 행성이 실제로 공전한다. 공전 궤도는 **중심에서의 거리 하나**로만
+## 결정되므로, 두 천체의 궤도 거리 차이가 두 반지름의 합보다 크면 어떤 각도에서도
+## 겹치지 않는다. 단성계는 항성 중심, 쌍성계는 두 항성의 중점(바리센터)을 중심으로
+## 삼아 한 시스템의 행성이 모두 같은 중심을 돌게 했다. 이 규칙 덕분에
+## "겹침 0 · 셀 이탈 0"을 정지 배치가 아니라 **공전 내내** 만족한다.
 
 const CELL_SIZE := 11000.0
 const BINARY_CHANCE := 0.15
@@ -24,11 +30,19 @@ const BELT_MIN_RADIUS := 4200.0
 const BELT_MAX_RADIUS := 4900.0
 const CELL_MARGIN := 8.0
 const BODY_GAP := 24.0
-const ANGLE_STEP := PI / 6.0
-const ANGLE_TRIES := 12
-const ORBIT_SHRINK := 0.85
-const ORBIT_SHRINK_TRIES := 3
-const MIN_ORBIT_GAP := 120.0
+const MIN_MOON_CLEARANCE := 40.0
+## 위성을 계획한 행성은 이웃 궤도에 이만큼의 자리를 미리 비워 둔다.
+## 그래야 위성을 잃지 않고도(0~3 유지) 이웃 행성과 겹치지 않는다.
+const MOON_RESERVE := 450.0
+## 행성 공전 각속도(rad/s) = ORBIT_SPEED_K / 궤도거리^1.5. 안쪽 행성이 빠르다.
+const ORBIT_SPEED_K := 2162.0
+const ORBIT_SPEED_MIN := 0.006
+const ORBIT_SPEED_MAX := 0.09
+## 위성은 행성 둘레를 더 빠르게 돈다. 거리(px)에 반비례한다.
+const MOON_SPEED_K := 2.5
+const MOON_SPEED_MIN := 0.05
+const MOON_SPEED_MAX := 0.35
+const NAME_SPACE := 1000
 const NAME_PREFIXES := ["아", "벨", "카", "드", "에", "프", "기", "노", "루", "세"]
 const NAME_MIDDLES := ["라", "미", "세", "노", "바", "시", "투", "리", "안", "토"]
 const NAME_SUFFIXES := ["론", "리아", "카이", "테", "미르", "온", "바", "엑스", "니", "울"]
@@ -111,48 +125,94 @@ static func plan(world_seed: int, cell_coord: Vector2i) -> Dictionary:
 			"radius": rng.randf_range(80.0, 140.0),
 			"seed": rng.randi(),
 		})
+	# R11 궤도 중심. 단성계는 항성, 쌍성계는 두 항성의 중점(바리센터)이다.
+	# 바리센터 주위에 행성을 놓을 공간이 없으면(셀 경계에 붙은 셀) 항성 중심으로 돌아간다.
+	var orbit_center: Vector2 = stars[0]["pos"]
+	var orbit_hosts: Array = [stars[0]]
+	if star_count == 2:
+		var barycenter: Vector2 = ((stars[0]["pos"] as Vector2) + (stars[1]["pos"] as Vector2)) * 0.5
+		var probe := orbit_bounds(cell_coord, barycenter, stars, 58.0)
+		if float(probe["min"]) <= float(probe["max"]):
+			orbit_center = barycenter
+			orbit_hosts = stars
+	var orbit_direction := orbit_direction_for(cell_coord)
 	var planet_total := rng.randi_range(PLANET_MIN, PLANET_MAX)
 	var moon_budget := rng.randi_range(0, MOON_MAX)
 	var planets: Array = []
-	# 이미 놓인 행성·위성. 겹침 검사와 셀 경계 검사에 함께 쓴다.
-	var placed: Array = []
-	for star in stars:
-		placed.append({"pos": star["pos"], "radius": float(star["radius"])})
+	# 이미 놓인 행성의 궤도 반경. 새 행성은 이 간격을 비켜 놓는다.
+	var bands: Array = []
+	for host in orbit_hosts:
+		var host_distance: float = Vector2(host["pos"]).distance_to(orbit_center)
+		if host_distance > 0.001:
+			bands.append({"center": host_distance, "radius": float(host["radius"]), "reserve": 0.0})
 	for index in planet_total:
-		var desired_orbit := ORBIT_MIN + (ORBIT_MAX - ORBIT_MIN) * (float(index) + rng.randf_range(0.15, 0.85)) / float(planet_total)
+		var jitter := rng.randf_range(0.15, 0.85)
 		var angle := rng.randf() * TAU
 		var host_index := rng.randi_range(0, stars.size() - 1)
-		var host: Dictionary = stars[host_index]
 		var radius := rng.randf_range(58.0, 112.0)
-		var placement := _place_body(cell_coord, host["pos"], desired_orbit, angle, radius, placed)
+		var bounds := orbit_bounds(cell_coord, orbit_center, orbit_hosts, radius)
+		var floor_orbit := float(bounds["min"])
+		var span := maxf(float(bounds["max"]) - floor_orbit, 0.0)
+		var desired := floor_orbit + span * clampf((float(index) + jitter) / float(planet_total), 0.0, 1.0)
+		var orbit := _choose_orbit(floor_orbit, float(bounds["max"]), desired, radius, bands)
+		if orbit < 0.0:
+			# 위성 자리를 미리 비워 둔 탓에 자리가 없으면 예약을 풀고 한 번 더 시도한다.
+			# (그 경우 이웃 행성의 위성은 조여지거나 생략된다. 행성은 잃지 않는다.)
+			orbit = _choose_orbit(floor_orbit, float(bounds["max"]), desired, radius, _relaxed(bands))
+		if orbit < 0.0:
+			# 셀 경계·항성·이미 놓인 행성 사이에 자리가 없으면 이 행성은 만들지 않는다.
+			continue
 		var planet := {
 			"name": random_name(rng),
 			"resource": planet_resource(rng),
-			"orbit": float(placement["orbit"]),
-			"angle": float(placement["angle"]),
+			"orbit": orbit,
+			"angle": angle,
 			"radius": radius,
 			"seed": rng.randi(),
 			"star_index": host_index,
+			"speed": orbit_speed_for(orbit, orbit_direction),
 			"moons": [],
 		}
-		placed.append({"pos": placement["pos"], "radius": radius})
 		if moon_budget > 0:
 			moon_budget -= 1
 			var moon_radius: float = radius * rng.randf_range(0.30, 0.46)
 			var moon_angle := angle + rng.randf_range(1.0, 2.4)
 			var moon_distance: float = radius + moon_radius + rng.randf_range(140.0, 300.0)
-			var moon := _place_moon(cell_coord, placement["pos"], moon_angle, moon_distance, radius, moon_radius, placed)
-			if not moon.is_empty():
-				planet["moons"].append({
-					"name": "%s의 위성" % String(planet["name"]),
-					"resource": moon_resource(String(planet["resource"]), rng),
-					"angle": float(moon["angle"]),
-					"distance": float(moon["distance"]),
-					"radius": moon_radius,
-					"seed": rng.randi(),
-				})
-				placed.append({"pos": moon["pos"], "radius": moon_radius})
+			planet["moon_pending"] = {
+				"radius": moon_radius,
+				"angle": moon_angle,
+				"distance": moon_distance,
+				"seed": rng.randi(),
+			}
 		planets.append(planet)
+		var reserve := MOON_RESERVE if planet.has("moon_pending") else 0.0
+		bands.append({"center": orbit, "radius": radius, "reserve": reserve})
+	# 위성은 행성 배치가 모두 끝난 뒤에 만든다. 위성 궤도는 "이웃 행성과의 간격"에서
+	# 한 번 더 조여야 공전 중에도 이웃 행성과 겹치지 않는다.
+	var moons_placed: Array = []
+	for index in planets.size():
+		var planet: Dictionary = planets[index]
+		if not planet.has("moon_pending"):
+			continue
+		var pending: Dictionary = planet["moon_pending"]
+		var moon_radius := float(pending["radius"])
+		var planet_orbit := float(planet["orbit"])
+		var limit := _moon_distance_limit(cell_coord, orbit_center, orbit_hosts, planets, index, moon_radius, moons_placed)
+		var distance := minf(float(pending["distance"]), limit)
+		if distance < float(planet["radius"]) + moon_radius + MIN_MOON_CLEARANCE:
+			continue
+		(planet["moons"] as Array).append({
+			"name": "%s의 위성" % String(planet["name"]),
+			"resource": moon_resource(String(planet["resource"]), rng),
+			"angle": float(pending["angle"]),
+			"distance": distance,
+			"radius": moon_radius,
+			"speed": moon_speed_for(distance, orbit_direction),
+			"seed": int(pending["seed"]),
+		})
+		moons_placed.append({"orbit": planet_orbit, "distance": distance, "radius": moon_radius})
+	for planet in planets:
+		(planet as Dictionary).erase("moon_pending")
 	var asteroids: Array = []
 	if rng.randf() < BELT_CHANCE:
 		var count := rng.randi_range(BELT_MIN, BELT_MAX)
@@ -165,13 +225,26 @@ static func plan(world_seed: int, cell_coord: Vector2i) -> Dictionary:
 				"seed": rng.randi(),
 				"metallic": rng.randf() < 0.4,
 			})
+	# 소행성대는 공전하는 행성의 궤도 띠를 피한다. 행성이 지나가며 바위를 뚫고
+	# 보이지 않도록, 궤도 띠와 겹치는 바위는 만들지 않는다(대역은 유지된다).
+	var cleared_asteroids: Array = []
+	for asteroid in asteroids:
+		var distance: float = Vector2(asteroid["pos"]).distance_to(orbit_center)
+		var clash := false
+		for planet in planets:
+			if absf(float(planet["orbit"]) - distance) < float(planet["radius"]) + float(asteroid["radius"]) + BODY_GAP:
+				clash = true
+				break
+		if not clash:
+			cleared_asteroids.append(asteroid)
+	asteroids = cleared_asteroids
 	var moon_total := 0
 	for planet in planets:
 		moon_total += (planet["moons"] as Array).size()
 	var grade := 1
 	if binary:
 		grade += 1
-	if planet_total >= 5:
+	if planets.size() >= 5:
 		grade += 1
 	if not asteroids.is_empty():
 		grade += 1
@@ -188,9 +261,11 @@ static func plan(world_seed: int, cell_coord: Vector2i) -> Dictionary:
 		"stars": stars,
 		"planets": planets,
 		"asteroids": asteroids,
-		"planet_count": planet_total,
+		"planet_count": planets.size(),
 		"moon_count": moon_total,
 		"has_belt": not asteroids.is_empty(),
+		"orbit_center": orbit_center,
+		"orbit_direction": orbit_direction,
 	}
 
 
@@ -235,15 +310,32 @@ func apply_state(data: Dictionary) -> void:
 	discovered = bool(data.get("seen", false))
 
 
-## 항성계 이름은 셀 좌표에서 바로 나온다. 이름 공간은 1000개이고 격자 간격이
-## 13/7이라 **인접 3x3 셀 안에서는 이름이 절대 겹치지 않는다**.
-## (같은 이름의 두 항성계가 동시에 화면·일지에 뜨는 상황을 만들지 않는다.)
+## R11: 항성계 이름은 셀 좌표에서 **전역 유일**하게 나온다.
+## 칸토어 페어링으로 셀 좌표를 유일한 정수로 접고, 그 정수를 기본 이름 1000종과
+## 번호로 나눈다. 계산은 O(1)이라 우주 어디에서도 전체 탐색이 필요 없다.
 static func name_for_cell(cell_coord: Vector2i) -> String:
-	var index := posmod(cell_coord.x * 13 + cell_coord.y * 7, 1000)
-	var prefix := String(NAME_PREFIXES[int(index) / 100])
-	var middle := String(NAME_MIDDLES[(int(index) / 10) % 10])
-	var suffix := String(NAME_SUFFIXES[int(index) % 10])
-	return prefix + middle + suffix
+	var ordinal := cell_ordinal(cell_coord)
+	var index := ordinal % NAME_SPACE
+	var prefix := String(NAME_PREFIXES[index / 100])
+	var middle := String(NAME_MIDDLES[(index / 10) % 10])
+	var suffix := String(NAME_SUFFIXES[index % 10])
+	var base := prefix + middle + suffix
+	var designation := ordinal / NAME_SPACE
+	if designation == 0:
+		return base
+	return "%s %d" % [base, designation + 1]
+
+
+## 셀 좌표 → 0 이상의 유일한 정수(칸토어 페어링). 음수 좌표는 지그재그로 옮긴다.
+static func cell_ordinal(cell_coord: Vector2i) -> int:
+	var a := _zigzag(cell_coord.x)
+	var b := _zigzag(cell_coord.y)
+	var sum := a + b
+	return sum * (sum + 1) / 2 + b
+
+
+static func _zigzag(value: int) -> int:
+	return value * 2 if value >= 0 else (-value * 2 - 1)
 
 
 static func random_name(rng: RandomNumberGenerator) -> String:
@@ -268,6 +360,22 @@ static func moon_resource(parent_resource: String, rng: RandomNumberGenerator) -
 	return String(candidates[rng.randi_range(0, candidates.size() - 1)])
 
 
+## 공전 방향. 시스템마다 한 방향으로 통일해 행성 궤도가 서로 엇갈리지 않게 한다.
+static func orbit_direction_for(cell_coord: Vector2i) -> float:
+	return 1.0 if posmod(cell_coord.x * 31 + cell_coord.y * 17, 2) == 0 else -1.0
+
+
+## 케플러 근사. 가까운 행성일수록 빠르다(행성별 속도가 모두 다르다).
+static func orbit_speed_for(orbit_radius: float, direction: float) -> float:
+	var speed := ORBIT_SPEED_K / pow(maxf(orbit_radius, 1.0), 1.5)
+	return clampf(speed, ORBIT_SPEED_MIN, ORBIT_SPEED_MAX) * signf(direction)
+
+
+static func moon_speed_for(distance: float, direction: float) -> float:
+	var speed := MOON_SPEED_K / sqrt(maxf(distance, 1.0))
+	return clampf(speed, MOON_SPEED_MIN, MOON_SPEED_MAX) * signf(direction)
+
+
 ## 셀 경계까지 남은 거리. 이보다 먼 궤도는 셀을 벗어난다.
 ## 항성 위치가 셀 중심에서 멀수록(특히 쌍성 동반성) 이 값이 작아진다.
 static func max_orbit_inside(cell_coord: Vector2i, host_position: Vector2, margin: float) -> float:
@@ -280,47 +388,76 @@ static func max_orbit_inside(cell_coord: Vector2i, host_position: Vector2, margi
 	return minf(minf(to_left, to_right), minf(to_top, to_bottom))
 
 
-## 행성 배치. 셀 경계(궤도 상한)와 겹침(항성·행성·위성)을 모두 만족하는
-## 각도·궤도를 결정론적으로 고른다.
-## 각도는 고정 간격(30°)으로 돌리고, 그래도 안 되면 궤도를 15%씩 줄인다.
-## 난수는 최초 1회만 쓰므로 같은 시드·셀은 언제나 같은 결과다.
-static func _place_body(cell_coord: Vector2i, host_position: Vector2, desired_orbit: float, angle: float, radius: float, placed: Array) -> Dictionary:
-	var margin := radius + CELL_MARGIN
-	var orbit := minf(desired_orbit, max_orbit_inside(cell_coord, host_position, margin))
-	var minimum_orbit := maxf(ORBIT_MIN * 0.5, radius + MIN_ORBIT_GAP)
-	var best := {"pos": host_position + Vector2.from_angle(angle) * orbit, "orbit": orbit, "angle": angle}
-	for shrink_step in ORBIT_SHRINK_TRIES + 1:
-		var candidate_orbit := maxf(orbit * pow(ORBIT_SHRINK, shrink_step), minimum_orbit)
-		for attempt in ANGLE_TRIES:
-			var candidate_angle := fposmod(angle + float(attempt) * ANGLE_STEP, TAU)
-			var position := host_position + Vector2.from_angle(candidate_angle) * candidate_orbit
-			best = {"pos": position, "orbit": candidate_orbit, "angle": candidate_angle}
-			if _body_clear(position, radius, placed):
-				return best
+## 궤도 반경의 허용 구간. 아래는 항성 표면, 위는 셀 경계가 정한다.
+## 두 값이 뒤집히면(공간 없음) min > max가 되고 호출부가 다른 중심을 고른다.
+static func orbit_bounds(cell_coord: Vector2i, orbit_center: Vector2, hosts: Array, radius: float) -> Dictionary:
+	var limit := max_orbit_inside(cell_coord, orbit_center, radius + CELL_MARGIN)
+	var minimum := ORBIT_MIN
+	for host in hosts:
+		var distance := Vector2(host["pos"]).distance_to(orbit_center)
+		minimum = maxf(minimum, distance + radius + float(host["radius"]) + BODY_GAP)
+	return {"min": minimum, "max": minf(ORBIT_MAX, limit)}
+
+
+## 1차원 궤도 배치. 중심에서의 거리만 보고 이웃과의 간격을 확보한다.
+## 겹침 검사가 아니라 구간 검사이므로, 공전하는 어떤 각도에서도 성립한다.
+static func _choose_orbit(floor_orbit: float, ceiling_orbit: float, desired: float, radius: float, bands: Array) -> float:
+	if ceiling_orbit < floor_orbit:
+		return -1.0
+	var value := clampf(desired, floor_orbit, ceiling_orbit)
+	if not _orbit_blocked(value, radius, bands):
+		return value
+	var candidates: Array = [floor_orbit, ceiling_orbit]
+	for band in bands:
+		var reach: float = float(band["radius"]) + float(band["reserve"]) + radius + BODY_GAP
+		candidates.append(clampf(float(band["center"]) - reach - 0.001, floor_orbit, ceiling_orbit))
+		candidates.append(clampf(float(band["center"]) + reach + 0.001, floor_orbit, ceiling_orbit))
+	var best := -1.0
+	var best_distance := INF
+	for candidate in candidates:
+		if _orbit_blocked(candidate, radius, bands):
+			continue
+		var distance := absf(float(candidate) - desired)
+		if distance < best_distance:
+			best_distance = distance
+			best = float(candidate)
 	return best
 
 
-## 위성 배치. 셀을 벗어나면 각도를 돌려 안쪽으로 넣고, 그래도 안 되면 위성을 만들지 않는다.
-static func _place_moon(cell_coord: Vector2i, planet_position: Vector2, angle: float, distance: float, planet_radius: float, moon_radius: float, placed: Array) -> Dictionary:
-	var margin := moon_radius + CELL_MARGIN
-	for attempt in ANGLE_TRIES:
-		var candidate_angle := fposmod(angle + float(attempt) * ANGLE_STEP, TAU)
-		var limit := max_orbit_inside(cell_coord, planet_position, margin)
-		var candidate_distance := minf(distance, limit)
-		if candidate_distance < planet_radius + moon_radius + BODY_GAP:
+## 위성 예약만 걷어 낸 궤도 구간. 자리가 모자랄 때만 쓴다(행성 간 간격은 그대로 지킨다).
+static func _relaxed(bands: Array) -> Array:
+	var out: Array = []
+	for band in bands:
+		out.append({"center": float(band["center"]), "radius": float(band["radius"]), "reserve": 0.0})
+	return out
+
+
+static func _orbit_blocked(value: float, radius: float, bands: Array) -> bool:
+	for band in bands:
+		var reach: float = float(band["radius"]) + float(band["reserve"]) + radius + BODY_GAP
+		if absf(value - float(band["center"])) < reach:
+			return true
+	return false
+
+
+## 위성 궤도 상한. 이웃 행성·이미 만든 위성과의 거리, 셀 경계, 항성 표면을 모두 만족한다.
+static func _moon_distance_limit(cell_coord: Vector2i, orbit_center: Vector2, hosts: Array, planets: Array, index: int, moon_radius: float, moons: Array) -> float:
+	var planet: Dictionary = planets[index]
+	var planet_orbit := float(planet["orbit"])
+	var limit := max_orbit_inside(cell_coord, orbit_center, moon_radius + CELL_MARGIN) - planet_orbit
+	for other_index in planets.size():
+		if other_index == index:
 			continue
-		var position := planet_position + Vector2.from_angle(candidate_angle) * candidate_distance
-		if _body_clear(position, moon_radius, placed):
-			return {"pos": position, "orbit": candidate_distance, "angle": candidate_angle, "distance": candidate_distance}
-	return {}
-
-
-static func _body_clear(position: Vector2, radius: float, placed: Array) -> bool:
-	for other in placed:
-		var minimum: float = radius + float(other["radius"]) + BODY_GAP
-		if position.distance_to(other["pos"]) < minimum:
-			return false
-	return true
+		var other: Dictionary = planets[other_index]
+		var gap := absf(planet_orbit - float(other["orbit"])) - float(other["radius"]) - moon_radius - BODY_GAP
+		limit = minf(limit, gap)
+	for other in moons:
+		var gap := absf(planet_orbit - float(other["orbit"])) - float(other["distance"]) - float(other["radius"]) - moon_radius - BODY_GAP
+		limit = minf(limit, gap)
+	for host in hosts:
+		var distance := Vector2(host["pos"]).distance_to(orbit_center)
+		limit = minf(limit, (planet_orbit - distance) - (moon_radius + float(host["radius"]) + BODY_GAP))
+	return limit
 
 
 ## 천체가 자기 셀을 벗어나면 소유가 흔들려 재생성이 어긋난다. 셀 안쪽으로 밀어 넣는다.
