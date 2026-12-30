@@ -18,6 +18,8 @@ var velocity := Vector2.ZERO
 var heading := 0.0                 # 기수 방향 (rad). rotation과 항상 동기화됨.
 var fuel := MAX_FUEL
 var hull := MAX_HULL
+## R11: 탱크 등급에 따른 현재 최대 연료. HUD 게이지가 이 값을 쓴다.
+var fuel_capacity := MAX_FUEL
 var thrusting := false
 var control_enabled := true
 var braking := false               # 브레이크: 기수를 속도 반대 방향으로 돌려 감속
@@ -52,7 +54,18 @@ func reset(start_position: Vector2) -> void:
 	cap_pull_rate = Tuning.SOFT_CAP_PULL
 	turn_rate_scale = 1.0
 	_flame_time = 0.0
+	sync_fuel_capacity()
 	queue_redraw()
+
+
+## R11: 탱크 등급에 맞춰 최대 연료를 갱신한다. 넘치는 연료는 최대치로 자른다.
+## 게임 상태(오토로드)가 없으면 기본값을 유지한다.
+func sync_fuel_capacity() -> void:
+	var state = Engine.get_main_loop().root.get_node_or_null("GameState") if Engine.get_main_loop() != null else null
+	if state == null:
+		return
+	fuel_capacity = maxf(float(state.fuel_max()), 1.0)
+	fuel = clampf(fuel, 0.0, fuel_capacity)
 
 
 ## 조이스틱/WASD 입력을 목표 방향으로 변환해 저장한다 (이동 명령이 아님).

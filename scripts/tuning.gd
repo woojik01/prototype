@@ -18,7 +18,7 @@ const DRIVE_MK3_SPEED_BONUS := 1200.0
 const DRIVE_MK3_TURN_RELIEF := 0.5
 # 신호 증폭기: 엑시움 신호 도킹 판정 반경 배율.
 const SIGNAL_AMPLIFIER_RANGE_SCALE := 2.2
-# 장거리 스캐너: 활성 청크 반경 보너스(1 -> 2면 3x3이 5x5가 된다).
+# 스캐너 등급: 활성 청크 반경 보너스 상한(1 -> 3x3이 5x5). 7x7은 활성 천체가 250개를 넘어 쓰지 않는다.
 const SCANNER_ACTIVE_RADIUS_BONUS := 1
 const MAX_TURN_SPEED := PI
 const THRUST_ACCEL := 160.0

@@ -3,7 +3,7 @@ extends SceneTree
 ## R3 "발견형 제작" 헤드리스 테스트.
 ##
 ## 검증:
-##  1) 레시피 11종 중 정비 3종만 처음부터 알고, 나머지는 발견 대상이다
+##  1) 레시피 19종 중 정비 3종 + 드릴 II만 처음부터 알고, 나머지는 발견 대상이다
 ##  2) 조각 배정이 결정론적이고, 같은 대상은 같은 조각을 주며 중복 계상되지 않는다
 ##  3) 지식이 없으면 제작할 수 없고 재료도 소모되지 않는다("지식 부족")
 ##  4) 조각을 모으면 해금되고, 해금된 레시피만 제작 목록에 그려진다
@@ -53,15 +53,15 @@ func _unlock_drive() -> void:
 
 # ------------------------------------------------------------------ 1) 레시피 표
 func _test_recipe_table() -> void:
-	_check(Knowledge.RECIPES.size() == 11, "레시피는 11종이다")
+	_check(Knowledge.RECIPES.size() == 19, "레시피는 19종이다 (정비 6 · 탐험 7 · 추진 6)")
 	var base_known := 0
 	for entry in Knowledge.RECIPES:
 		if bool(entry["base_known"]):
 			base_known += 1
-	_check(base_known == 3, "정비 3종만 기본 지식이다")
+	_check(base_known == 4, "기본 지식은 정비 3종 + 드릴 II다")
 	_gs.generate_procedural_universe(4242)
 	_gs.reset_progress()
-	_check(_gs.knowledge.known_count() == 3, "시작 지식은 3/11")
+	_check(_gs.knowledge.known_count() == 4, "시작 지식은 4/19")
 	_check(not _gs.knowledge.known(Knowledge.DRIVE_ID), "경계 드라이브는 처음엔 모른다")
 	_check(Knowledge.drive_index() >= 0, "드라이브 레시피 인덱스를 찾을 수 있다")
 	_check(String(Knowledge.recipe("oxygen")["stat"]) == "oxygen", "기본 정비 레시피 정의가 유지된다")
@@ -121,7 +121,7 @@ func _test_unlock_and_craft() -> void:
 	_check(_gs.crafting_unavailable_reason(index) == "지식 부족", "조각이 모자라면 여전히 지식 부족")
 	_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "probe:3")
 	_check(_gs.knowledge.known(Knowledge.DRIVE_ID), "조각 3/3에서 해금된다")
-	_check(_gs.knowledge_summary_text() == "지식 · 4/11", "지식 카운터가 4/11로 갱신된다")
+	_check(_gs.knowledge_summary_text() == "지식 · 5/19", "지식 카운터가 5/19로 갱신된다")
 	_check(_gs.crafting_unavailable_reason(index) == "", "해금되면 재료만 확인한다")
 	var crafted: Dictionary = _gs.craft_recipe(index)
 	_check(bool(crafted["success"]), "해금 후 제작에 성공한다")
@@ -186,7 +186,7 @@ func _test_upgrade_effects() -> void:
 	_gs.gain_resource("iron_ore", 3)
 	var scanner_index := Knowledge.index_of("long_scanner")
 	_check(bool(_gs.craft_recipe(scanner_index)["success"]), "장거리 스캐너 제작")
-	_check(_gs.procedural.active_radius_value() == 1 + Tuning.SCANNER_ACTIVE_RADIUS_BONUS, "스캐너는 활성 반경을 한 겹 늘린다")
+	_check(_gs.procedural.active_radius_value() == 1 + Equipment.SCANNER_RADIUS_BONUS[2], "스캐너 II는 활성 반경을 한 겹 늘린다 (%d)" % _gs.procedural.active_radius_value())
 	_check(_gs.long_scanner_ready(), "스캐너 보유 상태가 반영된다")
 
 	_gs.reset_progress()
@@ -213,7 +213,7 @@ func _test_panel_visibility() -> void:
 	for row in panel._rows:
 		if row.visible:
 			visible += 1
-	_check(visible == 3, "처음에는 정비 3종만 보인다 (보임 %d)" % visible)
+	_check(visible == 4, "처음에는 정비 3종 + 드릴 II만 보인다 (보임 %d)" % visible)
 	_check(not panel._rows[Knowledge.drive_index()].visible, "미발견 드라이브 카드는 그려지지 않는다")
 	_check(panel._objective_label.text.contains("지식"), "패널 상단에 지식 카운터가 있다")
 	_check(not panel._objective_label.text.contains("다음 목표"), "패널 상단에 목표 지시가 없다")
@@ -224,7 +224,7 @@ func _test_panel_visibility() -> void:
 	for row in panel._rows:
 		if row.visible:
 			visible_after += 1
-	_check(visible_after == 4, "해금하면 드라이브 카드가 나타난다 (보임 %d)" % visible_after)
+	_check(visible_after == 5, "해금하면 드라이브 카드가 나타난다 (보임 %d)" % visible_after)
 	_check(panel._rows[Knowledge.drive_index()].visible, "해금된 드라이브 카드가 보인다")
 	panel.queue_free()
 	await process_frame
@@ -243,11 +243,11 @@ func _test_serialization() -> void:
 	_check(restored.fragments_of(Knowledge.DRIVE_ID).size() == 1, "조각 목록이 복원된다")
 	_check(restored.fragments_of(Knowledge.DRIVE_ID)[0] == "save:a", "조각 ID가 그대로 복원된다")
 	_check(restored.known("drive_mk3") == false, "조각이 모자라면 미해금 상태가 유지된다")
-	_check(restored.known_count() == 3, "기본 지식 3종은 복원 후에도 유지된다")
+	_check(restored.known_count() == 4, "기본 지식 4종은 복원 후에도 유지된다")
 
 	for index in 3:
 		restored.add_fragment_for(Knowledge.DRIVE_ID, "save:extra:%d" % index)
 	_check(restored.known(Knowledge.DRIVE_ID), "복원 후 조각을 더하면 해금된다")
 	var broken = load("res://scripts/knowledge.gd").new()
 	broken.from_dict({"recipes": {"unknown_recipe": ["x"]}})
-	_check(broken.known_count() == 3, "알 수 없는 레시피 항목은 무시한다")
+	_check(broken.known_count() == 4, "알 수 없는 레시피 항목은 무시한다")

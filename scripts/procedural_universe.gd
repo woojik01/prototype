@@ -87,9 +87,10 @@ func chunks_clear() -> void:
 	orbit_time = 0.0
 
 
-## R3 장거리 스캐너. 청크 활성 반경을 늘려 옅게나마 더 먼 우주까지 보이게 한다.
-func set_scanner_bonus(enabled: bool) -> void:
-	active_radius = ACTIVE_RADIUS + (Tuning.SCANNER_ACTIVE_RADIUS_BONUS if enabled else 0)
+## R3/R11 스캐너. 등급이 오를수록 청크 활성 반경이 한 겹씩 넓어진다(최대 +3).
+## R10 이전 호출 호환: true/false도 받는다(true = +1).
+func set_scanner_bonus(level: int) -> void:
+	active_radius = ACTIVE_RADIUS + clampi(level, 0, Tuning.SCANNER_ACTIVE_RADIUS_BONUS)
 
 
 func active_radius_value() -> int:

@@ -21,6 +21,7 @@ const TelemetryScript = preload("res://scripts/telemetry.gd")
 const KnowledgeScript = preload("res://scripts/knowledge.gd")
 const SaveSystemScript = preload("res://scripts/save_system.gd")
 const DiscoveryLogScript = preload("res://scripts/discovery_log.gd")
+const EquipmentScript = preload("res://scripts/equipment.gd")
 const GameSettingsScript = preload("res://scripts/game_settings.gd")
 
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
@@ -63,6 +64,8 @@ var has_long_scanner := false
 var knowledge = KnowledgeScript.new()
 ## R10 항해 일지. 실제로 만난 대상만 기록한다.
 var discovery = DiscoveryLogScript.new()
+## R11 장비 트리. 등급이 효과의 단일 출처다(아래 불리언은 호환용 사본).
+var equipment = EquipmentScript.new()
 ## R3: 조사한 표면 랜드마크("planet_id:index"). 같은 곳을 다시 조사해도 조각이 늘지 않는다.
 var investigated_landmarks: Dictionary = {}
 ## M8.1: 제작 여부(drive_ready)와 현재 가동 여부(drive_active)를 분리한다.
@@ -199,14 +202,15 @@ func _observe_discoveries(position: Vector2, delta: float) -> void:
 		return
 	_discovery_cooldown = DISCOVERY_CHECK_INTERVAL
 	var distance := position.length()
+	var reach := discovery_reach_scale()
 	for system in procedural.active_systems():
-		if position.distance_to(system.center) > DISCOVERY_SYSTEM_RADIUS:
+		if position.distance_to(system.center) > DISCOVERY_SYSTEM_RADIUS * reach:
 			continue
 		if discovery.record_system(system, distance):
 			procedural.mark_system_discovered(system.id)
 			discovery_logged.emit(DiscoveryLogScript.CATEGORY_SYSTEM, system.display_name)
 	for body in procedural.landable_bodies:
-		if position.distance_to(body.space_position) > DISCOVERY_PLANET_RADIUS:
+		if position.distance_to(body.space_position) > DISCOVERY_PLANET_RADIUS * reach:
 			continue
 		if discovery.record_planet(body, distance):
 			discovery_logged.emit(DiscoveryLogScript.CATEGORY_PLANET, body.display_name)
@@ -421,11 +425,8 @@ func reset_progress() -> void:
 	prologue_seen = false
 	past_seen = false
 	earth_launch_pending = false
-	drive_ready = false
-	drive_upgrade_1 = false
-	drive_upgrade_2 = false
-	has_signal_amplifier = false
-	has_long_scanner = false
+	equipment.reset()
+	_sync_legacy_flags()
 	knowledge.reset()
 	discovery.reset()
 	investigated_landmarks.clear()
@@ -446,7 +447,7 @@ func reset_progress() -> void:
 	procedural.assisted_mode = assisted_mode
 	telemetry.begin_run("run_%d_%d" % [universe_seed, int(Time.get_unix_time_from_system())])
 	telemetry_event("run_start", {"assisted": assisted_mode})
-	fuel = ShipScript.MAX_FUEL
+	fuel = fuel_max()
 	hull = ShipScript.MAX_HULL
 	oxygen = Tuning.OXYGEN_START
 	player_in_ship = true
@@ -542,6 +543,14 @@ func get_stat_value(stat_id: String) -> float:
 			return 1.0 if drive_upgrade_1 else 0.0
 		"drive_upgrade_2":
 			return 1.0 if drive_upgrade_2 else 0.0
+		"drive_upgrade_3":
+			return 1.0 if equipment.level(Equipment.TRACK_DRIVE) >= 4 else 0.0
+		"drill":
+			return float(equipment.level(Equipment.TRACK_DRILL))
+		"scanner":
+			return float(equipment.level(Equipment.TRACK_SCANNER))
+		"tank":
+			return float(equipment.level(Equipment.TRACK_TANK))
 		_:
 			return 0.0
 
@@ -551,7 +560,7 @@ func get_stat_max(stat_id: String) -> float:
 		"oxygen":
 			return Tuning.OXYGEN_MAX
 		"fuel":
-			return ShipScript.MAX_FUEL
+			return fuel_max()
 		"hull":
 			return ShipScript.MAX_HULL
 		"drive":
@@ -564,6 +573,14 @@ func get_stat_max(stat_id: String) -> float:
 			return 1.0
 		"drive_upgrade_2":
 			return 1.0
+		"drive_upgrade_3":
+			return 1.0
+		"drill":
+			return float(Equipment.max_level(Equipment.TRACK_DRILL))
+		"scanner":
+			return float(Equipment.max_level(Equipment.TRACK_SCANNER))
+		"tank":
+			return float(Equipment.max_level(Equipment.TRACK_TANK))
 		_:
 			return 0.0
 
@@ -636,6 +653,15 @@ func crafting_unavailable_reason(recipe_index: int) -> String:
 	var recipe: Dictionary = KnowledgeScript.RECIPES[recipe_index]
 	if not knowledge.known(String(recipe["id"])):
 		return "지식 부족"
+	if recipe.has("track"):
+		var track := String(recipe["track"])
+		var target := int(recipe.get("level", 0))
+		if equipment.level(track) >= target:
+			return "이미 제작됨"
+		var missing := String(recipe["resource_id"])
+		if get_resource_count(missing) < int(recipe["resource_amount"]):
+			return "재료 부족"
+		return ""
 	var stat_id := String(recipe["stat"])
 	var resource_id := String(recipe["resource_id"])
 	var resource_amount := int(recipe["resource_amount"])
@@ -649,7 +675,7 @@ func crafting_unavailable_reason(recipe_index: int) -> String:
 
 ## 반복 생산이 아니라 한 번만 만드는 장비인지.
 func is_one_shot_stat(stat_id: String) -> bool:
-	return stat_id in ["drive", "signal_amplifier", "long_scanner", "drive_upgrade_1", "drive_upgrade_2"]
+	return stat_id in ["signal_amplifier", "drive", "long_scanner", "drive_upgrade_1", "drive_upgrade_2", "drive_upgrade_3"]
 
 
 func craft_recipe(recipe_index: int) -> Dictionary:
@@ -660,29 +686,24 @@ func craft_recipe(recipe_index: int) -> Dictionary:
 	var resource_id := String(recipe["resource_id"])
 	var resource_amount := int(recipe["resource_amount"])
 	resource_counts[resource_id] = get_resource_count(resource_id) - resource_amount
+	if recipe.has("track"):
+		var track := String(recipe["track"])
+		equipment.upgrade(track, int(recipe.get("level", 0)))
+		_sync_legacy_flags()
+		if track == Equipment.TRACK_DRIVE:
+			telemetry_event("drive_crafted", {"level": equipment.level(track)})
+		on_crafted(recipe_index)
+		var equipment_feedback := String(recipe["feedback"])
+		resource_counts_changed.emit()
+		stats_changed.emit()
+		craft_completed.emit(recipe_index, equipment_feedback)
+		return {"success": true, "feedback": equipment_feedback, "restored": 1.0}
 	var stat_id := String(recipe["stat"])
 	var restored := 0.0
+	# 등급 레시피는 위에서 처리했으므로 여기 남는 것은 회복형과 신호 증폭기뿐이다.
 	match stat_id:
-		"drive":
-			drive_ready = true
-			restored = 1.0
-			stats_changed.emit()
-			telemetry_event("drive_crafted")
 		"signal_amplifier":
 			has_signal_amplifier = true
-			restored = 1.0
-			stats_changed.emit()
-		"long_scanner":
-			has_long_scanner = true
-			procedural.set_scanner_bonus(true)
-			restored = 1.0
-			stats_changed.emit()
-		"drive_upgrade_1":
-			drive_upgrade_1 = true
-			restored = 1.0
-			stats_changed.emit()
-		"drive_upgrade_2":
-			drive_upgrade_2 = true
 			restored = 1.0
 			stats_changed.emit()
 		_:
@@ -702,29 +723,69 @@ func signal_amplifier_ready() -> bool:
 
 
 func long_scanner_ready() -> bool:
-	return has_long_scanner
+	return equipment.level(Equipment.TRACK_SCANNER) >= 2
 
 
-## 드라이브 최고 속도. 개량 단계가 더해진다.
+## 드라이브 최고 속도. 장비 등급표(equipment.gd)가 유일한 출처다.
 func drive_speed_cap() -> float:
-	var cap := Tuning.DRIVE_SPEED_CAP
-	if drive_upgrade_1:
-		cap += Tuning.DRIVE_MK2_SPEED_BONUS
-	if drive_upgrade_2:
-		cap += Tuning.DRIVE_MK3_SPEED_BONUS
-	return cap
+	return equipment.drive_cap()
 
 
 func drive_fuel_burn() -> float:
-	var burn := Tuning.DRIVE_FUEL_BURN_RATE
-	if drive_upgrade_1:
-		burn *= Tuning.DRIVE_MK2_FUEL_SCALE
-	return burn
+	return Tuning.DRIVE_FUEL_BURN_RATE * equipment.drive_fuel_scale()
 
 
-## 경계 조향 이상 상쇄 비율 0..1. 개량 II가 절반을 상쇄한다.
+## 경계 조향 이상 상쇄 비율 0..1. 드라이브 III부터 절반을 상쇄한다.
 func turn_anomaly_relief() -> float:
-	return Tuning.DRIVE_MK3_TURN_RELIEF if drive_upgrade_2 else 0.0
+	return equipment.turn_relief()
+
+
+## 연료 최대치. 탱크 등급을 따른다.
+func fuel_max() -> float:
+	return equipment.fuel_max()
+
+
+## 채굴 유지 시간과 1회 채굴량. 드릴 등급을 따른다.
+func mining_hold_duration() -> float:
+	return equipment.hold_duration()
+
+
+func mining_yield() -> int:
+	return equipment.yield_per_hold()
+
+
+## 희귀 자원은 드릴 II부터. 등급이 모자라면 채굴 대상에서 제외한다.
+func can_mine_resource(resource_id: String) -> bool:
+	return equipment.can_mine(resource_id)
+
+
+func required_drill_grade(resource_id: String) -> int:
+	return equipment.required_drill_grade(resource_id)
+
+
+## 스캐너 등급에 따른 발견 판정 거리 배율. 기준 거리는 DISCOVERY_SYSTEM_RADIUS/PLANET_RADIUS.
+func discovery_reach_scale() -> float:
+	return equipment.discovery_reach_scale()
+
+
+func equipment_summary_text() -> String:
+	return equipment.summary_text()
+
+
+## 불리언 플래그는 저장·기존 코드 호환용 사본이다. 등급에서 파생해 갱신한다.
+func _sync_legacy_flags() -> void:
+	var drive_level := equipment.level(Equipment.TRACK_DRIVE)
+	drive_ready = drive_level >= 1
+	drive_upgrade_1 = drive_level >= 2
+	drive_upgrade_2 = drive_level >= 3
+	has_long_scanner = equipment.level(Equipment.TRACK_SCANNER) >= 2
+	procedural.set_scanner_bonus(equipment.scanner_radius_bonus())
+
+
+## 등급에 맞춰 연료를 최대치로 채운다(탱크 개량 직후).
+func refill_fuel_to_max() -> void:
+	fuel = fuel_max()
+	stats_changed.emit()
 
 
 ## 조각 획득. source_kind: derelict / cluster / signal / landmark.
@@ -877,6 +938,7 @@ func snapshot() -> Dictionary:
 			"landing_count": landing_count,
 			"mining_count": mining_count,
 			"craft_count": craft_count,
+			"equipment": equipment.to_dict(),
 		},
 		"bodies": {"claimed": claimed, "nodes": nodes},
 		"flags": {"prologue_seen": prologue_seen, "past_seen": past_seen, "ending_seen": ending_seen},
@@ -914,7 +976,8 @@ func restore_from(data: Dictionary) -> bool:
 
 	# 3) 수치·인벤토리
 	var stats: Dictionary = data.get("stats", {})
-	fuel = clampf(float(stats.get("fuel", ShipScript.MAX_FUEL)), 0.0, ShipScript.MAX_FUEL)
+	# 탱크 개량으로 최대치가 커질 수 있으므로 장비 복원 뒤에 다시 조인다(아래 5b).
+	fuel = clampf(float(stats.get("fuel", ShipScript.MAX_FUEL)), 0.0, Equipment.TANK_MAX_FUEL[Equipment.TANK_MAX_FUEL.size() - 1])
 	hull = clampf(float(stats.get("hull", ShipScript.MAX_HULL)), 0.0, ShipScript.MAX_HULL)
 	oxygen = clampf(float(stats.get("oxygen", Tuning.OXYGEN_START)), 0.0, Tuning.OXYGEN_MAX)
 	var inventory: Dictionary = data.get("inventory", {})
@@ -930,12 +993,22 @@ func restore_from(data: Dictionary) -> bool:
 		investigated_landmarks[String(key)] = true
 
 	var progress: Dictionary = data.get("progress", {})
-	drive_ready = bool(progress.get("drive_ready", false))
-	drive_upgrade_1 = bool(progress.get("drive_upgrade_1", false))
-	drive_upgrade_2 = bool(progress.get("drive_upgrade_2", false))
-	has_signal_amplifier = bool(progress.get("has_signal_amplifier", false))
-	has_long_scanner = bool(progress.get("has_long_scanner", false))
-	procedural.set_scanner_bonus(has_long_scanner)
+	# 5b) R11 장비 등급. v1·v2 저장에는 없으므로 그때의 불리언 플래그를 등급으로 흡수한다.
+	var equipment_data = progress.get("equipment", {})
+	if typeof(equipment_data) == TYPE_DICTIONARY and not (equipment_data as Dictionary).is_empty():
+		equipment.from_dict(equipment_data)
+	else:
+		equipment.migrate_from_flags(
+			bool(progress.get("drive_ready", false)),
+			bool(progress.get("drive_upgrade_1", false)),
+			bool(progress.get("drive_upgrade_2", false)),
+			bool(progress.get("has_long_scanner", false)),
+			bool(progress.get("has_signal_amplifier", false))
+		)
+	has_signal_amplifier = bool(progress.get("has_signal_amplifier", false)) or equipment.level(Equipment.TRACK_SCANNER) >= 2
+	_sync_legacy_flags()
+	has_signal_amplifier = bool(progress.get("has_signal_amplifier", false)) or has_signal_amplifier
+	fuel = clampf(fuel, 0.0, fuel_max())
 	distance_from_earth = float(progress.get("distance_from_earth", 0.0))
 	max_distance_from_earth = float(progress.get("max_distance_from_earth", distance_from_earth))
 	landing_count = int(progress.get("landing_count", 0))

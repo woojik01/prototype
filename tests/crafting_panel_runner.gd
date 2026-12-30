@@ -59,7 +59,7 @@ func _test_cards(panel: Control) -> void:
 	for row in panel._rows:
 		if row.visible:
 			visible += 1
-	_check(visible == 3, "only the maintenance recipes are visible at start (%d)" % visible)
+	_check(visible == 4, "정비 3종 + 드릴 II만 처음에 보인다 (%d)" % visible)
 	var drive_index := Knowledge.drive_index()
 	_check(not panel._rows[drive_index].visible, "undiscovered drive card is not drawn")
 	_check(panel._objective_label.text.contains("지식"), "panel header shows the knowledge counter")
@@ -121,8 +121,8 @@ func _test_mouse_and_feedback(panel: Control) -> void:
 	_check(is_zero_approx(panel._rows[0]._feedback_time), "success pulse is brief")
 
 
-## R9 단축키: 레시피가 11종이라 한 페이지(10키)로는 부족하다.
-## 페이지를 넘겨 11종 전부를 키보드로 제작할 수 있어야 하고,
+## R9/R11 단축키: 레시피가 19종이라 한 페이지(10키)로는 부족하다.
+## 페이지를 넘겨 19종 전부를 키보드로 제작할 수 있어야 하고,
 ## 카드에 보이는 글자는 실제로 눌러야 하는 키여야 한다.
 func _test_shortcut_pages(panel: Control) -> void:
 	_game_state.reset_progress()
@@ -130,7 +130,7 @@ func _test_shortcut_pages(panel: Control) -> void:
 	panel.set_page(0)
 	panel.refresh()
 	_check(panel.page_count() == 1, "레시피 3종일 때 페이지는 1개다")
-	_check(panel.visible_recipe_count() == 3, "기본 지식 3종만 보인다")
+	_check(panel.visible_recipe_count() == 4, "기본 지식 4종만 보인다")
 	# 숨은(미발견) 레시피는 단축키도 받지 않는다.
 	var hidden_shortcut := 0
 	for row in panel._rows:
@@ -144,9 +144,9 @@ func _test_shortcut_pages(panel: Control) -> void:
 		for fragment in int(entry["fragments"]):
 			_game_state.knowledge.add_fragment_for(String(entry["id"]), "shortcut:%s:%d" % [entry["id"], fragment])
 	panel.refresh()
-	_check(_game_state.knowledge.known_count() == Knowledge.RECIPES.size(), "레시피 11종 전체 발견(%d)" % _game_state.knowledge.known_count())
-	_check(panel.visible_recipe_count() == Knowledge.RECIPES.size(), "발견한 11종이 모두 목록에 있다")
-	_check(panel.page_count() == 2, "11종이면 단축키 페이지는 2개다")
+	_check(_game_state.knowledge.known_count() == Knowledge.RECIPES.size(), "레시피 19종 전체 발견(%d)" % _game_state.knowledge.known_count())
+	_check(panel.visible_recipe_count() == Knowledge.RECIPES.size(), "발견한 19종이 모두 목록에 있다")
+	_check(panel.page_count() == 2, "19종이면 단축키 페이지는 2개다")
 	_check(panel.page_index() == 0, "패널을 열면 첫 페이지다")
 
 	# 1페이지: 1~9는 1~9번째, 0은 10번째.
@@ -165,7 +165,9 @@ func _test_shortcut_pages(panel: Control) -> void:
 	_check(panel.recipe_for_shortcut(1) == panel.MAX_SHORTCUTS, "2페이지 1번 키 → 11번째 레시피")
 	_check(panel.shortcut_label_for(panel.MAX_SHORTCUTS) == "1", "11번째 카드는 1 키로 표시된다")
 	_check(panel.shortcut_label_for(0) == "", "1페이지 카드는 2페이지에서 번호가 없다")
-	_check(panel.recipe_for_shortcut(2) == -1, "2페이지에는 2번 키 카드가 없다")
+	_check(panel.recipe_for_shortcut(2) == panel.MAX_SHORTCUTS + 1, "2페이지 2번 키 → 12번째 레시피")
+	_check(panel.recipe_for_shortcut(9) == panel.MAX_SHORTCUTS + 8, "2페이지 9번 키 → 19번째 레시피")
+	_check(panel.recipe_for_shortcut(panel.MAX_SHORTCUTS) == -1, "2페이지 마지막 키(0)는 빈 자리다")
 	panel.turn_page()
 	_check(panel.page_index() == 0, "마지막 페이지 다음은 첫 페이지로 돌아온다")
 	panel.turn_page(-1)
@@ -179,7 +181,7 @@ func _test_shortcut_pages(panel: Control) -> void:
 			var recipe_index: int = panel.recipe_for_shortcut(number)
 			if recipe_index >= 0:
 				reached[recipe_index] = true
-	_check(reached.size() == Knowledge.RECIPES.size(), "단축키로 11종 전부에 도달한다 (%d)" % reached.size())
+	_check(reached.size() == Knowledge.RECIPES.size(), "단축키로 19종 전부에 도달한다 (%d)" % reached.size())
 
 	# 실제 입력으로 마지막 레시피를 제작한다(2페이지 1번 키).
 	panel.set_page(1)
@@ -200,7 +202,7 @@ func _test_shortcut_pages(panel: Control) -> void:
 	_game_state.reset_progress()
 	panel.set_page(0)
 	panel.refresh()
-	_check(panel.visible_recipe_count() == 3, "리셋하면 기본 지식 3종만 보인다")
+	_check(panel.visible_recipe_count() == 4, "리셋하면 기본 지식 4종만 보인다")
 	_check(panel.page_count() == 1, "리셋하면 페이지가 1개다")
 	_check(panel.recipe_for_shortcut(1) == 0, "리셋 후 1번 키는 첫 카드다")
 
