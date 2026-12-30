@@ -471,7 +471,7 @@ func reset_resource_progress() -> void:
 	var state_bodies: Array = landable_bodies if not landable_bodies.is_empty() else planets
 	for body in state_bodies:
 		body.node_states.clear()
-		var angles := ResourceNodeScript.generate_angles(body.terrain_seed, body.node_count)
+		var angles: Array = body.node_angles
 		for i in angles.size():
 			var state := {"remaining": ResourceNodeScript.RESOURCES_PER_NODE}
 			resource_node_states[resource_node_key(body.id, i)] = state
@@ -762,6 +762,13 @@ func delete_slot(slot: int) -> void:
 
 
 ## 현재 상태를 저장 스키마로 만든다(기획서 6.2).
+func inventory_snapshot() -> Dictionary:
+	var out := {}
+	for resource_id in ResourceCatalogScript.IDS:
+		out[resource_id] = get_resource_count(resource_id)
+	return out
+
+
 func snapshot() -> Dictionary:
 	var scene_data := {
 		"kind": current_scene_kind,
@@ -791,12 +798,7 @@ func snapshot() -> Dictionary:
 			"hull": snappedf(hull, 0.1),
 			"oxygen": snappedf(oxygen, 0.1),
 		},
-		"inventory": {
-			"ice": get_resource_count(ResourceCatalogScript.ICE),
-			"methane": get_resource_count(ResourceCatalogScript.METHANE),
-			"iron_ore": get_resource_count(ResourceCatalogScript.IRON_ORE),
-			"exium": get_resource_count(ResourceCatalogScript.EXIUM),
-		},
+		"inventory": inventory_snapshot(),
 		"knowledge": {
 			"recipes": knowledge.to_dict()["recipes"],
 			"landmarks_investigated": landmarks,

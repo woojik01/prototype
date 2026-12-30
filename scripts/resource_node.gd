@@ -5,7 +5,6 @@ const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 
 const NODE_COUNT := 9
 const RESOURCES_PER_NODE := 3
-const MIN_ANGLE_GAP := TAU / 9.0 * 0.55
 
 var planet_id := ""
 var node_index := 0
@@ -21,44 +20,24 @@ var mining_progress := 0.0
 var state: Dictionary = {}
 
 var _height_query: Callable
+var _surface_radius := Tuning.PLANET_SURFACE_RADIUS
 var _pulse := 0.0
 var _shake := 0.0
 
 
+## R9부터 노드 각도와 자원은 행성이 소유한다(바이옴별 자원). 이 함수는 하위 호환용이다.
 static func generate_angles(terrain_seed: int, count: int = NODE_COUNT) -> Array:
-	if count <= 0:
-		return []
-	var angles := _generate_angles_with_count(terrain_seed, count)
-	if count != NODE_COUNT:
-		var base := _generate_angles_with_count(terrain_seed, NODE_COUNT)
-		var shift: float = base[0] - angles[0]
-		for i in angles.size():
-			angles[i] = fposmod(float(angles[i]) + shift, TAU)
-	return angles
-
-
-static func _generate_angles_with_count(terrain_seed: int, count: int) -> Array:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = terrain_seed * 31 + 7
-	var offset := rng.randf() * TAU
-	var slot := TAU / float(count)
-	var jitter_ratio := 0.15
-	if count > NODE_COUNT:
-		jitter_ratio = minf(jitter_ratio, maxf(0.0, (1.0 - MIN_ANGLE_GAP / slot) * 0.5))
-	var angles: Array = []
-	for i in count:
-		var jitter := rng.randf_range(-jitter_ratio, jitter_ratio) * slot
-		angles.append(fposmod(offset + (float(i) + 0.5) * slot + jitter, TAU))
-	return angles
+	return PlanetData.build_node_angles(terrain_seed, count)
 
 
 func setup(planet_data: PlanetData, index_value: int, angle_value: float, node_state: Dictionary) -> void:
 	planet_id = planet_data.id
 	node_index = index_value
 	node_id = "%s:%d" % [planet_id, node_index]
-	resource_id = planet_data.resource_id
-	resource_display_name = planet_data.resource_display_name
-	resource_color = planet_data.resource_color
+	resource_id = planet_data.node_resource(index_value)
+	resource_display_name = ResourceCatalogScript.display_name(resource_id)
+	resource_color = ResourceCatalogScript.color(resource_id)
+	_surface_radius = planet_data.surface_radius
 	angle = fposmod(angle_value, TAU)
 	state = node_state
 	remaining = clampi(int(state.get("remaining", RESOURCES_PER_NODE)), 0, RESOURCES_PER_NODE)
@@ -121,7 +100,7 @@ func _surface_position() -> Vector2:
 	var ground_height := 0.0
 	if _height_query.is_valid():
 		ground_height = float(_height_query.call(angle))
-	return Vector2.from_angle(angle) * (Tuning.PLANET_SURFACE_RADIUS + ground_height)
+	return Vector2.from_angle(angle) * (_surface_radius + ground_height)
 
 
 func _process(delta: float) -> void:
@@ -156,6 +135,12 @@ func _draw() -> void:
 			_draw_ice(mined)
 		ResourceCatalogScript.METHANE:
 			_draw_methane(mined)
+		ResourceCatalogScript.SILICATE:
+			_draw_silicate(mined)
+		ResourceCatalogScript.SULFUR:
+			_draw_sulfur(mined)
+		ResourceCatalogScript.CRYSTAL:
+			_draw_crystal(mined)
 		_:
 			_draw_iron(mined)
 	if mining_progress > 0.001:
@@ -254,3 +239,68 @@ func _draw_iron(mined: int) -> void:
 		draw_line(Vector2(-8, -25), Vector2(5, -17), Color(0.12, 0.12, 0.13, 0.42), 1.5)
 	if mined >= 2:
 		draw_line(Vector2(12, -20), Vector2(2, -10), Color(0.12, 0.12, 0.13, 0.38), 1.5)
+
+
+func _draw_silicate(mined: int) -> void:
+	for offset in [-13.0, 0.0, 13.0]:
+		var height: float = 26.0 + (13.0 - absf(offset)) * 1.1
+		var body := PackedVector2Array([
+			Vector2(offset - 9, -2), Vector2(offset - 6, -height * 0.55),
+			Vector2(offset, -height), Vector2(offset + 6, -height * 0.5),
+			Vector2(offset + 9, -2),
+		])
+		draw_colored_polygon(body, resource_color.darkened(0.28))
+		var closed := body.duplicate()
+		closed.append(body[0])
+		draw_polyline(closed, Color(1.0, 0.96, 0.86, 0.82), 2.0)
+	for grain in [Vector2(-6, -12), Vector2(6, -18), Vector2(2, -8)]:
+		draw_circle(grain, 1.8, Color(1.0, 0.98, 0.90, 0.72))
+	if mined >= 1:
+		draw_line(Vector2(-9, -18), Vector2(3, -10), Color(0.28, 0.22, 0.14, 0.42), 1.5)
+	if mined >= 2:
+		draw_line(Vector2(12, -14), Vector2(2, -6), Color(0.28, 0.22, 0.14, 0.38), 1.5)
+
+
+func _draw_sulfur(mined: int) -> void:
+	for offset in [-14.0, 0.0, 14.0]:
+		var height: float = 22.0 + (14.0 - absf(offset)) * 0.9
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(offset - 10, -2), Vector2(offset - 5, -height * 0.6),
+			Vector2(offset + 2, -height), Vector2(offset + 9, -height * 0.45),
+			Vector2(offset + 11, -2),
+		]), resource_color.darkened(0.34))
+		draw_circle(Vector2(offset, -height * 0.72), 3.2, Color(1.0, 1.0, 0.72, 0.80))
+	draw_circle(Vector2(0, -30), 6.0, Color(resource_color, 0.35))
+	if mined >= 1:
+		draw_line(Vector2(-8, -22), Vector2(4, -12), Color(0.34, 0.30, 0.06, 0.42), 1.5)
+	if mined >= 2:
+		draw_line(Vector2(11, -18), Vector2(1, -8), Color(0.34, 0.30, 0.06, 0.38), 1.5)
+
+
+func _draw_crystal(mined: int) -> void:
+	var shards := [
+		[-12.0, 34.0, 7.0, -0.12],
+		[0.0, 52.0, 9.0, 0.0],
+		[13.0, 38.0, 7.0, 0.14],
+	]
+	for spec in shards:
+		var x: float = spec[0]
+		var height: float = spec[1]
+		var width: float = spec[2]
+		var lean: float = spec[3]
+		var tip := Vector2(x + lean * height, -height)
+		var body := PackedVector2Array([
+			Vector2(x - width, -2), Vector2(x - width * 0.6, -height * 0.55),
+			tip, Vector2(x + width * 0.6, -height * 0.5), Vector2(x + width, -2),
+		])
+		draw_colored_polygon(body, resource_color.darkened(0.18))
+		draw_colored_polygon(PackedVector2Array([
+			tip, Vector2(x + width * 0.6, -height * 0.5), Vector2(x + width, -2), Vector2(x + 1, -2),
+		]), resource_color.lightened(0.42))
+		var closed := body.duplicate()
+		closed.append(body[0])
+		draw_polyline(closed, Color(0.90, 1.0, 0.98, 0.88), 2.0)
+	if mined >= 1:
+		draw_polyline(PackedVector2Array([Vector2(-4, -30), Vector2(2, -22), Vector2(-2, -12)]), Color(0.10, 0.28, 0.26, 0.46), 1.4)
+	if mined >= 2:
+		draw_polyline(PackedVector2Array([Vector2(11, -26), Vector2(5, -18), Vector2(10, -10)]), Color(0.10, 0.28, 0.26, 0.40), 1.4)

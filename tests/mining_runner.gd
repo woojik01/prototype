@@ -35,15 +35,15 @@ func _test_catalog_and_nodes() -> void:
 	for planet_data in _game_state.planets:
 		_check(planet_data.resource_id == ResourceCatalogScript.for_planet_kind(planet_data.kind), "%s resource id" % planet_data.id)
 		_check(not planet_data.resource_display_name.is_empty(), "%s resource name" % planet_data.id)
-		var angles: Array = ResourceNodeScript.generate_angles(planet_data.terrain_seed)
-		var repeated: Array = ResourceNodeScript.generate_angles(planet_data.terrain_seed)
-		_check(angles.size() == ResourceNodeScript.NODE_COUNT, "%s node count" % planet_data.id)
+		var angles: Array = planet_data.node_angles
+		var repeated: Array = planet_data.node_angles
+		_check(angles.size() == planet_data.node_count, "%s node count" % planet_data.id)
 		_check(angles == repeated, "%s stable node angles" % planet_data.id)
 		var sorted := angles.duplicate()
 		sorted.sort()
 		for i in sorted.size():
 			var gap := fposmod(float(sorted[(i + 1) % sorted.size()]) - float(sorted[i]), TAU)
-			_check(gap + 0.0001 >= ResourceNodeScript.MIN_ANGLE_GAP, "%s minimum node gap" % planet_data.id)
+			_check(gap + 0.0001 >= planet_data.node_min_gap(angles.size()), "%s minimum node gap" % planet_data.id)
 		var node := ResourceNodeScript.new()
 		node.setup(planet_data, 0, angles[0], {"remaining": 3})
 		_check(node.node_id == "%s:0" % planet_data.id, "%s stable node id" % planet_data.id)
@@ -55,7 +55,7 @@ func _test_catalog_and_nodes() -> void:
 func _make_astronaut(planet_data: PlanetData, angle: float) -> Astronaut:
 	var astronaut := AstronautScript.new()
 	astronaut.center = Vector2.ZERO
-	astronaut.surface_radius = Tuning.PLANET_SURFACE_RADIUS
+	astronaut.surface_radius = planet_data.surface_radius
 	astronaut.height_query = Callable(planet_data, "height_at")
 	astronaut.gravity = Tuning.BASE_GRAVITY * planet_data.gravity_scale
 	astronaut.set_polar_state(angle)
@@ -82,7 +82,7 @@ func _test_mining_progress() -> void:
 	controller.update_mining(0.1, 0.0, 1.0, false, true)
 	_check(absf(controller.progress - 0.4) < 0.001, "released progress survives movement in range")
 	controller.update_mining(0.5, 1.0, 0.0, false, true)
-	_check(_game_state.get_resource_count(planet_data.resource_id) == 1, "one resource per hold")
+	_check(_game_state.get_resource_count(node.resource_id) == 1, "one resource per hold")
 	_check(node.remaining == 2, "node remaining after first resource")
 	_check(absf(controller.progress) < 0.001, "progress resets after resource")
 	var restored := ResourceNodeScript.new()

@@ -160,8 +160,8 @@
 
 | 필드 | 형 | 용도 |
 | --- | --- | --- |
-| `id` | String | `"ice_shelf"`, `"lava_field"` 등 12종 |
-| `span_start`, `span_width` | float | 원주 위 세그먼트(라디안) |
+| `id` | String | `"ice_shelf"`, `"lava_field"` 등 15종 |
+| `span_start`, `span_width` | float | 원주 위 세그먼트(라디안). 정의가 아니라 `PlanetData.biomes`에 인스턴스로 저장된다 |
 | `waves` | Array | 차수·진폭 세트(높이 파형) |
 | `palette` | Dictionary | surface·surface2·accent·sky |
 | `resource_pool` | Array[String] | 이 바이옴 노드에 나오는 자원 |
@@ -169,6 +169,7 @@
 | `feature_pool` | Array[String] | 지형지물 종류 |
 
 - 바이옴 경계는 `smoothstep`으로 높이를 블렌딩하고 `MAX_HEIGHT_SAMPLE_DELTA`(0.035) 상한을 유지한다. 경계에서 절벽이 생겨 걷기가 막히면 안 된다.
+- `scripts/biome.gd`의 실제 구성: `DEFS`(15종 정의), `PLANET_BIOMES`(행성 종류 → 허용 바이옴), `KIND_WAVES`(종류별 기본 파형), `RARE_LANDMARKS`, `BIOME_TRANSITION`, `segment_weight()`(경계 가중치)·`definition()`·`biome_ids_for_kind()`·`kind_waves()`·`is_rare_landmark()` 헬퍼. 정의는 순수 상수라 저장에 들어가지 않는다(§6).
 
 ### 4.3 신규 `scripts/discovery_log.gd`
 
@@ -222,21 +223,33 @@
 - 실측: 산소 100 → **286초**(0.35/s), 구조 3회에도 선체 -5 고정(50→45→40→35), 자원 손실 25%(얼음 4→3, 엑시움 유지), 우주 씬 파손 → `WRECK` → `PLAYING` 복귀에서 선체 90·위치 (900, −1500) 복원과 천체 49개 재구성 확인.
 - 완료 정의: `tests/relaxation_runner.gd` 신규(산소 상한·구조 비용 3회·저장 가드·기록 복귀·현장 수리·두 씬 파손 단계·게임 오버 경로 부재) + 기존 16개 스위트 회귀 0. **Godot 4.8 headless에서 17개 스위트 전부 통과**(`systems_runner`·`m8_1_camera_drive_runner`·`open_world_runner`의 완화·파손 기대값 갱신 포함).
 
-### R9 — 행성 다양성 (바이옴·크기·희귀 자원) · 중규모
+### R9 — 행성 다양성 (바이옴·크기·희귀 자원) · 중규모 · **완료**
 
 목표: 행성에 착륙할 이유를 행성마다 다르게 만든다.
 
 적용:
 
-1. `planet_data.gd`: `biomes` 생성(2~5개 세그먼트). 종류 3 → **7종**(+CRYSTAL·VOLCANIC·OCEAN·RUST). 종류별 파형·팔레트·자원 풀 분리.
+1. `planet_data.gd`: `biomes` 생성(2~4개 세그먼트). 종류 3 → **7종**(+CRYSTAL·VOLCANIC·OCEAN·RUST). 종류별 파형·팔레트·자원 풀 분리.
 2. 표면 반지름 파생: `surface_radius = lerp(1400, 3200, (space_radius - 58)/54)` — 행성마다 다르고 결정론적. 한 바퀴 59~134초.
 3. 노드 밀도: 원주 9개 고정 → 바이옴별 밀도 × 행성 반지름으로 6~18개. 바이옴마다 자원 종류가 다르다.
 4. 랜드마크 3~4 → **6~10개**, 거리 존이 멀수록 희귀 랜드마크(`ruin`, `wreck_field`, `anomaly`) 확률 상승. 조사 시 일지 + 지식 조각(기존 경로 유지).
 5. 희귀 자원 3종 추가: `silicate`(규화물)·`sulfur`(황)·`crystal`(수정). 색은 `ui_style.gd`의 "보라색은 미지 물질·경계 전용" 규칙을 지켜 보라를 쓰지 않는다.
-6. `planet_scene.gd`: 바이옴별 지면 그리기·안개·소품 분기. 착륙 handoff 좌표(`handoff_contact_screen`)는 표면 반지름 변화에 맞춰 재계산한다.
+6. `planet_scene.gd`: 지면을 **정점 단위 바이옴 색**으로 그리고(`draw_polygon` + `_surface_colors()`), 착륙 handoff 좌표(`handoff_contact_screen`)는 표면 반지름 변화에 맞춰 재계산한다.
 
-변경 파일: `planet_data.gd`, `biome.gd`(신규), `planet_scene.gd`, `resource_node.gd`, `resource_catalog.gd`, `tuning.gd`, `mining_controller.gd`.
+변경 파일: `planet_data.gd`, `biome.gd`(신규), `planet_scene.gd`, `planet.gd`, `resource_node.gd`, `resource_catalog.gd`, `resource_icons.gd`, `resource_hud.gd`, `knowledge.gd`, `crafting_card.gd`, `crafting_panel.gd`, `space_scene.gd`, `procedural_universe.gd`, `game_state.gd`.
 완료 정의: `tests/biomes_runner.gd` 신규(바이옴 경계 높이 연속성 Δ≤0.035, 같은 시드·같은 행성 재생성 동일, 자원 분포가 바이옴과 일치, 행성 100개 표면 반지름 분포) + `mining_runner`·`transition_runner` 회귀 0.
+
+**구현 결과**
+
+- 바이옴 정의는 `scripts/biome.gd` 한 곳에 모았습니다. **15종**(빙판·빙하 균열·가스 늪·수정 숲·분화구 평원·암릿지·수정 벌판·유리 사구·용암 지대·재 분지·얕은 바다·염호 평야·사구·메마른 협곡·표토 지대)이 각각 파형 세트·팔레트 4색·자원 풀·랜드마크 풀·지형지물 풀·지면 질감을 갖습니다. 행성 종류별 허용 바이옴은 `PLANET_BIOMES`로 제한해 얼음 행성에 용암이 나오지 않습니다.
+- 구간은 2~4개(계획 2~5개에서 축소: 5개면 구간당 1.25 rad로 한 구간을 걷기도 전에 경계가 나와 "테마 구간" 느낌이 사라졌습니다). 경계 폭 `BIOME_TRANSITION = 0.09 rad` 안에서 높이·색을 `smoothstep`으로 블렌딩하고, 기존 전후방 경사 상한(6회 반복)을 그대로 통과시켜 절벽이 생기지 않습니다.
+- 표면 반지름은 `surface_radius = lerp(1400, 3200, (space_radius - 58) / (112 - 58))`로 우주 반지름에서 파생합니다. 한 바퀴는 **59~134초**입니다. 착륙 handoff·카메라·노드·랜드마크·지층 그리기가 모두 `data.surface_radius`를 참조하므로 상수 2000 가정이 남아 있지 않습니다.
+- 노드 수는 `NODE_SPACING = 180px` 기준 6~18개, 최소 간격은 평균 간격의 0.55배입니다. 노드는 자기 각도의 바이옴 자원을 캐고, 채굴 상태 키는 기존 `행성ID:노드번호`를 유지해 **v1 저장과 호환**됩니다.
+- 랜드마크는 6~10개, 거리 존에 따라 희귀 풀(`ruin`·`wreck_field`·`anomaly`) 확률이 8% → 50%로 오릅니다. 랜드마크 높이 프로파일 6종을 추가했습니다.
+- 희귀 자원 3종은 `resource_catalog.gd`에 색을 함께 넣었고(규화물 회청·황 황토·수정 청록), `ui_style.gd`의 보라 예약 규칙을 침범하지 않는 것을 테스트가 검사합니다. 쓰임은 레시피 3종(규화물 실런트·황 연료·수정 산소 정제)으로 연결해 **레시피 8 → 11종**이 됐습니다.
+- 단축키를 카드 인덱스가 아니라 **보이는 카드 순서**로 바꿨습니다(1~9, `0` = 10번째). 등급으로 잠긴 카드가 섞여도 번호가 비지 않습니다. 카드 목록은 `ScrollContainer`로 감쌌습니다.
+- **결정성 버그 수정**: `_inside_chunk()` 판정이 "현재 로딩된 청크 목록"을 참조해, 같은 청크를 다시 만들면 천체 위치가 달라지고 **ID가 중복**될 수 있었습니다(장시간 플레이에서 저장·채굴 상태가 엉뚱한 천체에 붙음). 천체는 자기 청크 안쪽에만 배치하고, 겹침 검사도 그 청크가 만든 천체만 대상으로 바꿔 재생성이 순수 함수가 됐습니다.
+- 실측: 행성 생성 **1.43ms/행성**, 청크 이동 평균 **4.98ms/스텝**(헤드리스 디버그 빌드). **Godot 4.8 headless에서 18개 스위트 전부 통과**(`biomes_runner` 신규 + `test_runner`·`mining_runner`·`progression_runner`·`knowledge_runner`·`open_world_runner`·`crafting_panel_runner` 기대값 갱신).
 
 ### R10 — 항성계 1급화 + 항해 일지 · 대규모
 
@@ -377,8 +390,8 @@ R8은 독립적이므로 먼저 넣어 체감을 확인한다. R9와 R10은 서�
 | 스위트 | 영향 |
 | --- | --- |
 | `systems_runner` | R8 수치 변경 반영 |
-| `progression_runner`, `scene_mining_runner` | R9 노드 밀도·자원 종류 확장 반영 |
-| `knowledge_runner`, `crafting_panel_runner` | R11 레시피 확장 반영 |
+| `progression_runner`, `scene_mining_runner` | R9 노드 밀도·자원 종류 확장 반영 · **반영 완료**(노드 인덱스 탐색, 선체 근처 제작으로 이동) |
+| `knowledge_runner`, `crafting_panel_runner` | R11 레시피 확장 반영 · R9에서 이미 11종·단축키 순서로 갱신 |
 | `save_load_runner` | v2 마이그레이션 추가 |
 | `procedural_voyage_runner`, `open_world_runner` | R10/R12에서 구조 변경 반영(선행 조건 없음·목표 UI 없음은 계속 검증) |
 | `menu_runner` | 항해 일지 진입점 추가 |
@@ -434,4 +447,5 @@ R8은 독립적이므로 먼저 넣어 체감을 확인한다. R9와 R10은 서�
 
 1. 이 문서 승인(특히 D1 표면 방침, Q1~Q5).
 2. ~~R8 착수 — 수치 완화 + 저장 복귀 + `relaxation_runner`.~~ **완료**(§5 R8 구현 결과).
-3. R9(행성 다양성) — 바이옴 + 표면 반지름 파생 + 희귀 자원 3종 + `biomes_runner`.
+3. ~~R9(행성 다양성) — 바이옴 + 표면 반지름 파생 + 희귀 자원 3종 + `biomes_runner`.~~ **완료**(§5 R9 구현 결과).
+4. R10(항성계 1급화 + 항해 일지) — §1.2·§1.4 해소. 첫 작업은 **저장 v2 마이그레이션 왕복 테스트**와 **`_build_planets()` 증분 갱신**으로 잡는다(§7 기준을 못 맞추면 병합하지 않는다).

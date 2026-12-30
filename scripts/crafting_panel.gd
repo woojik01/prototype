@@ -8,8 +8,11 @@ const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const UIStyle = preload("res://scripts/ui_style.gd")
 const CraftingCardScript = preload("res://scripts/crafting_card.gd")
 
+const MAX_SHORTCUTS := 10
+
 var _font: Font
 var _rows: Array[Button] = []
+var _shortcuts: Array = []
 var _feedback_label: Label
 var _objective_label: Label
 var _built := false
@@ -60,9 +63,19 @@ func _build() -> void:
 	_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_objective_label.custom_minimum_size = Vector2(760, 0)
 	box.add_child(_objective_label)
+	# 레시피가 11종으로 늘어 카드 11장이 화면보다 길다. 목록만 스크롤한다.
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(790, 460)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	box.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 6)
+	list.custom_minimum_size = Vector2(768, 0)
+	scroll.add_child(list)
 	for i in Knowledge.RECIPES.size():
 		var row := CraftingCardScript.new()
-		box.add_child(row)
+		list.add_child(row)
 		row.configure(i, _font)
 		row.pressed.connect(_on_recipe_pressed.bind(i))
 		_rows.append(row)
@@ -101,9 +114,17 @@ func show_feedback(message: String) -> void:
 	_feedback_label.visible = not message.is_empty()
 
 
+## 지금 보이는 카드 순서대로 1..10 단축 번호를 매긴다. 숨은 카드는 번호를 받지 않는다.
+func recipe_for_shortcut(number: int) -> int:
+	if number < 1 or number > _shortcuts.size():
+		return -1
+	return int(_shortcuts[number - 1])
+
+
 func refresh() -> void:
 	if not _built or _font == null:
 		return
+	_shortcuts.clear()
 	if _objective_label != null:
 		_objective_label.text = _objective_text()
 		_objective_label.add_theme_color_override("font_color", UIStyle.MUTED_TEXT)
@@ -111,8 +132,12 @@ func refresh() -> void:
 		var recipe: Dictionary = Knowledge.RECIPES[i]
 		# 미발견 레시피는 목록에 그리지 않는다(잠긴 카드로 존재를 노출하지 않는다).
 		_rows[i].visible = GameState.knowledge.known(String(recipe["id"]))
+		_rows[i].shortcut_number = 0
 		if not _rows[i].visible:
 			continue
+		if _shortcuts.size() < MAX_SHORTCUTS:
+			_shortcuts.append(i)
+			_rows[i].shortcut_number = _shortcuts.size()
 		var resource_id := String(recipe["resource_id"])
 		var resource_amount := int(recipe["resource_amount"])
 		var resource_count := GameState.get_resource_count(resource_id)
@@ -143,6 +168,7 @@ func refresh() -> void:
 			"gauge_full": gauge_full,
 			"available": reason.is_empty(),
 			"reason": reason,
+			"shortcut": _rows[i].shortcut_number,
 		})
 
 

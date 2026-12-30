@@ -165,8 +165,13 @@ func _input(event: InputEvent) -> void:
 		elif event.is_action_pressed("toggle_drive"):
 			_toggle_drive()
 			get_viewport().set_input_as_handled()
-		elif _is_crafting_open() and event.keycode >= KEY_1 and event.keycode <= KEY_8:
-			_craft_recipe(event.keycode - KEY_1)
+		elif _is_crafting_open() and event.keycode >= KEY_0 and event.keycode <= KEY_9:
+			var digit: int = event.keycode - KEY_0
+			if digit == 0:
+				digit = 10
+			var shortcut_index: int = _crafting_panel.recipe_for_shortcut(digit)
+			if shortcut_index >= 0:
+				_craft_recipe(shortcut_index)
 			get_viewport().set_input_as_handled()
 
 

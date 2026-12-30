@@ -41,7 +41,7 @@ func _test_cards(panel: Control) -> void:
 	_game_state.fuel = 89.0
 	_game_state.hull = 83.0
 	panel.refresh()
-	_check(panel._rows.size() == 8, "eight recipe slots")
+	_check(panel._rows.size() == Knowledge.RECIPES.size(), "recipe slots match the recipe table")
 	for i in panel._rows.size():
 		_check(panel._rows[i].recipe_index == i, "card key badge index %d" % i)
 	for i in 3:

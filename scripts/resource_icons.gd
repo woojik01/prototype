@@ -20,6 +20,29 @@ static func draw_resource(canvas: CanvasItem, at: Vector2, resource_id: String, 
 				at + Vector2(5, 6) * s,
 			]), color)
 			canvas.draw_circle(at + Vector2(1, -1) * s, 2.2 * s, color.lightened(0.45))
+		ResourceCatalogScript.SILICATE:
+			for offset in [-4.0, 0.0, 4.0]:
+				canvas.draw_colored_polygon(PackedVector2Array([
+					at + Vector2(offset - 2, 6) * s, at + Vector2(offset - 1, -2) * s,
+					at + Vector2(offset + 1, -7 - absf(offset) * 0.4) * s,
+					at + Vector2(offset + 2, 6) * s,
+				]), color)
+			canvas.draw_line(at + Vector2(-5, 5) * s, at + Vector2(5, 5) * s, color.lightened(0.45), maxf(1.0, s))
+		ResourceCatalogScript.SULFUR:
+			canvas.draw_colored_polygon(PackedVector2Array([
+				at + Vector2(0, -8) * s, at + Vector2(6, -2) * s,
+				at + Vector2(4, 6) * s, at + Vector2(-4, 6) * s,
+				at + Vector2(-6, -2) * s,
+			]), color)
+			canvas.draw_circle(at + Vector2(0, -1) * s, 2.0 * s, color.lightened(0.55))
+		ResourceCatalogScript.CRYSTAL:
+			canvas.draw_colored_polygon(PackedVector2Array([
+				at + Vector2(0, -8) * s, at + Vector2(6, -3) * s,
+				at + Vector2(4, 7) * s, at + Vector2(-4, 7) * s,
+				at + Vector2(-6, -3) * s,
+			]), color)
+			canvas.draw_line(at + Vector2(-4, -3) * s, at + Vector2(4, -3) * s, color.lightened(0.55), maxf(1.0, s))
+			canvas.draw_line(at + Vector2(0, -7) * s, at + Vector2(0, 6) * s, Color(1, 1, 1, 0.5), maxf(1.0, s * 0.6))
 		ResourceCatalogScript.EXIUM:
 			canvas.draw_colored_polygon(PackedVector2Array([
 				at + Vector2(0, -9) * s, at + Vector2(7, -1) * s,

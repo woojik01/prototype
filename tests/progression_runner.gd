@@ -16,7 +16,8 @@ func _run() -> void:
 	_game_state = root.get_node("GameState")
 	_game_state.auto_change_scenes = false
 	_game_state.reset_progress()
-	var first_angle: float = ResourceNodeScript.generate_angles(_game_state.planets[0].terrain_seed)[0]
+	var first_index: int = _node_index_for(_game_state.planets[0], "ice")
+	var first_angle: float = float(_game_state.planets[0].node_angles[first_index])
 	_game_state.handoff_angle = first_angle
 	_game_state.handoff_ship_angle = first_angle
 	var planet = await _spawn_planet()
@@ -27,7 +28,7 @@ func _run() -> void:
 	for i in 9:
 		planet._mining_controller.update_mining(0.1, 1.0, 0.0, false, true)
 	_check(_game_state.get_resource_count("ice") == 1, "Kerban ice mining")
-	_check(int(_game_state.get_resource_node_state("kerban", 0)["remaining"]) == 2, "Kerban node remains mined")
+	_check(int(_game_state.get_resource_node_state("kerban", first_index)["remaining"]) == 2, "Kerban node remains mined")
 	_game_state.set_oxygen(50.0)
 	planet._toggle_crafting()
 	planet._craft_recipe(0)
@@ -36,12 +37,15 @@ func _run() -> void:
 	planet = await _travel_to_planet(planet, 1)
 	_check(_game_state.current_planet == 1, "travel to Metia")
 	_check(absf(_game_state.oxygen - 90.0) < 0.001, "oxygen survives first planet transfer")
-	var second_angle: float = ResourceNodeScript.generate_angles(_game_state.planets[1].terrain_seed)[0]
+	var second_index: int = _node_index_for(_game_state.planets[1], "methane")
+	var second_angle: float = float(_game_state.planets[1].node_angles[second_index])
 	planet.astronaut.set_polar_state(second_angle)
 	planet._update_explore(0.0)
 	for i in 9:
 		planet._mining_controller.update_mining(0.1, 1.0, 0.0, false, true)
 	_check(_game_state.get_resource_count("methane") == 1, "Metia methane mining")
+	planet.astronaut.set_polar_state(planet._landing_angle)
+	planet._update_explore(0.0)
 	_game_state.fuel = 50.0
 	planet._toggle_crafting()
 	planet._craft_recipe(1)
@@ -51,12 +55,12 @@ func _run() -> void:
 	_check(_game_state.current_planet == 2, "travel to Roca with crafted fuel")
 	_check(absf(_game_state.oxygen - 90.0) < 0.001 and absf(_game_state.fuel - 65.0) < 0.001, "stats survive second planet transfer")
 	_check(_game_state.get_resource_count("methane") == 0, "crafted methane stays consumed")
-	_check(int(_game_state.get_resource_node_state("kerban", 0)["remaining"]) == 2, "Kerban mined node survives transfers")
-	_check(int(_game_state.get_resource_node_state("metia", 0)["remaining"]) == 2, "Metia mined node survives transfers")
+	_check(int(_game_state.get_resource_node_state("kerban", first_index)["remaining"]) == 2, "Kerban mined node survives transfers")
+	_check(int(_game_state.get_resource_node_state("metia", second_index)["remaining"]) == 2, "Metia mined node survives transfers")
 	planet = await _travel_to_planet(planet, 0)
 	_check(_game_state.current_planet == 0, "return to Kerban")
-	_check(int(_game_state.get_resource_node_state("kerban", 0)["remaining"]) == 2, "returned mined node does not respawn")
-	_check(int(_game_state.get_resource_node_state("metia", 0)["remaining"]) == 2, "other mined node does not respawn")
+	_check(int(_game_state.get_resource_node_state("kerban", first_index)["remaining"]) == 2, "returned mined node does not respawn")
+	_check(int(_game_state.get_resource_node_state("metia", second_index)["remaining"]) == 2, "other mined node does not respawn")
 	_check(absf(_game_state.oxygen - 90.0) < 0.001 and absf(_game_state.fuel - 65.0) < 0.001, "stats survive return visit")
 	planet.queue_free()
 	await process_frame
@@ -67,6 +71,13 @@ func _run() -> void:
 		for failure in _failures:
 			push_error(failure)
 		quit(1)
+
+
+func _node_index_for(planet_data: PlanetData, resource_id: String) -> int:
+	for i in planet_data.node_resource_ids.size():
+		if String(planet_data.node_resource_ids[i]) == resource_id:
+			return i
+	return 0
 
 
 func _spawn_planet() -> Node:

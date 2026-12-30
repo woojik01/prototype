@@ -128,7 +128,7 @@ func _create_starting_region() -> void:
 	_store_body(PlanetDataScript.new({
 		"id": "kerban", "name": "케르반", "kind": PlanetDataScript.Kind.ICE,
 		"resource": "ice", "body_type": "planet", "pos": Vector2(-620.0, -1050.0),
-		"radius": 76.0, "gravity": 0.8, "seed": 11, "node_count": 9,
+		"radius": 76.0, "gravity": 0.8, "seed": 11,
 		"surface": Color(0.43, 0.72, 0.73), "surface2": Color(0.84, 0.96, 0.97),
 		"accent": Color(0.88, 0.98, 1.0), "atmo": Color(0.48, 0.76, 0.92),
 		"landable": true, "guaranteed": true,
@@ -136,7 +136,7 @@ func _create_starting_region() -> void:
 	_store_body(PlanetDataScript.new({
 		"id": "metia", "name": "메티아", "kind": PlanetDataScript.Kind.METHANE,
 		"resource": "methane", "body_type": "planet", "pos": Vector2(540.0, -1220.0),
-		"radius": 92.0, "gravity": 0.65, "seed": 23, "node_count": 9,
+		"radius": 92.0, "gravity": 0.65, "seed": 23,
 		"surface": Color(0.32, 0.62, 0.43), "surface2": Color(0.62, 0.88, 0.68),
 		"accent": Color(0.62, 0.94, 0.72), "atmo": Color(0.42, 0.72, 0.55),
 		"landable": true, "guaranteed": true,
@@ -144,7 +144,7 @@ func _create_starting_region() -> void:
 	_store_body(PlanetDataScript.new({
 		"id": "roca", "name": "로카", "kind": PlanetDataScript.Kind.ROCKY,
 		"resource": "iron_ore", "body_type": "planet", "pos": Vector2(-280.0, -1750.0),
-		"radius": 110.0, "gravity": 1.1, "seed": 37, "node_count": 9,
+		"radius": 110.0, "gravity": 1.1, "seed": 37,
 		"surface": Color(0.62, 0.39, 0.25), "surface2": Color(0.82, 0.67, 0.47),
 		"accent": Color(0.90, 0.72, 0.50), "atmo": Color(0.82, 0.55, 0.38),
 		"landable": true, "guaranteed": true,
@@ -216,8 +216,7 @@ func _generate_star_system(coord: Vector2i, center: Vector2, prefix: String, rng
 	_store_body(star_body)
 	# M8.2: 생성 천체 겹침 방지. 이미 배치된 천체(같은 청크+이웃 청크+시작 지역)와
 	# 반지름 합+여유 이상 떨어진 위치만 채택한다. "행성이 두 개 겹쳐 보이는" 버그의 근본 원인이다.
-	var placed: Array = _clearance_bodies()
-	placed.append(star_body)
+	var placed: Array = [star_body]
 	var planet_count := rng.randi_range(2, 4)
 	for index in planet_count:
 		var body: PlanetData = null
@@ -226,10 +225,10 @@ func _generate_star_system(coord: Vector2i, center: Vector2, prefix: String, rng
 			var distance := rng.randf_range(330.0, 780.0)
 			var pos := star_pos + Vector2.from_angle(angle) * distance
 			var radius := rng.randf_range(58.0, 112.0)
-			if not _position_clear_of(pos, radius, placed):
+			if not _inside_chunk(pos, radius) or not _position_clear_of(pos, radius, placed):
 				continue
 			var resource_id := _random_resource(rng)
-			body = _make_planet("%s_planet_%d" % [prefix, index], _random_name(rng), resource_id, pos, radius, rng.randi(), rng.randi_range(7, 12))
+			body = _make_planet("%s_planet_%d" % [prefix, index], _random_name(rng), resource_id, pos, radius, rng.randi())
 			body.orbit_radius = distance
 			body.orbit_angle = angle
 			body.parent_id = "%s_star" % prefix
@@ -246,9 +245,9 @@ func _generate_star_system(coord: Vector2i, center: Vector2, prefix: String, rng
 				var moon_angle: float = body.orbit_angle + 1.4 + rng.randf_range(-0.6, 0.6)
 				var moon_distance: float = body.radius + moon_radius + rng.randf_range(36.0, 96.0)
 				var moon_pos: Vector2 = body.space_position + Vector2.from_angle(moon_angle) * moon_distance
-				if not _position_clear_of(moon_pos, moon_radius, placed):
+				if not _inside_chunk(moon_pos, moon_radius) or not _position_clear_of(moon_pos, moon_radius, placed):
 					continue
-				var moon := _make_planet("%s_moon" % prefix, "%s의 위성" % body.display_name, moon_resource, moon_pos, moon_radius, rng.randi(), 5)
+				var moon := _make_planet("%s_moon" % prefix, "%s의 위성" % body.display_name, moon_resource, moon_pos, moon_radius, rng.randi())
 				moon.body_type = "moon"
 				moon.parent_id = body.id
 				moon.gravity_scale = 0.45
@@ -259,13 +258,13 @@ func _generate_star_system(coord: Vector2i, center: Vector2, prefix: String, rng
 		_store_body(_make_nebula("%s_nebula" % prefix, _random_name(rng), _random_position(center, 300.0, rng), rng.randf_range(240.0, 390.0), rng.randi()))
 
 
-## M8.2: 겹침 검사에 쓸 이미 저장된 천체 목록(전 청크+시작 지역).
-func _clearance_bodies() -> Array:
-	var all: Array = []
-	for chunk_bodies in _chunks.values():
-		for body in chunk_bodies:
-			all.append(body)
-	return all
+## 청크 경계를 넘지 않게 배치한다. 경계를 넘으면 소유 청크가 바뀌어
+## 같은 청크를 다시 만들 때 이전 천체와 겹치거나 중복 ID가 생긴다.
+func _inside_chunk(pos: Vector2, radius: float) -> bool:
+	var coord := chunk_coord(pos)
+	var local := pos - Vector2(coord) * CHUNK_SIZE
+	var margin: float = radius + 8.0
+	return local.x >= margin and local.x <= CHUNK_SIZE - margin and local.y >= margin and local.y <= CHUNK_SIZE - margin
 
 
 ## 후보 위치가 배치된 천체들과 반지름 합+여유 이상 떨어져 있는지 검사한다.
@@ -311,16 +310,16 @@ func _generate_meteor_field(coord: Vector2i, center: Vector2, prefix: String, rn
 
 func _generate_rogue_planets(coord: Vector2i, center: Vector2, prefix: String, rng: RandomNumberGenerator) -> void:
 	# M8.2: 로그 행성끼리 겹쳐 생성되지 않게 배치 여유를 검사한다.
-	var placed: Array = _clearance_bodies()
+	var placed: Array = []
 	for index in rng.randi_range(1, 3):
 		var resource_id := _random_resource(rng)
 		var body: PlanetData = null
 		for attempt in 16:
 			var pos := _random_position(center, 300.0, rng)
 			var radius := rng.randf_range(62.0, 125.0)
-			if not _position_clear_of(pos, radius, placed):
+			if not _inside_chunk(pos, radius) or not _position_clear_of(pos, radius, placed):
 				continue
-			body = _make_planet("%s_rogue_%d" % [prefix, index], _random_name(rng), resource_id, pos, radius, rng.randi(), rng.randi_range(8, 13))
+			body = _make_planet("%s_rogue_%d" % [prefix, index], _random_name(rng), resource_id, pos, radius, rng.randi())
 			break
 		if body != null:
 			_store_body(body)
@@ -492,16 +491,17 @@ func _retire_chunk(coord: Vector2i) -> void:
 		_chunks.erase(coord)
 
 
-func _make_planet(id: String, display_name: String, resource_id: String, pos: Vector2, radius: float, terrain_seed: int, node_count: int = 9) -> PlanetData:
-	var template := _template_for_resource(resource_id).duplicate(true)
+func _make_planet(id: String, display_name: String, resource_id: String, pos: Vector2, radius: float, terrain_seed: int) -> PlanetData:
+	var planet_kind := _kind_for_resource(resource_id)
+	var template: Dictionary = PlanetDataScript.KIND_DEFS[planet_kind].duplicate(true)
 	template["id"] = id
 	template["name"] = display_name
+	template["kind"] = planet_kind
 	template["resource"] = resource_id
 	template["body_type"] = "planet"
 	template["pos"] = pos
 	template["radius"] = radius
 	template["seed"] = terrain_seed
-	template["node_count"] = node_count
 	template["landable"] = true
 	template["dockable"] = false
 	template["collidable"] = false
@@ -578,14 +578,11 @@ func _make_exotic(id: String, pos: Vector2, terrain_seed: int, emergency: bool) 
 	})
 
 
-func _template_for_resource(resource_id: String) -> Dictionary:
-	match resource_id:
-		ResourceCatalogScript.ICE:
-			return PlanetDataScript.DEFAULTS[0]
-		ResourceCatalogScript.METHANE:
-			return PlanetDataScript.DEFAULTS[1]
-		_:
-			return PlanetDataScript.DEFAULTS[2]
+func _kind_for_resource(resource_id: String) -> int:
+	for planet_kind in PlanetDataScript.KIND_DEFS:
+		if ResourceCatalogScript.for_planet_kind(int(planet_kind)) == resource_id:
+			return int(planet_kind)
+	return PlanetDataScript.Kind.ROCKY
 
 
 func _random_resource(rng: RandomNumberGenerator) -> String:

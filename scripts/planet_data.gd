@@ -7,12 +7,96 @@ enum Kind {
 	ICE,
 	METHANE,
 	ROCKY,
+	CRYSTAL,
+	VOLCANIC,
+	OCEAN,
+	RUST,
 }
 
 const FEATURE_CRYSTAL := "crystal"
 const FEATURE_CRATER := "crater"
 const FEATURE_ROCK := "rock"
 const FEATURE_VENT := "vent"
+
+const NODE_MIN_GAP_RATIO := 0.55
+const NODE_SPACING := 180.0
+const NODE_COUNT_MIN := 6
+const NODE_COUNT_MAX := 18
+const SURFACE_RADIUS_MIN := 1400.0
+const SURFACE_RADIUS_MAX := 3200.0
+const SURFACE_RADIUS_SPACE_MIN := 58.0
+const SURFACE_RADIUS_SPACE_MAX := 112.0
+const LANDMARK_COUNT_MIN := 6
+const LANDMARK_COUNT_MAX := 10
+
+const KIND_DEFS := {
+	Kind.ICE: {
+		"name": "얼음 행성", "surface": Color(0.43, 0.72, 0.73), "surface2": Color(0.84, 0.96, 0.97),
+		"accent": Color(0.88, 0.98, 1.0), "atmo": Color(0.48, 0.76, 0.92),
+		"sky_top": Color(0.012, 0.022, 0.055), "sky_bottom": Color(0.20, 0.38, 0.50),
+		"radius": 70.0, "gravity": 0.8,
+	},
+	Kind.METHANE: {
+		"name": "메탄 행성", "surface": Color(0.32, 0.62, 0.43), "surface2": Color(0.62, 0.88, 0.68),
+		"accent": Color(0.62, 0.94, 0.72), "atmo": Color(0.42, 0.72, 0.55),
+		"sky_top": Color(0.008, 0.025, 0.035), "sky_bottom": Color(0.18, 0.38, 0.29),
+		"radius": 95.0, "gravity": 0.65,
+	},
+	Kind.ROCKY: {
+		"name": "철광석 행성", "surface": Color(0.62, 0.39, 0.25), "surface2": Color(0.82, 0.67, 0.47),
+		"accent": Color(0.90, 0.72, 0.50), "atmo": Color(0.82, 0.55, 0.38),
+		"sky_top": Color(0.025, 0.014, 0.022), "sky_bottom": Color(0.42, 0.27, 0.22),
+		"radius": 120.0, "gravity": 1.1,
+	},
+	Kind.CRYSTAL: {
+		"name": "수정 행성", "surface": Color(0.34, 0.50, 0.56), "surface2": Color(0.76, 0.97, 0.96),
+		"accent": Color(0.86, 1.0, 0.99), "atmo": Color(0.52, 0.86, 0.92),
+		"sky_top": Color(0.014, 0.030, 0.040), "sky_bottom": Color(0.22, 0.44, 0.48),
+		"radius": 105.0, "gravity": 0.55,
+	},
+	Kind.VOLCANIC: {
+		"name": "화산 행성", "surface": Color(0.34, 0.21, 0.18), "surface2": Color(0.85, 0.44, 0.24),
+		"accent": Color(1.0, 0.64, 0.32), "atmo": Color(0.92, 0.44, 0.26),
+		"sky_top": Color(0.040, 0.012, 0.010), "sky_bottom": Color(0.48, 0.22, 0.16),
+		"radius": 115.0, "gravity": 1.3,
+	},
+	Kind.OCEAN: {
+		"name": "바다 행성", "surface": Color(0.18, 0.44, 0.58), "surface2": Color(0.52, 0.84, 0.92),
+		"accent": Color(0.70, 0.95, 1.0), "atmo": Color(0.34, 0.66, 0.90),
+		"sky_top": Color(0.010, 0.030, 0.048), "sky_bottom": Color(0.20, 0.46, 0.60),
+		"radius": 100.0, "gravity": 0.9,
+	},
+	Kind.RUST: {
+		"name": "사막 행성", "surface": Color(0.62, 0.45, 0.30), "surface2": Color(0.88, 0.74, 0.52),
+		"accent": Color(0.96, 0.86, 0.64), "atmo": Color(0.86, 0.66, 0.42),
+		"sky_top": Color(0.030, 0.018, 0.012), "sky_bottom": Color(0.46, 0.32, 0.22),
+		"radius": 88.0, "gravity": 0.7,
+	},
+}
+
+const DEFAULTS := [
+	{
+		"id": "kerban", "name": "케르반", "kind": Kind.ICE,
+		"surface": Color(0.43, 0.72, 0.73), "surface2": Color(0.84, 0.96, 0.97),
+		"accent": Color(0.88, 0.98, 1.0), "atmo": Color(0.48, 0.76, 0.92),
+		"sky_top": Color(0.012, 0.022, 0.055), "sky_bottom": Color(0.20, 0.38, 0.50),
+		"radius": 76.0, "gravity": 0.8, "seed": 11, "pos": Vector2(520, 340),
+	},
+	{
+		"id": "metia", "name": "메티아", "kind": Kind.METHANE,
+		"surface": Color(0.32, 0.62, 0.43), "surface2": Color(0.62, 0.88, 0.68),
+		"accent": Color(0.62, 0.94, 0.72), "atmo": Color(0.42, 0.72, 0.55),
+		"sky_top": Color(0.008, 0.025, 0.035), "sky_bottom": Color(0.18, 0.38, 0.29),
+		"radius": 92.0, "gravity": 0.65, "seed": 23, "pos": Vector2(1500, 640),
+	},
+	{
+		"id": "roca", "name": "로카", "kind": Kind.ROCKY,
+		"surface": Color(0.62, 0.39, 0.25), "surface2": Color(0.82, 0.67, 0.47),
+		"accent": Color(0.90, 0.72, 0.50), "atmo": Color(0.82, 0.55, 0.38),
+		"sky_top": Color(0.025, 0.014, 0.022), "sky_bottom": Color(0.42, 0.27, 0.22),
+		"radius": 110.0, "gravity": 1.1, "seed": 37, "pos": Vector2(2350, 260),
+	},
+]
 
 var id: String
 var display_name: String
@@ -27,6 +111,7 @@ var atmosphere_color: Color
 var sky_top_color: Color
 var sky_bottom_color: Color
 var radius: float
+var surface_radius := Tuning.PLANET_SURFACE_RADIUS
 var star_color := Color(1.0, 0.78, 0.42)
 var gravity_scale: float
 var terrain_seed: int
@@ -40,6 +125,9 @@ var landable := true
 var dockable := false
 var collidable := false
 var node_count := 9
+var node_angles: Array = []
+var node_resource_ids: Array = []
+var biomes: Array = []
 var reward_claimed := false
 var reward_amount := 2
 var emergency := false
@@ -58,54 +146,13 @@ var surface_patches: Array = []
 var surface_specks: Array = []
 var strata_offsets := PackedFloat32Array()
 
-const DEFAULTS := [
-	{
-		"id": "kerban", "name": "케르반", "kind": Kind.ICE,
-		"surface": Color(0.43, 0.72, 0.73), "surface2": Color(0.84, 0.96, 0.97),
-		"accent": Color(0.88, 0.98, 1.0), "atmo": Color(0.48, 0.76, 0.92),
-		"sky_top": Color(0.012, 0.022, 0.055), "sky_bottom": Color(0.20, 0.38, 0.50),
-		"radius": 70.0, "gravity": 0.8, "seed": 11, "pos": Vector2(520, 340),
-		"landmarks": [
-			{"angle": 0.15, "kind": "ice_cliff", "size": 1.2},
-			{"angle": 1.85, "kind": "ice_cluster", "size": 1.1},
-			{"angle": 3.65, "kind": "frozen_crater", "size": 1.3},
-			{"angle": 5.35, "kind": "ice_cluster", "size": 0.9},
-		],
-	},
-	{
-		"id": "metia", "name": "메티아", "kind": Kind.METHANE,
-		"surface": Color(0.32, 0.62, 0.43), "surface2": Color(0.62, 0.88, 0.68),
-		"accent": Color(0.62, 0.94, 0.72), "atmo": Color(0.42, 0.72, 0.55),
-		"sky_top": Color(0.008, 0.025, 0.035), "sky_bottom": Color(0.18, 0.38, 0.29),
-		"radius": 95.0, "gravity": 0.65, "seed": 23, "pos": Vector2(1500, 640),
-		"landmarks": [
-			{"angle": 0.65, "kind": "vent", "size": 1.2},
-			{"angle": 2.2, "kind": "crystal_forest", "size": 1.1},
-			{"angle": 3.8, "kind": "gas_pool", "size": 1.3},
-			{"angle": 5.35, "kind": "vent", "size": 0.9},
-		],
-	},
-	{
-		"id": "roca", "name": "로카", "kind": Kind.ROCKY,
-		"surface": Color(0.62, 0.39, 0.25), "surface2": Color(0.82, 0.67, 0.47),
-		"accent": Color(0.90, 0.72, 0.50), "atmo": Color(0.82, 0.55, 0.38),
-		"sky_top": Color(0.025, 0.014, 0.022), "sky_bottom": Color(0.42, 0.27, 0.22),
-		"radius": 120.0, "gravity": 1.1, "seed": 37, "pos": Vector2(2350, 260),
-		"landmarks": [
-			{"angle": 0.35, "kind": "crater_rim", "size": 1.25},
-			{"angle": 2.05, "kind": "rock_spire", "size": 1.15},
-			{"angle": 3.75, "kind": "lava_fissure", "size": 1.2},
-			{"angle": 5.35, "kind": "crater_rim", "size": 1.0},
-		],
-	},
-]
-
 
 func _init(def: Dictionary = {}) -> void:
 	display_name = def.get("name", "행성")
 	id = str(def.get("id", display_name))
 	body_type = str(def.get("body_type", "planet"))
 	kind = int(def.get("kind", Kind.ROCKY))
+	var template: Dictionary = KIND_DEFS.get(kind, KIND_DEFS[Kind.ROCKY])
 	resource_id = str(def.get("resource", ResourceCatalogScript.for_planet_kind(kind)))
 	if resource_id.is_empty():
 		resource_display_name = ""
@@ -114,15 +161,16 @@ func _init(def: Dictionary = {}) -> void:
 		var resource_info := ResourceCatalogScript.definition(resource_id)
 		resource_display_name = String(resource_info["display_name"])
 		resource_color = resource_info["color"]
-	surface_color = def.get("surface", Color(0.5, 0.5, 0.5))
-	surface_color2 = def.get("surface2", Color(0.8, 0.8, 0.8))
-	accent_color = def.get("accent", Color(1.0, 1.0, 1.0))
-	atmosphere_color = def.get("atmo", Color(0.7, 0.8, 1.0))
-	sky_top_color = def.get("sky_top", Color(0.01, 0.02, 0.05))
-	sky_bottom_color = def.get("sky_bottom", atmosphere_color.darkened(0.25))
-	radius = float(def.get("radius", 80.0))
+	surface_color = def.get("surface", template["surface"])
+	surface_color2 = def.get("surface2", template["surface2"])
+	accent_color = def.get("accent", template["accent"])
+	atmosphere_color = def.get("atmo", template["atmo"])
+	sky_top_color = def.get("sky_top", template["sky_top"])
+	sky_bottom_color = def.get("sky_bottom", template["sky_bottom"])
+	radius = float(def.get("radius", template["radius"]))
+	surface_radius = derive_surface_radius(radius)
 	star_color = def.get("star_color", star_color)
-	gravity_scale = float(def.get("gravity", 1.0))
+	gravity_scale = float(def.get("gravity", template["gravity"]))
 	terrain_seed = int(def.get("seed", 1))
 	space_position = def.get("pos", Vector2.ZERO)
 	zone = str(def.get("zone", ""))
@@ -132,7 +180,6 @@ func _init(def: Dictionary = {}) -> void:
 	landable = bool(def.get("landable", body_type == "planet" or body_type == "moon" or body_type == "comet"))
 	dockable = bool(def.get("dockable", body_type == "derelict"))
 	collidable = bool(def.get("collidable", body_type == "asteroid" or body_type == "derelict"))
-	node_count = int(def.get("node_count", 9 if landable else 0))
 	reward_claimed = bool(def.get("reward_claimed", false))
 	reward_amount = int(def.get("reward_amount", 2))
 	emergency = bool(def.get("emergency", false))
@@ -144,16 +191,63 @@ func _init(def: Dictionary = {}) -> void:
 	guaranteed = bool(def.get("guaranteed", false))
 	var initial_landmarks: Array = def.get("landmarks", [])
 	landmarks = initial_landmarks.duplicate(true)
-	if landmarks.is_empty() and landable:
-		_set_default_landmarks()
 	if landable:
+		_generate_biomes()
+		if landmarks.is_empty():
+			_generate_landmarks()
 		_generate_height_samples()
 		_generate_features()
 		_generate_textures()
 		_generate_surface_details()
+		_generate_nodes()
+		node_count = node_angles.size()
 	else:
 		height_samples.resize(Tuning.SAMPLE_COUNT)
 		height_samples.fill(0.5)
+		node_count = 0
+
+
+static func derive_surface_radius(space_radius: float) -> float:
+	var t := clampf(
+		(space_radius - SURFACE_RADIUS_SPACE_MIN) / (SURFACE_RADIUS_SPACE_MAX - SURFACE_RADIUS_SPACE_MIN),
+		0.0,
+		1.0
+	)
+	return lerpf(SURFACE_RADIUS_MIN, SURFACE_RADIUS_MAX, t)
+
+
+## 노드 각도는 월드 시드와 무관하게 행성 시드로만 결정된다.
+## count가 바뀌어도 첫 번째 노드의 각도를 기준으로 정렬해 기존 배치와 이어지게 한다.
+static func build_node_angles(terrain_seed: int, count: int) -> Array:
+	if count <= 0:
+		return []
+	var angles := _node_angles_with_count(terrain_seed, count)
+	if count != 9:
+		var base := _node_angles_with_count(terrain_seed, 9)
+		var shift: float = float(base[0]) - float(angles[0])
+		for i in angles.size():
+			angles[i] = fposmod(float(angles[i]) + shift, TAU)
+	return angles
+
+
+## 노드 사이 최소 간격. 노드 수가 늘어나도 채굴 반경 안에서 이웃이 겹치지 않게 비율로 둔다.
+static func node_min_gap(count: int) -> float:
+	if count <= 0:
+		return 0.0
+	return TAU / float(count) * NODE_MIN_GAP_RATIO
+
+
+static func _node_angles_with_count(terrain_seed: int, count: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain_seed * 31 + 7
+	var offset := rng.randf() * TAU
+	var slot := TAU / float(count)
+	var jitter_ratio := (1.0 - NODE_MIN_GAP_RATIO) * 0.5
+	var angles: Array = []
+	for i in count:
+		var jitter := rng.randf_range(-jitter_ratio, jitter_ratio) * slot
+		angles.append(fposmod(offset + (float(i) + 0.5) * slot + jitter, TAU))
+	return angles
 
 
 func kind_text() -> String:
@@ -181,29 +275,21 @@ func kind_text() -> String:
 		"nebula":
 			return "성운"
 		_:
-			match resource_id:
-				ResourceCatalogScript.ICE:
-					return "얼음 행성"
-				ResourceCatalogScript.METHANE:
-					return "메탄 행성"
-				_:
-					return "철광석 행성"
+			return String(KIND_DEFS.get(kind, KIND_DEFS[Kind.ROCKY])["name"])
 
 
 ## HUD에 표시하는 "이름 · 종류" 문구. 이름에 종류가 이미 포함되어 있으면
 ## 중복 표기("소행성 · 소행성", "폐우주선 아르고 · 폐우주선")를 제거한다.
 func label_text() -> String:
-	var kind := kind_text()
-	if kind.is_empty():
+	var kind_text_value := kind_text()
+	if kind_text_value.is_empty():
 		return display_name
-	if display_name.contains(kind) or kind.contains(display_name):
+	if display_name.contains(kind_text_value) or kind_text_value.contains(display_name):
 		return display_name
-	# 종류 문구의 단어 중 하나라도 이름에 포함되어 있으면(예: "엑시움 신호" ↔
-	# "경계 신호 · 엑시움") 같은 대상을 두 번 설명하는 것이므로 종류를 생략한다.
-	for token in kind.replace(" · ", " ").split(" ", false):
+	for token in kind_text_value.replace(" · ", " ").split(" ", false):
 		if token.length() >= 2 and display_name.contains(token):
 			return display_name
-	return "%s · %s" % [display_name, kind]
+	return "%s · %s" % [display_name, kind_text_value]
 
 
 func advance_comet(delta: float) -> Vector2:
@@ -232,48 +318,160 @@ func angle_delta(angle: float, center: float) -> float:
 	return fposmod(angle - center + PI, TAU) - PI
 
 
-func _set_default_landmarks() -> void:
-	match kind:
-		Kind.ICE:
-			landmarks = [
-				{"angle": 0.15, "kind": "ice_cliff", "size": 1.2},
-				{"angle": 1.85, "kind": "ice_cluster", "size": 1.1},
-				{"angle": 3.65, "kind": "frozen_crater", "size": 1.3},
-			]
-		Kind.METHANE:
-			landmarks = [
-				{"angle": 0.65, "kind": "vent", "size": 1.2},
-				{"angle": 2.2, "kind": "crystal_forest", "size": 1.1},
-				{"angle": 3.8, "kind": "gas_pool", "size": 1.3},
-			]
-		_:
-			landmarks = [
-				{"angle": 0.35, "kind": "crater_rim", "size": 1.25},
-				{"angle": 2.05, "kind": "rock_spire", "size": 1.15},
-				{"angle": 3.75, "kind": "lava_fissure", "size": 1.2},
-			]
+func biome_at(angle: float) -> Dictionary:
+	if biomes.is_empty():
+		return {}
+	var best: Dictionary = biomes[0]
+	var best_weight := -1.0
+	for biome in biomes:
+		var weight := Biome.segment_weight(angle, float(biome["start"]), float(biome["span"]))
+		if weight > best_weight:
+			best_weight = weight
+			best = biome
+	return best
+
+
+func biome_weights(angle: float) -> Array:
+	var out: Array = []
+	var total := 0.0
+	for biome in biomes:
+		var weight := Biome.segment_weight(angle, float(biome["start"]), float(biome["span"]))
+		out.append(weight)
+		total += weight
+	if total > 0.0001:
+		for i in out.size():
+			out[i] = float(out[i]) / total
+	return out
+
+
+## 바이옴 경계에서 색이 튀지 않도록 가중 평균한다.
+func surface_color_at(angle: float) -> Color:
+	if biomes.is_empty():
+		return surface_color
+	var weights := biome_weights(angle)
+	var mixed := Color(0.0, 0.0, 0.0, 0.0)
+	for i in biomes.size():
+		var def := Biome.definition(String(biomes[i]["id"]))
+		mixed += Color(def["surface"]) * float(weights[i])
+	mixed.a = 1.0
+	return mixed
+
+
+func biome_name_at(angle: float) -> String:
+	var biome := biome_at(angle)
+	if biome.is_empty():
+		return ""
+	return String(Biome.definition(String(biome["id"]))["display_name"])
+
+
+func resource_at_angle(angle: float) -> String:
+	var biome := biome_at(angle)
+	if biome.is_empty():
+		return resource_id
+	var pool: Array = Biome.definition(String(biome["id"]))["resources"]
+	if pool.is_empty():
+		return resource_id
+	return String(pool[0])
+
+
+func node_resource(node_index: int) -> String:
+	if node_index < 0 or node_index >= node_resource_ids.size():
+		return resource_id
+	return String(node_resource_ids[node_index])
+
+
+func _generate_biomes() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain_seed * 17 + 3
+	var available: Array = Biome.biome_ids_for_kind(kind).duplicate()
+	for i in range(available.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap = available[i]
+		available[i] = available[j]
+		available[j] = swap
+	var count := clampi(rng.randi_range(2, 4), 1, available.size())
+	var ids: Array = available.slice(0, count)
+	var weights: Array = []
+	var total := 0.0
+	for i in ids.size():
+		var weight := rng.randf_range(0.7, 1.35)
+		weights.append(weight)
+		total += weight
+	var start := rng.randf() * TAU
+	for i in ids.size():
+		var span := TAU * float(weights[i]) / total
+		biomes.append({"id": String(ids[i]), "start": fposmod(start, TAU), "span": span})
+		start += span
+
+
+func _generate_landmarks() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain_seed * 53 + 29
+	var count := rng.randi_range(LANDMARK_COUNT_MIN, LANDMARK_COUNT_MAX)
+	var distance := space_position.length()
+	var rare_chance := clampf(0.08 + distance / Tuning.UNIVERSE_EDGE_DISTANCE * 0.42, 0.08, 0.5)
+	var pool: Array = []
+	for biome in biomes:
+		for landmark_id in Biome.definition(String(biome["id"]))["landmarks"]:
+			if not pool.has(landmark_id):
+				pool.append(landmark_id)
+	if pool.is_empty():
+		pool = ["rock_spire"]
+	for i in count:
+		var angle := fposmod((float(i) + rng.randf_range(0.2, 0.8)) / float(count) * TAU, TAU)
+		var landmark_id := String(pool[rng.randi_range(0, pool.size() - 1)])
+		if rng.randf() < rare_chance:
+			landmark_id = String(Biome.RARE_LANDMARKS[rng.randi_range(0, Biome.RARE_LANDMARKS.size() - 1)])
+		landmarks.append({
+			"angle": angle,
+			"kind": landmark_id,
+			"size": rng.randf_range(0.85, 1.35),
+		})
+
+
+func _generate_nodes() -> void:
+	var count := clampi(int(round(surface_radius / NODE_SPACING)), NODE_COUNT_MIN, NODE_COUNT_MAX)
+	node_angles = build_node_angles(terrain_seed, count)
+	node_resource_ids.clear()
+	for angle in node_angles:
+		node_resource_ids.append(resource_at_angle(float(angle)))
 
 
 func _generate_height_samples() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain_seed
-	var waves: Array = []
-	match kind:
-		Kind.ICE:
-			waves = [[2, 0.16], [3, 0.1], [5, 0.05], [9, 0.02]]
-		Kind.METHANE:
-			waves = [[2, 0.3], [3, 0.22], [5, 0.12], [7, 0.06]]
-		_:
-			waves = [[2, 0.28], [3, 0.24], [5, 0.18], [7, 0.14], [11, 0.1], [17, 0.06]]
-	var phases := PackedFloat32Array()
-	for wave in waves:
-		phases.append(rng.randf() * TAU)
+	var base_waves: Array = Biome.kind_waves(kind)
+	var base_phases: Array = []
+	for wave in base_waves:
+		base_phases.append(rng.randf() * TAU)
+	var biome_phases: Array = []
+	for biome in biomes:
+		var phases: Array = []
+		for wave in Biome.definition(String(biome["id"]))["waves"]:
+			phases.append(rng.randf() * TAU)
+		biome_phases.append(phases)
 	height_samples.resize(Tuning.SAMPLE_COUNT)
 	for i in Tuning.SAMPLE_COUNT:
 		var a := TAU * float(i) / float(Tuning.SAMPLE_COUNT)
 		var h := 0.0
-		for j in waves.size():
-			h += float(waves[j][1]) * sin(float(waves[j][0]) * a + phases[j])
+		for j in base_waves.size():
+			h += float(base_waves[j][1]) * 0.55 * sin(float(base_waves[j][0]) * a + float(base_phases[j]))
+		var total_weight := 0.0
+		var local := 0.0
+		for b in biomes.size():
+			var biome: Dictionary = biomes[b]
+			var weight := Biome.segment_weight(a, float(biome["start"]), float(biome["span"]))
+			if weight <= 0.0001:
+				continue
+			var waves: Array = Biome.definition(String(biome["id"]))["waves"]
+			var phases: Array = biome_phases[b]
+			var height := 0.0
+			for j in waves.size():
+				height += float(waves[j][1]) * sin(float(waves[j][0]) * a + float(phases[j]))
+			local += weight * height
+			total_weight += weight
+		if total_weight > 0.0001:
+			h += 0.65 * local / total_weight
 		height_samples[i] = clampf(h * 0.5 + 0.5, 0.0, 1.0)
 	_apply_landmark_profiles()
 	_limit_height_slopes()
@@ -293,12 +491,26 @@ func _apply_landmark_profiles() -> void:
 				_add_crater_profile(angle, 0.17 * landmark_size, 0.2 + landmark_size * 0.025)
 			"rock_spire":
 				_add_bump(angle, 0.12 * landmark_size, 0.065)
-			"vent":
+			"vent", "sulfur_vent":
 				_add_bump(angle, 0.055 * landmark_size, 0.08)
 			"gas_pool":
 				_add_bump(angle, -0.045 * landmark_size, 0.12)
 			"crystal_forest":
 				_add_bump(angle, 0.04 * landmark_size, 0.09)
+			"ice_cluster":
+				_add_bump(angle, 0.05 * landmark_size, 0.06)
+			"lava_fissure":
+				_add_crater_profile(angle, 0.09 * landmark_size, 0.10)
+			"glass_arch":
+				_add_bump(angle, 0.10 * landmark_size, 0.06)
+			"salt_spire":
+				_add_bump(angle, 0.08 * landmark_size, 0.05)
+			"wreck_field":
+				_add_crater_profile(angle, 0.06 * landmark_size, 0.11)
+			"ruin":
+				_add_crater_profile(angle, 0.04 * landmark_size, 0.13)
+			"anomaly":
+				_add_bump(angle, 0.09 * landmark_size, 0.10)
 
 
 func _add_cliff(angle: float, amount: float, width: float) -> void:
@@ -330,42 +542,43 @@ func _add_crater_profile(angle: float, depth: float, width: float) -> void:
 
 
 func _limit_height_slopes() -> void:
-	for pass_index in 4:
+	# 이웃 샘플 간 높이 차 상한(걷기 가능 경사). 앞/뒤 방향으로 한 번씩 훑으면
+	# 클리프·분화구가 만든 급경사가 원주 전체로 퍼지며 수렴한다.
+	var max_delta := Tuning.MAX_HEIGHT_SAMPLE_DELTA
+	for round_index in 6:
 		for i in Tuning.SAMPLE_COUNT:
+			var previous: int = (i - 1 + Tuning.SAMPLE_COUNT) % Tuning.SAMPLE_COUNT
+			height_samples[i] = clampf(height_samples[i], height_samples[previous] - max_delta, height_samples[previous] + max_delta)
+			height_samples[i] = clampf(height_samples[i], 0.0, 1.0)
+		for i in range(Tuning.SAMPLE_COUNT - 1, -1, -1):
 			var next: int = (i + 1) % Tuning.SAMPLE_COUNT
-			var difference: float = height_samples[next] - height_samples[i]
-			if absf(difference) > Tuning.MAX_HEIGHT_SAMPLE_DELTA:
-				var correction: float = (absf(difference) - Tuning.MAX_HEIGHT_SAMPLE_DELTA) * 0.5 * signf(difference)
-				height_samples[i] += correction
-				height_samples[next] -= correction
-	for i in Tuning.SAMPLE_COUNT:
-		height_samples[i] = clampf(height_samples[i], 0.0, 1.0)
+			height_samples[i] = clampf(height_samples[i], height_samples[next] - max_delta, height_samples[next] + max_delta)
+			height_samples[i] = clampf(height_samples[i], 0.0, 1.0)
+
+
+func _biome_pool(key: String, fallback: Array) -> Array:
+	var out: Array = []
+	for biome in biomes:
+		for entry in Biome.definition(String(biome["id"]))[key]:
+			if not out.has(entry):
+				out.append(entry)
+	if out.is_empty():
+		out = fallback.duplicate()
+	return out
 
 
 func _generate_features() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain_seed * 7 + 13
 	features.clear()
-	var pool: Array = []
-	match kind:
-		Kind.ICE:
-			pool = [FEATURE_CRYSTAL, FEATURE_ROCK, FEATURE_CRYSTAL]
-		Kind.METHANE:
-			pool = [FEATURE_VENT, FEATURE_ROCK, FEATURE_CRYSTAL]
-		_:
-			pool = [FEATURE_ROCK, FEATURE_VENT, FEATURE_CRYSTAL]
-	for i in 8:
-		var angle := TAU * (float(i) + rng.randf_range(-0.25, 0.25)) / 8.0
+	var pool: Array = _biome_pool("features", [FEATURE_ROCK])
+	var count := clampi(int(round(surface_radius / 130.0)), 8, 26)
+	for i in count:
+		var angle := TAU * (float(i) + rng.randf_range(-0.25, 0.25)) / float(count)
 		features.append({
 			"angle": fposmod(angle, TAU),
-			"kind": pool[rng.randi() % pool.size()],
+			"kind": String(pool[rng.randi_range(0, pool.size() - 1)]),
 			"size": rng.randf_range(0.45, 0.85),
-		})
-	for i in 2:
-		features.append({
-			"angle": fposmod(0.7 + float(i) * PI, TAU),
-			"kind": FEATURE_CRYSTAL,
-			"size": rng.randf_range(0.65, 0.9),
 		})
 
 
@@ -373,18 +586,12 @@ func _generate_textures() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain_seed * 11 + 5
 	textures.clear()
-	var pool: Array = []
-	match kind:
-		Kind.ICE:
-			pool = ["ice_crack", "ice_shard", "ice_crack"]
-		Kind.METHANE:
-			pool = ["bubble", "vent_pattern", "bubble"]
-		_:
-			pool = ["rock", "dust", "rock"]
-	for i in 18:
+	var pool: Array = _biome_pool("textures", ["rock", "dust"])
+	var count := clampi(int(round(surface_radius / 90.0)), 18, 44)
+	for i in count:
 		textures.append({
-			"angle": fposmod(TAU * (float(i) + rng.randf_range(-0.3, 0.3)) / 18.0, TAU),
-			"kind": pool[i % pool.size()],
+			"angle": fposmod(TAU * (float(i) + rng.randf_range(-0.3, 0.3)) / float(count), TAU),
+			"kind": String(pool[i % pool.size()]),
 			"size": rng.randf_range(0.55, 1.0),
 		})
 

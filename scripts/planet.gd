@@ -45,7 +45,7 @@ func reset() -> void:
 func surface_radius_at(angle: float) -> float:
 	if data == null:
 		return 100.0
-	var variation := data.height_at(angle) * data.radius / Tuning.PLANET_SURFACE_RADIUS
+	var variation := data.height_at(angle) * data.radius / maxf(data.surface_radius, 1.0)
 	return maxf(data.radius * 0.9, data.radius + variation)
 
 
