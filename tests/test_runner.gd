@@ -30,6 +30,8 @@ func _run_tests() -> void:
 
 
 func _test_planet_data(data: PlanetData) -> void:
+	# R10: 표면 데이터는 근접 관측·착륙 시점에 만들어진다.
+	data.ensure_surface()
 	_check(data.height_samples.size() == Tuning.SAMPLE_COUNT, "%s height sample count" % data.display_name)
 	_check(data.landmarks.size() >= PlanetData.LANDMARK_COUNT_MIN and data.landmarks.size() <= PlanetData.LANDMARK_COUNT_MAX, "%s landmark count" % data.display_name)
 	_check(data.textures.size() >= 12, "%s ground texture count" % data.display_name)

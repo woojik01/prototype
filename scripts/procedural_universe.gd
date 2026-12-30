@@ -3,14 +3,17 @@ extends RefCounted
 
 const PlanetDataScript = preload("res://scripts/planet_data.gd")
 const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
+const StarSystemScript = preload("res://scripts/star_system.gd")
+## 청크는 지나가는 풍경(성단·성운·소행성대·잔해)만 맡는다.
 const CHUNK_SIZE := 2200.0
 const ACTIVE_RADIUS := 1
+## R10: 항성계는 시스템 셀 하나가 통째로 소유한다.
+const SYSTEM_CELL_SIZE := StarSystemScript.CELL_SIZE
+const ACTIVE_SYSTEM_RADIUS := 1
 const FORWARD_LOOKAHEAD := 900.0
 const EMERGENCY_COOLDOWN := 10.0
 const EMERGENCY_MIN_DISTANCE := 520.0
 const EMERGENCY_MAX_DISTANCE := 860.0
-const NAME_PREFIXES := ["아", "벨", "카", "드", "에", "프", "기", "노", "루", "세"]
-const NAME_SUFFIXES := ["론", "리아", "카이", "테", "미르", "온", "바", "엑스", "니", "울"]
 
 var used_seed := 0
 ## R3: 장거리 스캐너를 만들면 활성 청크 반경이 한 겹 늘어 더 멀리 보인다.
@@ -22,11 +25,23 @@ var planets: Array = []
 var landable_bodies: Array = []
 var ship_start := Vector2(0.0, -250.0)
 
+var systems: Array = []
+## 시스템 셀 좌표 -> StarSystem
+var _systems: Dictionary = {}
+var _system_bodies: Dictionary = {}
+var _active_cells: Dictionary = {}
+var _body_by_id: Dictionary = {}
+## 겹침 검사용 공간 인덱스. 버킷은 청크 크기(2,200px)다.
+## 시스템 셀(11,000px)로 묶으면 3x3 질의가 활성 천체 대부분을 다시 훑게 되어
+## 이득이 없었다(측정: 시스템 셀 인덱스 2.68ms vs 전체 순회 1.91ms).
+var _cell_index: Dictionary = {}
+var _clearance_checks := 0
 var _rng := RandomNumberGenerator.new()
 var _chunks: Dictionary = {}
 var _persistent_chunks: Dictionary = {}
 var _active_coords: Dictionary = {}
 var _retired_states: Dictionary = {}
+var _retired_system_states: Dictionary = {}
 var _emergency_bodies: Dictionary = {}
 var _emergency_cooldown := 0.0
 var _emergency_serial := 0
@@ -52,10 +67,18 @@ func chunks_clear() -> void:
 	bodies.clear()
 	planets.clear()
 	landable_bodies.clear()
+	systems.clear()
+	_systems.clear()
+	_system_bodies.clear()
+	_active_cells.clear()
+	_body_by_id.clear()
+	_cell_index.clear()
+	_clearance_checks = 0
 	_chunks.clear()
 	_persistent_chunks.clear()
 	_active_coords.clear()
 	_retired_states.clear()
+	_retired_system_states.clear()
 	_emergency_bodies.clear()
 	_emergency_cooldown = 0.0
 	_emergency_serial = 0
@@ -98,6 +121,8 @@ func update_exploration(player_position: Vector2, direction: Vector2, delta: flo
 		_retire_chunk(coord)
 		changed = true
 	_active_coords = desired_lookup
+	if _update_system_cells(focus):
+		changed = true
 	var emergency_resource := _maybe_spawn_emergency(player_position, forward, needs)
 	if not emergency_resource.is_empty():
 		changed = true
@@ -118,10 +143,7 @@ func active_chunk_count() -> int:
 
 
 func get_body_by_id(body_id: String):
-	for body in bodies:
-		if body.id == body_id:
-			return body
-	return null
+	return _body_by_id.get(body_id)
 
 
 func _create_starting_region() -> void:
@@ -180,8 +202,6 @@ func _generate_chunk(coord: Vector2i) -> void:
 	var density := CosmicField.star_density(center.length())
 	var roll := rng.randf()
 	match _pick_chunk_kind(roll, density):
-		"star_system":
-			_generate_star_system(coord, center, prefix, rng)
 		"cluster":
 			_generate_cluster(coord, center, prefix, rng)
 		"nebula":
@@ -202,60 +222,210 @@ func _generate_chunk(coord: Vector2i) -> void:
 func _pick_chunk_kind(roll: float, density: float) -> String:
 	var weights := CosmicField.chunk_weights(density)
 	var accumulated := 0.0
-	for kind in ["star_system", "cluster", "nebula", "meteor", "rogue", "derelict", "empty"]:
+	for kind in ["cluster", "nebula", "meteor", "rogue", "derelict", "empty"]:
 		accumulated += float(weights[kind])
 		if roll < accumulated:
 			return String(kind)
 	return "empty"
 
 
-func _generate_star_system(coord: Vector2i, center: Vector2, prefix: String, rng: RandomNumberGenerator) -> void:
-	var star_pos := _random_position(center, 420.0, rng)
-	var star_radius := rng.randf_range(95.0, 155.0)
-	var star_body := _make_star("%s_star" % prefix, _random_name(rng), star_pos, star_radius, rng.randi())
-	_store_body(star_body)
-	# M8.2: 생성 천체 겹침 방지. 이미 배치된 천체(같은 청크+이웃 청크+시작 지역)와
-	# 반지름 합+여유 이상 떨어진 위치만 채택한다. "행성이 두 개 겹쳐 보이는" 버그의 근본 원인이다.
-	var placed: Array = [star_body]
-	var planet_count := rng.randi_range(2, 4)
-	for index in planet_count:
-		var body: PlanetData = null
-		for attempt in 16:
-			var angle := rng.randf() * TAU
-			var distance := rng.randf_range(330.0, 780.0)
-			var pos := star_pos + Vector2.from_angle(angle) * distance
-			var radius := rng.randf_range(58.0, 112.0)
-			if not _inside_chunk(pos, radius) or not _position_clear_of(pos, radius, placed):
-				continue
-			var resource_id := _random_resource(rng)
-			body = _make_planet("%s_planet_%d" % [prefix, index], _random_name(rng), resource_id, pos, radius, rng.randi())
-			body.orbit_radius = distance
-			body.orbit_angle = angle
-			body.parent_id = "%s_star" % prefix
-			break
-		if body == null:
+## 시스템 셀(11,000px) 하나를 만든다. 항성 1~2개, 행성 2~6개, 위성 0~3개,
+## 소행성대 0~1개. 설계도는 StarSystem.plan()이 시드와 셀만으로 만들어 준다.
+func _generate_system_cell(cell_coord: Vector2i) -> void:
+	var plan: Dictionary = StarSystemScript.plan(used_seed, cell_coord)
+	if plan.is_empty():
+		_systems[cell_coord] = null
+		_system_bodies[cell_coord] = []
+		return
+	var system: StarSystem = StarSystemScript.from_plan(plan)
+	var stored: Array = []
+	var stars: Array = plan["stars"]
+	for index in stars.size():
+		var star_data: Dictionary = stars[index]
+		var star_body := _make_star("%s_star_%d" % [system.id, index], String(star_data["name"]), star_data["pos"], float(star_data["radius"]), int(star_data["seed"]))
+		star_body.parent_id = system.id
+		star_body.system_name = system.display_name
+		stored.append(star_body)
+	var planets: Array = plan["planets"]
+	for index in planets.size():
+		var planet_data: Dictionary = planets[index]
+		var star_data: Dictionary = stars[int(planet_data["star_index"])]
+		var position: Vector2 = star_data["pos"] + Vector2.from_angle(float(planet_data["angle"])) * float(planet_data["orbit"])
+		var planet := _make_planet("%s_planet_%d" % [system.id, index], String(planet_data["name"]), String(planet_data["resource"]), position, float(planet_data["radius"]), int(planet_data["seed"]))
+		planet.orbit_radius = float(planet_data["orbit"])
+		planet.orbit_angle = float(planet_data["angle"])
+		planet.parent_id = system.id
+		planet.system_name = system.display_name
+		stored.append(planet)
+		var moons: Array = planet_data["moons"]
+		for moon_index in moons.size():
+			var moon_data: Dictionary = moons[moon_index]
+			var moon_position: Vector2 = position + Vector2.from_angle(float(moon_data["angle"])) * float(moon_data["distance"])
+			var moon := _make_planet("%s_moon_%d_%d" % [system.id, index, moon_index], String(moon_data["name"]), String(moon_data["resource"]), moon_position, float(moon_data["radius"]), int(moon_data["seed"]))
+			moon.body_type = "moon"
+			moon.parent_id = planet.id
+			moon.gravity_scale = 0.45
+			moon.system_name = system.display_name
+			stored.append(moon)
+	var belt: Array = plan["asteroids"]
+	for index in belt.size():
+		var belt_data: Dictionary = belt[index]
+		var asteroid := _make_asteroid("%s_belt_%d" % [system.id, index], belt_data["pos"], float(belt_data["radius"]), int(belt_data["seed"]), bool(belt_data["metallic"]))
+		asteroid.parent_id = system.id
+		asteroid.system_name = system.display_name
+		stored.append(asteroid)
+	var saved_state: Dictionary = _retired_system_states.get(system.id, {})
+	if not saved_state.is_empty():
+		system.discovered = bool(saved_state.get("seen", false))
+	_systems[cell_coord] = system
+	_system_bodies[cell_coord] = []
+	for body in stored:
+		_store_system_body(cell_coord, body)
+
+
+func _update_system_cells(focus: Vector2) -> bool:
+	var center := StarSystemScript.cell_of(focus)
+	var desired: Dictionary = {}
+	for x in range(center.x - ACTIVE_SYSTEM_RADIUS, center.x + ACTIVE_SYSTEM_RADIUS + 1):
+		for y in range(center.y - ACTIVE_SYSTEM_RADIUS, center.y + ACTIVE_SYSTEM_RADIUS + 1):
+			desired[Vector2i(x, y)] = true
+	var changed := false
+	for key in desired:
+		var cell_coord: Vector2i = key
+		if not _systems.has(cell_coord):
+			_generate_system_cell(cell_coord)
+			changed = true
+		if not _active_cells.has(cell_coord):
+			changed = true
+	for key in _active_cells.keys():
+		var cell_coord: Vector2i = key
+		if desired.has(cell_coord):
 			continue
-		_store_body(body)
-		placed.append(body)
-		if index == 0 and rng.randf() < 0.65:
-			var moon_resource := _moon_resource(String(body.resource_id))
-			var moon_radius: float = body.radius * 0.42
-			# 위성도 모행성뿐 아니라 형제 행성·항성·이웃 청크 천체와 겹치지 않게 배치한다.
-			for attempt in 12:
-				var moon_angle: float = body.orbit_angle + 1.4 + rng.randf_range(-0.6, 0.6)
-				var moon_distance: float = body.radius + moon_radius + rng.randf_range(36.0, 96.0)
-				var moon_pos: Vector2 = body.space_position + Vector2.from_angle(moon_angle) * moon_distance
-				if not _inside_chunk(moon_pos, moon_radius) or not _position_clear_of(moon_pos, moon_radius, placed):
-					continue
-				var moon := _make_planet("%s_moon" % prefix, "%s의 위성" % body.display_name, moon_resource, moon_pos, moon_radius, rng.randi())
-				moon.body_type = "moon"
-				moon.parent_id = body.id
-				moon.gravity_scale = 0.45
-				_store_body(moon)
-				placed.append(moon)
-				break
-	if rng.randf() < 0.55:
-		_store_body(_make_nebula("%s_nebula" % prefix, _random_name(rng), _random_position(center, 300.0, rng), rng.randf_range(240.0, 390.0), rng.randi()))
+		_retire_system_cell(cell_coord)
+		changed = true
+	_active_cells = desired
+	return changed
+
+
+func _store_system_body(cell_coord: Vector2i, body: PlanetData) -> void:
+	if not _system_bodies.has(cell_coord):
+		_system_bodies[cell_coord] = []
+	var saved: Dictionary = _retired_states.get(body.id, {})
+	if not saved.is_empty():
+		body.reward_claimed = bool(saved.get("reward_claimed", false))
+		body.node_states = saved.get("node_states", {}).duplicate(true)
+	_system_bodies[cell_coord].append(body)
+
+
+func _retire_system_cell(cell_coord: Vector2i) -> void:
+	var system: StarSystem = _systems.get(cell_coord)
+	if system != null:
+		_retired_system_states[system.id] = system.to_state()
+	for body in _system_bodies.get(cell_coord, []):
+		_retired_states[body.id] = {
+			"reward_claimed": body.reward_claimed,
+			"node_states": body.node_states.duplicate(true),
+		}
+	_system_bodies.erase(cell_coord)
+	_systems.erase(cell_coord)
+
+
+## 지금 활성인 시스템 셀의 항성계. 화면·일지가 읽는다.
+func active_systems() -> Array:
+	var out: Array = []
+	for key in _active_cells:
+		var system: StarSystem = _systems.get(key)
+		if system != null:
+			out.append(system)
+	out.sort_custom(func(a: StarSystem, b: StarSystem) -> bool:
+		return a.id < b.id
+	)
+	return out
+
+
+## 위치가 속한 셀의 항성계. 없으면 null.
+func system_at_position(position: Vector2) -> StarSystem:
+	var cell_coord := StarSystemScript.cell_of(position)
+	var system: StarSystem = _systems.get(cell_coord)
+	if system == null and not _systems.has(cell_coord):
+		_generate_system_cell(cell_coord)
+		system = _systems.get(cell_coord)
+	return system
+
+
+## 항성계 발견 상태 저장용. 설계도는 저장하지 않는다(시드로 재현된다).
+func systems_state() -> Dictionary:
+	var out: Dictionary = {}
+	for key in _systems:
+		var system: StarSystem = _systems[key]
+		if system != null and system.discovered:
+			out[system.id] = system.to_state()
+	for system_id in _retired_system_states:
+		if bool(_retired_system_states[system_id].get("seen", false)) and not out.has(system_id):
+			out[String(system_id)] = _retired_system_states[system_id]
+	return out
+
+
+func apply_systems_state(data: Dictionary) -> void:
+	_retired_system_states.clear()
+	for key in data:
+		var state: Dictionary = data[key]
+		if typeof(state) != TYPE_DICTIONARY:
+			continue
+		_retired_system_states[String(key)] = state.duplicate(true)
+	for cell_coord in _systems:
+		var system: StarSystem = _systems[cell_coord]
+		if system == null:
+			continue
+		if _retired_system_states.has(system.id):
+			system.apply_state(_retired_system_states[system.id])
+
+
+func mark_system_discovered(system_id: String) -> void:
+	for cell_coord in _systems:
+		var system: StarSystem = _systems[cell_coord]
+		if system != null and system.id == system_id:
+			system.discovered = true
+			_retired_system_states[system_id] = system.to_state()
+			return
+
+
+func active_cell_count() -> int:
+	return _active_cells.size()
+
+
+func active_body_count() -> int:
+	return bodies.size()
+
+
+## 겹침 검사가 실제로 몇 개의 천체를 봤는지. 공간 인덱스 효과를 측정한다.
+func clearance_checks() -> int:
+	return _clearance_checks
+
+
+func reset_clearance_checks() -> void:
+	_clearance_checks = 0
+
+
+func _index_body(body: PlanetData) -> void:
+	var cell_coord := chunk_coord(body.space_position)
+	if not _cell_index.has(cell_coord):
+		_cell_index[cell_coord] = []
+	_cell_index[cell_coord].append(body)
+
+
+## 후보 위치의 인접 셀(3x3, 청크 크기)에 있는 천체만 모은다(전체 월드 순회 금지).
+## 가장 큰 천체는 항성(반지름 ≤ 190px)이라 2,200px 버킷 3x3이면 충분하다.
+func _clearance_bodies_near(position: Vector2) -> Array:
+	var center := chunk_coord(position)
+	var out: Array = []
+	for x in range(center.x - 1, center.x + 2):
+		for y in range(center.y - 1, center.y + 2):
+			var bucket: Array = _cell_index.get(Vector2i(x, y), [])
+			if not bucket.is_empty():
+				out.append_array(bucket)
+	_clearance_checks += out.size()
+	return out
 
 
 ## 청크 경계를 넘지 않게 배치한다. 경계를 넘으면 소유 청크가 바뀌어
@@ -378,8 +548,9 @@ func _maybe_spawn_emergency(player_position: Vector2, forward: Vector2, needs: D
 	return resource_id
 
 
+## 인접 셀 인덱스만 본다. 예전에는 활성 천체 전체를 매번 훑었다.
 func _emergency_position_clear(candidate: Vector2) -> bool:
-	for body in bodies:
+	for body in _clearance_bodies_near(candidate):
 		if body.body_type in ["nebula", "cluster", "exotic_matter", "cache"]:
 			continue
 		if candidate.distance_to(body.space_position) < float(body.radius) + 90.0:
@@ -409,9 +580,17 @@ func _rebuild_active_bodies() -> void:
 	for coord in _active_coords.keys():
 		for body in _chunks.get(coord, []):
 			bodies.append(body)
+	for cell_coord in _active_cells.keys():
+		for body in _system_bodies.get(cell_coord, []):
+			bodies.append(body)
 	for body in _emergency_bodies.values():
 		if _active_coords.has(chunk_coord(body.space_position)):
 			bodies.append(body)
+	_body_by_id.clear()
+	_cell_index.clear()
+	for body in bodies:
+		_body_by_id[body.id] = body
+		_index_body(body)
 	bodies.sort_custom(func(a: PlanetData, b: PlanetData) -> bool:
 		var a_priority := _body_priority(a)
 		var b_priority := _body_priority(b)
@@ -421,11 +600,13 @@ func _rebuild_active_bodies() -> void:
 	)
 	planets.clear()
 	landable_bodies.clear()
+	systems.clear()
 	for body in bodies:
 		if body.body_type == "planet":
 			planets.append(body)
 		if body.landable:
 			landable_bodies.append(body)
+	systems = active_systems()
 
 
 func _body_priority(body: PlanetData) -> int:
@@ -585,19 +766,9 @@ func _kind_for_resource(resource_id: String) -> int:
 	return PlanetDataScript.Kind.ROCKY
 
 
+## R9: 행성 종류 7종을 고르게 뽑는다(얼음·메탄·철광석에 수정·화산·바다·사막 포함).
 func _random_resource(rng: RandomNumberGenerator) -> String:
-	var resources := [ResourceCatalogScript.ICE, ResourceCatalogScript.METHANE, ResourceCatalogScript.IRON_ORE]
-	return String(resources[rng.randi_range(0, resources.size() - 1)])
-
-
-func _moon_resource(parent_resource: String) -> String:
-	match parent_resource:
-		ResourceCatalogScript.ICE:
-			return ResourceCatalogScript.IRON_ORE
-		ResourceCatalogScript.METHANE:
-			return ResourceCatalogScript.ICE
-		_:
-			return ResourceCatalogScript.METHANE
+	return StarSystemScript.planet_resource(rng)
 
 
 func _random_position(center: Vector2, margin: float, rng: RandomNumberGenerator) -> Vector2:
@@ -606,7 +777,7 @@ func _random_position(center: Vector2, margin: float, rng: RandomNumberGenerator
 
 
 func _random_name(rng: RandomNumberGenerator) -> String:
-	return String(NAME_PREFIXES[rng.randi_range(0, NAME_PREFIXES.size() - 1)]) + String(NAME_SUFFIXES[rng.randi_range(0, NAME_SUFFIXES.size() - 1)])
+	return StarSystemScript.random_name(rng)
 
 
 static func chunk_seed(world_seed: int, coord: Vector2i) -> int:

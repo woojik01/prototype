@@ -6,7 +6,8 @@ extends RefCounted
 ## 쓰기는 항상 임시 파일에 먼저 하고, 성공한 뒤에만 본 파일을 교체한다.
 ## 전원이 끊기거나 강제 종료되어도 반쪽짜리 JSON이 본 파일이 되지 않는다.
 
-const VERSION := 1
+## v2(R10): 항성계 발견 상태와 항해 일지가 추가됐다. v1 파일은 그대로 읽는다.
+const VERSION := 2
 const SLOT_COUNT := 3
 const SLOT_PREFIX := "user://edgeward_slot"
 const SLOT_SUFFIX := ".json"
@@ -110,7 +111,19 @@ static func slot_summary(slot: int) -> Dictionary:
 		"distance": int(progress.get("distance_from_earth", 0)),
 		"knowledge": "%d/%d" % [int(progress.get("knowledge_known", 0)), int(progress.get("knowledge_total", 0))],
 		"drive": bool(progress.get("drive_ready", false)) or int(progress.get("drive_level", 0)) > 0,
+		"discoveries": _discovery_count(data),
 	}
+
+
+## 일지 항목 수. 타이틀이 "일지 N건"을 보여주고 일지 진입점을 노출할지 판단한다.
+static func _discovery_count(data: Dictionary) -> int:
+	var discovery: Dictionary = data.get("discovery", {})
+	var total := 0
+	for category in ["systems", "planets", "landmarks", "resources"]:
+		var bucket = discovery.get(category, {})
+		if typeof(bucket) == TYPE_DICTIONARY:
+			total += (bucket as Dictionary).size()
+	return total
 
 
 static func _read_file(path: String) -> Dictionary:
@@ -151,4 +164,31 @@ static func _migrate(data: Dictionary) -> Dictionary:
 	# R5: Past(회상) 플래그가 없던 저장은 프롤로그를 이미 본 것으로 본다.
 	if not migrated["flags"].has("past_seen"):
 		migrated["flags"]["past_seen"] = bool(migrated["flags"].get("prologue_seen", true))
+	# R10 v2: 항성계·항해 일지. v1에는 없으므로 빈 절로 채우고, 조사한 랜드마크는
+	# 일지 쪽으로 옮긴다(진행 정보를 잃지 않는다).
+	if not migrated.has("systems") or typeof(migrated["systems"]) != TYPE_DICTIONARY:
+		migrated["systems"] = {}
+	if not migrated.has("discovery") or typeof(migrated["discovery"]) != TYPE_DICTIONARY:
+		migrated["discovery"] = _discovery_from_v1(migrated)
 	return migrated
+
+
+## v1의 조사 기록을 v2 일지 구조로 옮긴다. 이름·거리 정보는 없으므로 키만 살린다.
+static func _discovery_from_v1(data: Dictionary) -> Dictionary:
+	var out := {
+		"order": 0,
+		"systems": {},
+		"planets": {},
+		"landmarks": {},
+		"resources": {},
+	}
+	var knowledge: Dictionary = data.get("knowledge", {})
+	var keys: Array = knowledge.get("landmarks_investigated", [])
+	var order := 0
+	for key in keys:
+		order += 1
+		var text := String(key)
+		var planet_part := text.get_slice(":", 0)
+		out["landmarks"][text] = [order, "랜드마크", "%s에서 조사" % planet_part, "", int(data.get("progress", {}).get("max_distance_from_earth", 0))]
+	out["order"] = order
+	return out

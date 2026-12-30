@@ -121,6 +121,8 @@ var zone := ""
 var orbit_radius := 0.0
 var orbit_angle := 0.0
 var parent_id := ""
+## R10: 소속 항성계 표시 이름(일지·HUD가 읽는다).
+var system_name := ""
 var landable := true
 var dockable := false
 var collidable := false
@@ -145,6 +147,7 @@ var textures: Array = []
 var surface_patches: Array = []
 var surface_specks: Array = []
 var strata_offsets := PackedFloat32Array()
+var _surface_ready := false
 
 
 func _init(def: Dictionary = {}) -> void:
@@ -191,20 +194,29 @@ func _init(def: Dictionary = {}) -> void:
 	guaranteed = bool(def.get("guaranteed", false))
 	var initial_landmarks: Array = def.get("landmarks", [])
 	landmarks = initial_landmarks.duplicate(true)
-	if landable:
-		_generate_biomes()
-		if landmarks.is_empty():
-			_generate_landmarks()
-		_generate_height_samples()
-		_generate_features()
-		_generate_textures()
-		_generate_surface_details()
-		_generate_nodes()
-		node_count = node_angles.size()
-	else:
+	if not landable:
 		height_samples.resize(Tuning.SAMPLE_COUNT)
 		height_samples.fill(0.5)
 		node_count = 0
+
+
+## R10: 표면 데이터(바이옴·높이·랜드마크·노드·질감)는 착륙하거나 가까이 볼 때 만든다.
+## 우주 계층은 천체를 수십 개씩 만들기 때문에, 여기서 미리 만들면 셀 진입이 느려진다.
+func ensure_surface() -> void:
+	if _surface_ready:
+		return
+	_surface_ready = true
+	if not landable:
+		return
+	_generate_biomes()
+	if landmarks.is_empty():
+		_generate_landmarks()
+	_generate_height_samples()
+	_generate_features()
+	_generate_textures()
+	_generate_surface_details()
+	_generate_nodes()
+	node_count = node_angles.size()
 
 
 static func derive_surface_radius(space_radius: float) -> float:
@@ -302,6 +314,7 @@ func advance_comet(delta: float) -> Vector2:
 
 
 func sample_height_at(angle: float) -> float:
+	ensure_surface()
 	if height_samples.is_empty():
 		return 0.5
 	var t := fposmod(angle, TAU) / TAU * float(Tuning.SAMPLE_COUNT)
@@ -311,6 +324,7 @@ func sample_height_at(angle: float) -> float:
 
 
 func height_at(angle: float) -> float:
+	ensure_surface()
 	return (sample_height_at(angle) - 0.5) * 2.0 * Tuning.HEIGHT_AMPLITUDE
 
 
@@ -319,6 +333,7 @@ func angle_delta(angle: float, center: float) -> float:
 
 
 func biome_at(angle: float) -> Dictionary:
+	ensure_surface()
 	if biomes.is_empty():
 		return {}
 	var best: Dictionary = biomes[0]
@@ -346,6 +361,7 @@ func biome_weights(angle: float) -> Array:
 
 ## 바이옴 경계에서 색이 튀지 않도록 가중 평균한다.
 func surface_color_at(angle: float) -> Color:
+	ensure_surface()
 	if biomes.is_empty():
 		return surface_color
 	var weights := biome_weights(angle)
@@ -365,6 +381,7 @@ func biome_name_at(angle: float) -> String:
 
 
 func resource_at_angle(angle: float) -> String:
+	ensure_surface()
 	var biome := biome_at(angle)
 	if biome.is_empty():
 		return resource_id
@@ -375,6 +392,7 @@ func resource_at_angle(angle: float) -> String:
 
 
 func node_resource(node_index: int) -> String:
+	ensure_surface()
 	if node_index < 0 or node_index >= node_resource_ids.size():
 		return resource_id
 	return String(node_resource_ids[node_index])

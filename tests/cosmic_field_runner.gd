@@ -200,7 +200,10 @@ func _test_chunk_weights() -> void:
 
 	var dense := CosmicField.chunk_weights(1.0)
 	var sparse := CosmicField.chunk_weights(0.1)
-	_check(float(dense["star_system"]) > float(sparse["star_system"]), "별이 적은 구역에서 항성계 확률이 낮다")
+	# R10: 항성계는 청크가 아니라 시스템 셀이 소유한다.
+	_check(not dense.has("star_system"), "청크 가중치에 항성계가 없다(시스템 셀로 승격)")
+	_check(CosmicField.system_chance(1.0) > CosmicField.system_chance(0.1), "별이 적은 구역에서 항성계 확률이 낮다")
+	_check(CosmicField.system_chance(0.0) <= 1.0 and CosmicField.system_chance(1.0) > 0.5, "시스템 셀 확률은 0..1 범위다")
 	_check(float(sparse["empty"]) > float(dense["empty"]), "별이 적은 구역에서 빈 구역 확률이 높다")
 	_check(float(sparse["meteor"]) > float(dense["meteor"]), "별이 적은 구역에서 소행성대 확률이 높다")
 	_check(CosmicField.exium_chance(0.1) > CosmicField.exium_chance(1.0), "엑시움 신호는 별이 적은 구역에서 더 흔하다")

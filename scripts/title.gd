@@ -9,6 +9,7 @@ extends Control
 const SaveSystemScript = preload("res://scripts/save_system.gd")
 const UIStyleScript = preload("res://scripts/ui_style.gd")
 const SettingsPanelScript = preload("res://scripts/settings_panel.gd")
+const JournalPanelScript = preload("res://scripts/journal_panel.gd")
 
 const PROLOGUE_SCENE_PATH := "res://scenes/prologue.tscn"
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
@@ -27,6 +28,7 @@ var _play_list: VBoxContainer
 var _continue_rows: Array[Dictionary] = []
 var _slot_rows: Array[Dictionary] = []
 var _settings_panel: Control
+var _journal_panel: Control
 var _confirm_root: Control
 var _confirm_label: Label
 var _confirm_slot := 0
@@ -41,6 +43,7 @@ func _ready() -> void:
 	_build_play_panel()
 	_build_slot_panel()
 	_build_settings_panel()
+	_build_journal_panel()
 	_build_confirm()
 	refresh_slots()
 	show_panel(PANEL_MAIN)
@@ -48,6 +51,8 @@ func _ready() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if _journal_panel != null and _journal_panel.visible:
 		return
 	if _settings_panel != null and _settings_panel.visible:
 		return
@@ -114,6 +119,9 @@ func refresh_slots() -> void:
 		var summary_label: Label = row["summary"]
 		summary_label.text = "슬롯 %d   %s" % [slot, _summary_text(summary)]
 		summary_label.add_theme_color_override("font_color", UIStyleScript.TEXT_COLOR if filled else UIStyleScript.MUTED_TEXT)
+		var journal_button: Button = row.get("journal")
+		if journal_button != null:
+			journal_button.visible = filled
 		var start_button: Button = row["start"]
 		start_button.text = "덮어쓰기" if filled else "시작"
 		start_button.tooltip_text = "기존 기록을 덮어씁니다" if filled else "이 슬롯으로 새로 시작합니다"
@@ -162,6 +170,9 @@ func _rebuild_continue_rows() -> void:
 		summary_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(summary_label)
+		var journal_button := _make_button("일지", 88)
+		journal_button.pressed.connect(open_slot_journal.bind(slot))
+		row.add_child(journal_button)
 		var button := _make_button("이어하기", 140)
 		button.pressed.connect(_continue_slot.bind(slot))
 		row.add_child(button)
@@ -180,10 +191,12 @@ func _summary_text(summary: Dictionary) -> String:
 		_format_saved_at(int(summary.get("saved_at", 0))),
 		"플레이 %s" % _format_duration(float(summary.get("play_seconds", 0.0))),
 		"거리 %s" % _format_number(int(summary.get("distance", 0))),
-		"지식 %s" % String(summary.get("knowledge", "0/8")),
+		"지식 %s" % String(summary.get("knowledge", "0/11")),
 		"드라이브 있음" if bool(summary.get("drive", false)) else "드라이브 없음",
 		"표면" if String(summary.get("kind", "space")) == "planet" else "우주",
 	]
+	if int(summary.get("discoveries", 0)) > 0:
+		parts.append("일지 %d건" % int(summary.get("discoveries", 0)))
 	return " · ".join(parts)
 
 
@@ -326,6 +339,10 @@ func _build_slot_panel() -> void:
 		summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(summary)
+		var journal_button := _make_button("일지", 88)
+		journal_button.pressed.connect(open_slot_journal.bind(slot))
+		journal_button.visible = false
+		row.add_child(journal_button)
 		var start_button := _make_button("시작", 128)
 		start_button.pressed.connect(_new_game_slot.bind(slot))
 		row.add_child(start_button)
@@ -333,12 +350,40 @@ func _build_slot_panel() -> void:
 			"slot": slot,
 			"summary": summary,
 			"start": start_button,
+			"journal": journal_button,
 		})
 
 	var footer := _add_footer(column, PANEL_SLOTS)
 	var back_button := _make_button("뒤로", 110)
 	back_button.pressed.connect(show_play)
 	footer.add_child(back_button)
+
+
+func _build_journal_panel() -> void:
+	_journal_panel = JournalPanelScript.new()
+	add_child(_journal_panel)
+	_journal_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_journal_panel.visible = false
+	_journal_panel.close_requested.connect(_close_journal)
+
+
+func journal_panel() -> Control:
+	return _journal_panel
+
+
+## R10 타이틀에서도 일지를 읽는다. 저장 파일의 발견 기록만 보여준다.
+func open_slot_journal(slot: int) -> bool:
+	if _journal_panel == null or not SaveSystemScript.has_slot(slot):
+		return false
+	var data := SaveSystemScript.read_slot(slot)
+	if data.is_empty():
+		return false
+	_journal_panel.open_from_dict(data.get("discovery", {}))
+	return true
+
+
+func _close_journal() -> void:
+	_journal_panel.close_panel()
 
 
 func _build_settings_panel() -> void:

@@ -31,6 +31,7 @@ enum Phase {
 
 var _planets: Array = []
 var _body_nodes: Array = []
+var _body_nodes_by_id: Dictionary = {}
 var _scan_bodies: Array = []
 var _collision_invulnerability := 0.0
 var _nebula_active := false
@@ -95,6 +96,8 @@ var _wreck_timer := 0.0
 
 
 func _ready() -> void:
+	if not GameState.discovery_logged.is_connected(_on_discovery_logged):
+		GameState.discovery_logged.connect(_on_discovery_logged)
 	_touch_input_active = GameState.touch_input_enabled()
 	GameState.player_in_ship = true
 	GameState.current_scene_kind = "space"
@@ -165,6 +168,9 @@ func _input(event: InputEvent) -> void:
 		elif event.is_action_pressed("toggle_drive"):
 			_toggle_drive()
 			get_viewport().set_input_as_handled()
+		elif _is_crafting_open() and event.keycode == KEY_TAB:
+			_crafting_panel.turn_page(-1 if event.shift_pressed else 1)
+			get_viewport().set_input_as_handled()
 		elif _is_crafting_open() and event.keycode >= KEY_0 and event.keycode <= KEY_9:
 			var digit: int = event.keycode - KEY_0
 			if digit == 0:
@@ -173,6 +179,19 @@ func _input(event: InputEvent) -> void:
 			if shortcut_index >= 0:
 				_craft_recipe(shortcut_index)
 			get_viewport().set_input_as_handled()
+
+
+## R10 발견 알림. 목표 지시가 아니라 방금 만난 것의 이름만 알린다.
+func _on_discovery_logged(category: String, display_name: String) -> void:
+	match category:
+		"systems":
+			hud.show_notice("항성계 발견 · %s" % display_name)
+		"planets":
+			hud.show_notice("행성 발견 · %s" % display_name)
+		"landmarks":
+			hud.show_notice("랜드마크 조사 · %s" % display_name)
+		"resources":
+			hud.show_notice("희귀 자원 발견 · %s" % display_name)
 
 
 func _build_pause_menu() -> void:
@@ -428,30 +447,70 @@ func _build_crafting_panel() -> void:
 	_crafting_panel.close_requested.connect(_close_crafting)
 
 
+## R10 증분 갱신. 천체 ID를 키로 기존 노드를 유지하고,
+## 새로 들어온 천체만 만들고, 빠진 천체만 지운다. 매 청크·셀 이동마다
+## 전체를 다시 만들지 않으므로 전환 스파이크가 사라진다.
 func _build_planets() -> void:
-	for child in planet_root.get_children():
-		child.queue_free()
-	_planets.clear()
-	_body_nodes.clear()
-	_scan_bodies.clear()
+	var desired: Dictionary = {}
 	for body_data in GameState.bodies:
-		var node: Node2D
-		if body_data.landable:
-			var planet := Planet.new()
-			planet.setup(body_data)
-			node = planet
-			_planets.append(planet)
-			_scan_bodies.append(planet)
-		else:
-			var body := CelestialBodyScript.new()
-			body.setup(body_data)
-			node = body
-			if body_data.dockable:
-				_scan_bodies.append(body)
+		desired[body_data.id] = body_data
+	for body_id in _body_nodes_by_id.keys():
+		if desired.has(body_id):
+			continue
+		var stale: Node2D = _body_nodes_by_id[body_id]
+		if stale != null and is_instance_valid(stale):
+			stale.queue_free()
+		_body_nodes_by_id.erase(body_id)
+	for body_data in GameState.bodies:
+		if _body_nodes_by_id.has(body_data.id):
+			# 같은 ID라도 재생성된 천체 데이터로 바뀌었으면 노드가 새 데이터를 보게 한다.
+			var existing: Node2D = _body_nodes_by_id[body_data.id]
+			if existing != null and is_instance_valid(existing) and existing.data != body_data:
+				existing.setup(body_data)
+			continue
+		var node := _make_body_node(body_data)
 		planet_root.add_child(node)
-		_body_nodes.append(node)
+		_body_nodes_by_id[body_data.id] = node
+	_sync_body_arrays()
 	hud.bind(ship, _planets, camera, _scan_bodies)
 	queue_redraw()
+
+
+func _clear_body_nodes() -> void:
+	for body_id in _body_nodes_by_id.keys():
+		var node: Node2D = _body_nodes_by_id[body_id]
+		if node != null and is_instance_valid(node):
+			node.queue_free()
+	_body_nodes_by_id.clear()
+	_body_nodes.clear()
+	_planets.clear()
+	_scan_bodies.clear()
+
+
+func _make_body_node(body_data: PlanetData) -> Node2D:
+	if body_data.landable:
+		var planet := Planet.new()
+		planet.setup(body_data)
+		return planet
+	var body := CelestialBodyScript.new()
+	body.setup(body_data)
+	return body
+
+
+## 데이터 순서를 그대로 따라가도록 목록을 다시 만든다(HUD·스캔 대상이 같은 순서를 본다).
+func _sync_body_arrays() -> void:
+	_body_nodes.clear()
+	_planets.clear()
+	_scan_bodies.clear()
+	for body_data in GameState.bodies:
+		var node: Node2D = _body_nodes_by_id.get(body_data.id)
+		if node == null or not is_instance_valid(node):
+			continue
+		_body_nodes.append(node)
+		if body_data.landable:
+			_planets.append(node)
+		if body_data.landable or body_data.dockable:
+			_scan_bodies.append(node)
 
 
 func _process(delta: float) -> void:
@@ -1278,8 +1337,7 @@ func restart() -> void:
 	_trap_suspect_time = 0.0
 	_trap_suspect_reported = false
 	GameState.restart_universe()
-	for node in _body_nodes:
-		node.queue_free()
+	_clear_body_nodes()
 	_build_planets()
 	ship.reset(GameState.ship_start)
 	ship.fuel = GameState.fuel
@@ -1333,9 +1391,7 @@ func _resolve_wreck() -> void:
 
 
 func _apply_recovery_in_place() -> void:
-	for node in _body_nodes:
-		node.queue_free()
-	_body_nodes.clear()
+	_clear_body_nodes()
 	_build_planets()
 	ship.reset(GameState.ship_start)
 	ship.rotation = GameState.restore_heading

@@ -8,6 +8,7 @@ signal oxygen_changed(value: float)
 signal stats_changed
 signal rescue_requested
 signal craft_completed(recipe_index: int, feedback: String)
+signal discovery_logged(category: String, display_name: String)
 signal core_loop_changed
 signal drive_state_changed(active: bool)
 
@@ -19,6 +20,7 @@ const ProceduralUniverseScript = preload("res://scripts/procedural_universe.gd")
 const TelemetryScript = preload("res://scripts/telemetry.gd")
 const KnowledgeScript = preload("res://scripts/knowledge.gd")
 const SaveSystemScript = preload("res://scripts/save_system.gd")
+const DiscoveryLogScript = preload("res://scripts/discovery_log.gd")
 const GameSettingsScript = preload("res://scripts/game_settings.gd")
 
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
@@ -59,6 +61,8 @@ var drive_upgrade_2 := false
 var has_signal_amplifier := false
 var has_long_scanner := false
 var knowledge = KnowledgeScript.new()
+## R10 항해 일지. 실제로 만난 대상만 기록한다.
+var discovery = DiscoveryLogScript.new()
 ## R3: 조사한 표면 랜드마크("planet_id:index"). 같은 곳을 다시 조사해도 조각이 늘지 않는다.
 var investigated_landmarks: Dictionary = {}
 ## M8.1: 제작 여부(drive_ready)와 현재 가동 여부(drive_active)를 분리한다.
@@ -85,6 +89,7 @@ var autosave_enabled := true
 var telemetry = TelemetryScript.new()
 var _milestones: Dictionary = {}
 var _exium_seen := false
+var _discovery_cooldown := 0.0
 
 var auto_change_scenes := true
 
@@ -104,6 +109,10 @@ var restore_surface_angle := -1.0
 var restore_heading := 0.0
 var restore_velocity := Vector2.ZERO
 var ending_seen := false
+## 발견 판정 거리. 항성계는 셀 안쪽에 들어와야, 행성은 가까이 다가가야 기록된다.
+const DISCOVERY_SYSTEM_RADIUS := 4500.0
+const DISCOVERY_PLANET_RADIUS := 1400.0
+const DISCOVERY_CHECK_INTERVAL := 0.25
 const AUTOSAVE_INTERVAL := 30.0
 const AUTOSAVE_DEBOUNCE := 2.0
 var _autosave_pending := 0.0
@@ -167,10 +176,31 @@ func update_exploration(player_position: Vector2, direction: Vector2, delta: flo
 	}
 	var result: Dictionary = procedural.update_exploration(player_position, direction, delta, needs)
 	_sync_procedural_bodies()
+	_observe_discoveries(player_position, delta)
 	distance_from_earth = player_position.length()
 	max_distance_from_earth = maxf(max_distance_from_earth, distance_from_earth)
 	story.on_procedural_distance(max_distance_from_earth)
 	return result
+
+
+## R10 발견 기록. 생성된 세계 전체가 아니라 "지금 실제로 만난 것"만 남긴다.
+func _observe_discoveries(position: Vector2, delta: float) -> void:
+	_discovery_cooldown = maxf(_discovery_cooldown - maxf(delta, 0.0), 0.0)
+	if _discovery_cooldown > 0.0:
+		return
+	_discovery_cooldown = DISCOVERY_CHECK_INTERVAL
+	var distance := position.length()
+	for system in procedural.active_systems():
+		if position.distance_to(system.center) > DISCOVERY_SYSTEM_RADIUS:
+			continue
+		if discovery.record_system(system, distance):
+			procedural.mark_system_discovered(system.id)
+			discovery_logged.emit(DiscoveryLogScript.CATEGORY_SYSTEM, system.display_name)
+	for body in procedural.landable_bodies:
+		if position.distance_to(body.space_position) > DISCOVERY_PLANET_RADIUS:
+			continue
+		if discovery.record_planet(body, distance):
+			discovery_logged.emit(DiscoveryLogScript.CATEGORY_PLANET, body.display_name)
 
 
 func complete_prologue() -> void:
@@ -235,6 +265,8 @@ func on_landed(result: int = 0) -> void:
 
 func on_mined(resource_id: String, amount: int = 1) -> void:
 	mining_count += amount
+	if ResourceCatalogScript.is_rare(resource_id) and discovery.record_resource(resource_id, distance_from_earth):
+		discovery_logged.emit(DiscoveryLogScript.CATEGORY_RESOURCE, ResourceCatalogScript.display_name(resource_id))
 	if _mark_milestone("first_mine"):
 		telemetry_event("first_mine", {"resource": resource_id, "amount": amount})
 	core_loop_changed.emit()
@@ -386,6 +418,7 @@ func reset_progress() -> void:
 	has_signal_amplifier = false
 	has_long_scanner = false
 	knowledge.reset()
+	discovery.reset()
 	investigated_landmarks.clear()
 	drive_active = false
 	distance_from_earth = 0.0
@@ -471,6 +504,8 @@ func reset_resource_progress() -> void:
 	var state_bodies: Array = landable_bodies if not landable_bodies.is_empty() else planets
 	for body in state_bodies:
 		body.node_states.clear()
+		# R10: 노드 배치는 표면 데이터에 있다. 새 게임·초기화 시점에 한 번 만든다.
+		body.ensure_surface()
 		var angles: Array = body.node_angles
 		for i in angles.size():
 			var state := {"remaining": ResourceNodeScript.RESOURCES_PER_NODE}
@@ -709,13 +744,25 @@ func landmark_investigated(key: String) -> bool:
 
 
 ## 표면 랜드마크 조사. 처음 조사하는 곳이면 지식 조각을 얻는다.
-func investigate_landmark(planet_id: String, landmark_index: int) -> Dictionary:
+func investigate_landmark(planet_id: String, landmark_index: int, landmark_kind: String = "") -> Dictionary:
 	var key := "%s:%d" % [planet_id, landmark_index]
 	if investigated_landmarks.has(key):
 		return {"first": false, "fragment": {}}
 	investigated_landmarks[key] = true
 	var fragment := acquire_fragment(KnowledgeScript.SOURCE_LANDMARK, key)
+	var label := Biome.landmark_label(landmark_kind) if not landmark_kind.is_empty() else "랜드마크"
+	var planet_name := planet_id
+	var planet_index := get_landable_index(planet_id)
+	if planet_index >= 0:
+		planet_name = String(landable_bodies[planet_index].display_name)
+	if discovery.record_landmark(key, label, planet_name, distance_from_earth):
+		discovery_logged.emit(DiscoveryLogScript.CATEGORY_LANDMARK, label)
 	return {"first": true, "fragment": fragment}
+
+
+## 일지 요약. 타이틀·일시정지가 같은 문구를 쓴다.
+func discovery_summary_text() -> String:
+	return "항해 일지 · %d건" % discovery.total_count()
 
 
 func knowledge_summary_text() -> String:
@@ -781,9 +828,13 @@ func snapshot() -> Dictionary:
 	if current_scene_kind == "planet" and current_planet >= 0 and current_planet < landable_bodies.size():
 		scene_data["planet_id"] = String(landable_bodies[current_planet].id)
 		scene_data["surface_angle"] = surface_angle
+	# R10: 가득 찬 노드는 저장하지 않는다. 기본값으로 다시 만들 수 있어 슬롯이 작아진다.
 	var nodes := {}
 	for key in resource_node_states:
-		nodes[String(key)] = int(resource_node_states[key].get("remaining", 0))
+		var remaining := int(resource_node_states[key].get("remaining", ResourceNodeScript.RESOURCES_PER_NODE))
+		if remaining >= ResourceNodeScript.RESOURCES_PER_NODE:
+			continue
+		nodes[String(key)] = remaining
 	var claimed := procedural.claimed_state()
 	var landmarks: Array = []
 	for key in investigated_landmarks:
@@ -820,6 +871,9 @@ func snapshot() -> Dictionary:
 		},
 		"bodies": {"claimed": claimed, "nodes": nodes},
 		"flags": {"prologue_seen": prologue_seen, "past_seen": past_seen, "ending_seen": ending_seen},
+		# R10 v2: 발견한 항성계와 항해 일지. 설계도는 시드로 재현되므로 넣지 않는다.
+		"systems": procedural.systems_state(),
+		"discovery": discovery.to_dict(),
 	}
 
 
@@ -888,14 +942,25 @@ func restore_from(data: Dictionary) -> bool:
 	for body in bodies:
 		if bool(claimed.get(body.id, false)):
 			body.reward_claimed = true
-	for body in bodies:
-		for node_index in body.node_count:
-			var node_key := resource_node_key(body.id, node_index)
-			if not resource_node_states.has(node_key):
-				resource_node_states[node_key] = {"remaining": ResourceNodeScript.RESOURCES_PER_NODE}
-			body.node_states[node_index] = resource_node_states[node_key]
+	# R10: 저장된 노드 기록이 있는 행성만 표면 데이터를 만든다(로드 히치 방지).
+	for key in resource_node_states.keys():
+		var planet_id := String(key).get_slice(":", 0)
+		var index := get_landable_index(planet_id)
+		if index < 0:
+			continue
+		var body = landable_bodies[index]
+		body.ensure_surface()
+		var node_index := int(String(key).get_slice(":", 1))
+		if node_index >= 0 and node_index < body.node_count:
+			body.node_states[node_index] = resource_node_states[key]
 
-	# 6) 장면 배치
+	# 6) R10 항성계·항해 일지. v1 저장에는 이 절이 없거나 비어 있다.
+	var discovery_data: Dictionary = data.get("discovery", {})
+	discovery.from_dict(discovery_data)
+	var systems_data: Dictionary = data.get("systems", {})
+	procedural.apply_systems_state(systems_data)
+
+	# 7) 장면 배치
 	var scene_data: Dictionary = data.get("scene", {})
 	current_scene_kind = String(scene_data.get("kind", "space"))
 	var position_data: Array = scene_data.get("ship_position", [0.0, 0.0])

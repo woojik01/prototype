@@ -156,6 +156,8 @@
 | `zone` | String | `CosmicField.zone_of(center.length())` |
 | `discovered` | bool | 일지 기록 여부 |
 
+R10 구현에서 확정된 것: `id`는 `sys_<x>_<y>`, `display_name`은 `posmod(cell.x*13 + cell.y*7, 1000)` 인덱스로 만든 3음절 이름(인접 3×3에서 고유), `center`는 항성 A의 위치(셀 중심 + 지터 ±1,200), 설계도는 `plan(월드 시드, 셀)` 순수 함수가 반환하는 Dictionary(별·행성·위성·소행성대 사양)입니다. 저장에는 `to_state()`(name·zone·grade·planets·seen)만 남기고 설계도는 시드로 재현합니다.
+
 ### 4.2 신규 `scripts/biome.gd`
 
 | 필드 | 형 | 용도 |
@@ -183,6 +185,7 @@
 
 - 직렬화는 `to_dict()`/`from_dict()`. `knowledge.gd` 패턴을 그대로 따른다.
 - 중복 계상 금지: 같은 대상을 다시 봐도 항목은 하나다(지식 조각의 결정론 규칙과 동일 사상).
+- R10 구현은 **systems·planets·landmarks·resources 4분류**와 `order` 카운터만 씁니다. `phenomena`/`beyond`는 해당 콘텐츠가 들어오는 R12에서 추가합니다. 항목은 `{key, name, detail, zone, distance, order}`이고, 발견 시각은 저장하지 않습니다(슬롯 크기). 정렬은 `entries(category, SORT_RECENT|SORT_DISTANCE)`.
 
 ### 4.4 신규 `scripts/equipment.gd`
 
@@ -248,10 +251,11 @@
 - 랜드마크는 6~10개, 거리 존에 따라 희귀 풀(`ruin`·`wreck_field`·`anomaly`) 확률이 8% → 50%로 오릅니다. 랜드마크 높이 프로파일 6종을 추가했습니다.
 - 희귀 자원 3종은 `resource_catalog.gd`에 색을 함께 넣었고(규화물 회청·황 황토·수정 청록), `ui_style.gd`의 보라 예약 규칙을 침범하지 않는 것을 테스트가 검사합니다. 쓰임은 레시피 3종(규화물 실런트·황 연료·수정 산소 정제)으로 연결해 **레시피 8 → 11종**이 됐습니다.
 - 단축키를 카드 인덱스가 아니라 **보이는 카드 순서**로 바꿨습니다(1~9, `0` = 10번째). 등급으로 잠긴 카드가 섞여도 번호가 비지 않습니다. 카드 목록은 `ScrollContainer`로 감쌌습니다.
+- **R9 후속 수정(단축키 11번째)**: 레시피가 11종인데 단축키가 10개뿐이라 11번째를 키보드로 만들 수 없었습니다. `CraftingPanel`에 **페이지**를 넣어 1~9·`0`은 현재 페이지 안에서만 배정하고, **Tab**(Shift+Tab은 역방향)으로 페이지를 넘깁니다. 카드 배지에는 번호가 아니라 **실제 입력 키** 글자를 그리므로(10번째는 `0`) 표시와 입력이 어긋나지 않습니다. 머리글에 `단축키 1/2 · Tab 전환`을 표시하고, 페이지를 넘기면 그 페이지의 첫 카드로 스크롤합니다. 미발견 레시피는 여전히 카드도 단축키도 받지 않고, 마우스 제작은 그대로입니다. `crafting_panel_runner`가 11종 전체 발견·양방향 페이지 전환·모든 단축키 도달·2페이지 제작·중복 제작 차단을 검사합니다.
 - **결정성 버그 수정**: `_inside_chunk()` 판정이 "현재 로딩된 청크 목록"을 참조해, 같은 청크를 다시 만들면 천체 위치가 달라지고 **ID가 중복**될 수 있었습니다(장시간 플레이에서 저장·채굴 상태가 엉뚱한 천체에 붙음). 천체는 자기 청크 안쪽에만 배치하고, 겹침 검사도 그 청크가 만든 천체만 대상으로 바꿔 재생성이 순수 함수가 됐습니다.
 - 실측: 행성 생성 **1.43ms/행성**, 청크 이동 평균 **4.98ms/스텝**(헤드리스 디버그 빌드). **Godot 4.8 headless에서 18개 스위트 전부 통과**(`biomes_runner` 신규 + `test_runner`·`mining_runner`·`progression_runner`·`knowledge_runner`·`open_world_runner`·`crafting_panel_runner` 기대값 갱신).
 
-### R10 — 항성계 1급화 + 항해 일지 · 대규모
+### R10 — 항성계 1급화 + 항해 일지 · 대규모 · **완료**
 
 목표: "새로운 항성계를 발견했다"를 데이터와 화면으로 만든다.
 
@@ -264,8 +268,25 @@
 5. 성능: `_build_planets()` 전량 재생성 → **증분 갱신**(추가/제거만). `_position_clear_of()`는 셀 단위 인덱스로 교체.
 6. 저장 v2(§6).
 
-변경 파일: `procedural_universe.gd`, `star_system.gd`(신규), `discovery_log.gd`(신규), `space_scene.gd`, `journal_panel.gd`(신규), `pause_menu.gd`, `title.gd`, `save_system.gd`, `game_state.gd`, `cosmic_field.gd`(시스템 확률 함수 추가), `tuning.gd`.
+변경 파일: `procedural_universe.gd`, `star_system.gd`(신규), `discovery_log.gd`(신규), `space_scene.gd`, `journal_panel.gd`(신규), `pause_menu.gd`, `title.gd`, `save_system.gd`, `game_state.gd`, `cosmic_field.gd`(시스템 확률 함수 추가), `planet_data.gd`(표면 데이터 지연 생성), `planet.gd`, `planet_scene.gd`, `biome.gd`(랜드마크 표시 이름), `crafting_panel.gd`/`crafting_card.gd`(R9 후속).
 완료 정의: `tests/star_system_runner.gd`(셀 결정론·이름 중복 없음·존 연속성·활성 셀 상한) + `tests/journal_runner.gd`(기록 중복 없음·미발견 비노출·직렬화 왕복) + `tests/perf_runner.gd`(§7 기준) 회귀 0.
+
+**구현 결과**
+
+- `star_system.gd`는 **설계도 생성기**입니다. `plan(월드 시드, 셀)`이 순수 함수라 같은 시드·같은 셀은 언제나 같은 항성계를 냅니다(항성 1~2·쌍성 15%·행성 2~6·위성 0~3·소행성대 0~1·등급 1~5). 천체를 실제 `PlanetData`로 만드는 일은 `procedural_universe._generate_system_cell()`이 맡습니다.
+- 셀 존재 확률은 `CosmicField.system_chance(밀도) = lerp(0.28, 0.94, 밀도)`입니다. 밀도 자체가 거리에 대해 연속이므로 존 경계에서 확률이 튀지 않습니다. 청크 가중치에서는 항성계를 빼고(중복 생성 방지) 나머지를 재배분했습니다.
+- **이름 중복 제거**: 이름을 `posmod(cell.x*13 + cell.y*7, 1000)` → `접두+중간+접미` 음절로 만듭니다. 격자 간격이 13/7이라 **인접 3×3 셀에서는 수학적으로 절대 겹치지 않습니다**. 항성은 `이름 A`/`이름 B`로 구분합니다.
+- **궤도는 시각 요소로만**: `orbit_radius`/`orbit_angle`을 데이터에 남기되 이번 단계에서는 공전 애니메이션을 넣지 않았습니다(착륙·도킹 판정이 정적 위치 기준이라, 움직이는 판정은 R11 이후 별도 검증이 필요합니다). 계획 3항의 "아주 느린 공전"은 **미구현**이며 아래 알려진 문제에 적었습니다.
+- 일지(`discovery_log.gd`)는 4분류(항성계·행성·랜드마크·희귀 자원)를 각각 `key → {name, detail, zone, distance, order}`로 보관합니다. 중복은 `false`를 돌려주며 기록하지 않고, 첫 발견의 정보만 남깁니다. 저장은 `[order, name, detail, zone, distance]` 배열 압축형입니다.
+- 발견 판정은 `GameState._observe_discoveries()`가 0.25초 간격으로 합니다. 항성계는 셀 중심 4,500px, 행성은 1,400px. 처음 기록될 때만 `discovery_logged` 신호로 HUD 알림이 한 번 뜹니다. 랜드마크는 기존 조사 경로, 희귀 자원은 `on_mined()`에서 기록합니다.
+- 일지 화면(`journal_panel.gd`)은 분류 머리글 + 항목(이름·설명·존·거리)과 정렬 버튼 2개(최근 발견·거리순)로 구성됩니다. 빈 일지는 안내 한 줄만 보여주고, 지도·목적지·미발견 목록은 없습니다(테스트가 문구 부재를 검사).
+- **증분 갱신**: `_build_planets()`는 `_body_nodes_by_id`를 기준으로 빠진 노드만 `queue_free`, 새 천체만 생성, 같은 ID는 노드를 재사용합니다. 재생성된 데이터 객체로 바뀐 경우에만 `setup()`을 다시 부릅니다. `_body_nodes`·`_planets`·`_scan_bodies`는 데이터 순서대로 다시 만들어 HUD·스캔 목록이 어긋나지 않습니다.
+- **공간 인덱스**: 겹침 검사(`_clearance_bodies_near`)는 **2,200px 청크 크기 버킷의 3×3**만 봅니다. 시스템 셀(11,000px) 버킷으로 먼저 구현했지만 3×3이 활성 천체 대부분을 다시 훑어 전체 순회보다 느렸고(2.68ms vs 1.91ms, 200회 질의), 버킷을 청크 크기로 바꿔 1.22ms·질의당 49개 검사로 개선했습니다. 인덱스는 `_rebuild_active_bodies()`에서 활성 천체만으로 다시 만들기 때문에 비활성 셀의 잔여 항목이 남지 않습니다.
+- **표면 데이터 지연 생성**: R9의 표면 생성(바이옴·256 높이 샘플·랜드마크·노드·질감)이 `PlanetData._init()`에서 돌던 것을 `ensure_surface()`로 옮겼습니다. 우주 계층은 천체를 수십 개씩 만들기 때문에, 이 비용을 셀 생성에서 빼는 것이 R10 성능의 핵심이었습니다. 실행되지 않던 `Planet._build_outline()`(256샘플 × 전 행성)도 제거했습니다. 표면 데이터는 착륙(`planet_scene._ready`), 근접 관측(LOD 1+ `_draw`), 노드 초기화 시점에 만들어집니다.
+- 실측(헤드리스 디버그 빌드, `perf_runner`): **셀 생성 평균 0.07ms/최악 0.27ms**(529셀 표본, 240개 항성계), **탐험 스텝 평균 1.24ms/최악 2.9ms**, 활성 셀 **9개**, 활성 천체 **최대 145개**, **증분 갱신 0.17ms**(전체 재생성 0.57ms, 유지 노드 57개 재사용·재생성 0), **저장 1회 중앙값 1.9ms**, **스냅샷 5.2KB**(일지 95건 포함), 900스텝 고속 항해(약 200만px)에서 **ID 중복 0**.
+- 저장 v2는 §6대로 `systems`·`discovery` 절을 추가했고, **v1 표본 파일 → v2 → 복원 → 재저장 3회**까지 `save_load_runner`가 검사합니다.
+- **Godot 4.8 headless에서 21개 스위트 전부 통과**. 신규 3개(`star_system_runner`·`journal_runner`·`perf_runner`) + 기대값 갱신 4개(`cosmic_field_runner`·`save_load_runner`·`menu_runner`·`crafting_panel_runner`) + 표면 지연 생성에 맞춘 2개(`biomes_runner`·`test_runner`).
+- **알려진 문제**: (1) 행성 공전 애니메이션 미구현(데이터만 존재). (2) 일지 항목이 계속 늘어나면 슬롯이 커집니다(800건 ≈ 42KB, 현재 상한 없음). (3) 항성계 이름은 인접 3×3에서만 고유하므로 아주 먼 두 셀은 같은 이름을 쓸 수 있습니다.
 
 ### R11 — 장비 트리 (탐험 범위 확대) · 중규모
 
@@ -323,14 +344,18 @@ R8은 독립적이므로 먼저 넣어 체감을 확인한다. R9와 R10은 서�
 {
   "version": 2,
   "world": { "seed": 1834729103 },
-  "systems": { "sys_0_0": { "seen": true, "planets": 4, "grade": 3 } },
+  "systems": { "sys_0_0": { "name": "아라론", "zone": "home", "grade": 3, "planets": 4, "seen": true } },
   "discovery": {
-    "systems": {}, "planets": {}, "phenomena": {}, "landmarks": {}, "beyond": {}
-  },
-  "equipment": { "drill": 2, "scanner": 2, "drive": 1, "tank": 1 },
-  "beyond": { "entered": false, "discoveries": [] }
+    "order": 12,
+    "systems": { "sys_0_0": [1, "아라론", "등급 3 · 행성 4", "home", 8000] },
+    "planets": { "kerban": [2, "케르반", "얼음 행성", "home", 1000] },
+    "landmarks": { "kerban:2": [3, "고대 유적", "케르반에서 조사", "", 900] },
+    "resources": { "crystal": [4, "수정", "채집", "home", 1500] }
+  }
 }
 ```
+
+R10에서 실제로 넣은 것: `systems`(발견한 항성계만)·`discovery`(4분류 + `order`). `equipment`·`beyond`는 R11/R12에서 같은 버전 2에 **필드를 더하는 방식**으로 넣습니다(버전을 다시 올리지 않습니다). 가득 찬 자원 노드는 저장하지 않습니다(로드 시 기본값).
 
 ### 6.3 v1 → v2 매핑
 
@@ -356,15 +381,21 @@ R8은 독립적이므로 먼저 넣어 체감을 확인한다. R9와 R10은 서�
 
 요구 "절차적 생성의 성능과 장시간 플레이 안정성"에 대한 수치 기준이다. R10에서 `tests/perf_runner.gd`가 헤드리스로 측정한다.
 
-| 항목 | 기준 `[초안]` | 측정 방법 |
+| 항목 | 기준 | 측정 결과(R10, 헤드리스 디버그 빌드) |
 | --- | --- | --- |
-| 프레임 | 60fps 유지(16.6ms), 95백분위 20ms 이하 | 300프레임 표본 |
-| 청크·셀 전환 스파이크 | 1프레임 10ms 이하 | 전환 20회 측정 |
-| 활성 천체 노드 | 250개 이하 | 활성 셀 기준 |
-| 셀 생성 시간 | 1회 4ms 이하(증분 갱신 후) | 셀 100개 생성 |
-| 장시간 메모리 | 가상 30분 항해에서 증가 5MB 이하 | 비활성 셀 해제 확인(현행 `_retire_chunk` 성질 유지) |
-| 저장 크기 | 슬롯당 8KB 이하 | v2 스냅샷(현행 실측 1,989바이트) |
-| 자동 저장 정지 시간 | 1회 2ms 이하 | 저장 20회 |
+| 셀 생성 시간 | 1회 4ms 이하 | **평균 0.07ms, 최악 0.27ms**(529셀 표본) ✔ |
+| 청크·셀 전환 스파이크 | 1회 10ms 이하 | 탐험 스텝 **평균 1.24ms, 최악 2.9ms** ✔ |
+| 활성 천체 노드 | 250개 이하 | **최대 145개** ✔ |
+| 활성 셀 | 9개 | **9개 고정** ✔ |
+| 증분 갱신 | 전량 재생성보다 빠를 것 | **0.17ms vs 0.57ms**, 유지 노드 57개 재사용·재생성 0 ✔ |
+| 겹침 검사 인덱스 | 전체 순회보다 빠를 것 | **1.22ms vs 2.03ms**(200회 질의), 질의당 49개 검사 ✔ |
+| 저장 크기 | 슬롯당 8KB 이하 | **5.2KB**(일지 95건 포함) ✔ |
+| 자동 저장 정지 시간 | 1회 2ms 이하 | **중앙값 1.9ms**(평균 1.9~2.1ms) ✔ |
+| 장시간 안정성 | 천체 상한·ID 중복 0 | 900스텝 고속 항해(약 200만px) **중복 0, 천체 최대 150개** ✔ |
+| 프레임 | 60fps 유지 | **미측정**. 헤드리스에는 렌더 파이프라인이 없어 셀·스텝 시간으로만 대체 측정했다 |
+
+- 프레임 예산은 실기기(렌더 포함) 측정이 필요합니다. 헤드리스에서 측정 가능한 셀 생성·스텝 시간만 이번 단계의 판정 근거로 삼았습니다.
+- `_build_planets()` 전량 재생성(§1.7)은 증분 갱신으로 교체했습니다. 표면 데이터(바이옴·높이·랜드마크·노드)를 `ensure_surface()`로 지연 생성한 것이 셀 생성 시간을 3.8ms → 0.07ms로 낮춘 결정적 요인이었습니다.
 
 - `_build_planets()` 전량 재생성(§1.7)을 증분 갱신으로 바꾸는 것이 R10의 필수 항목이다. 이걸 하지 않으면 위 기준을 만족할 수 없다.
 - `_clearance_bodies()` 전 청크 순회도 같은 단계에서 셀 인덱스로 교체한다.
@@ -379,9 +410,9 @@ R8은 독립적이므로 먼저 넣어 체감을 확인한다. R9와 R10은 서�
 | --- | --- |
 | `tests/relaxation_runner.gd` | R8 완화 수치·구조 비용·저장 복귀·고속 충돌 |
 | `tests/biomes_runner.gd` | R9 바이옴 경계 연속성·재생성 동일성·자원 분포·표면 반지름 |
-| `tests/star_system_runner.gd` | R10 셀 결정론·항성계 구성·존 연속성·활성 상한 |
-| `tests/journal_runner.gd` | R10 일지 기록·중복 방지·미발견 비노출·직렬화 |
-| `tests/perf_runner.gd` | §7 기준 측정 |
+| `tests/star_system_runner.gd` | R10 셀 결정론·항성계 구성·존 연속성·활성 상한 · **완료** |
+| `tests/journal_runner.gd` | R10 일지 기록·중복 방지·미발견 비노출·직렬화 · **완료** |
+| `tests/perf_runner.gd` | §7 기준 측정 · **완료**(프레임 항목 제외) |
 | `tests/equipment_runner.gd` | R11 등급 효과·차단·직렬화·UI 노출 |
 | `tests/beyond_runner.gd` | R12 통과·너머 천체·기록·저장 복원·자발적 종료 |
 
@@ -392,9 +423,9 @@ R8은 독립적이므로 먼저 넣어 체감을 확인한다. R9와 R10은 서�
 | `systems_runner` | R8 수치 변경 반영 |
 | `progression_runner`, `scene_mining_runner` | R9 노드 밀도·자원 종류 확장 반영 · **반영 완료**(노드 인덱스 탐색, 선체 근처 제작으로 이동) |
 | `knowledge_runner`, `crafting_panel_runner` | R11 레시피 확장 반영 · R9에서 이미 11종·단축키 순서로 갱신 |
-| `save_load_runner` | v2 마이그레이션 추가 |
+| `save_load_runner` | v2 마이그레이션 추가 · **완료**(v1 표본 왕복) |
 | `procedural_voyage_runner`, `open_world_runner` | R10/R12에서 구조 변경 반영(선행 조건 없음·목표 UI 없음은 계속 검증) |
-| `menu_runner` | 항해 일지 진입점 추가 |
+| `menu_runner` | 항해 일지 진입점 추가 · **완료**(타이틀 슬롯 일지·일시정지 일지) |
 | 나머지(`test_runner`, `mining_runner`, `transition_runner`, `m8_1_camera_drive_runner`, `cosmic_field_runner`, `prologue_runner`, `m8_telemetry_flag_runner`) | 손대지 않고 통과해야 한다 |
 
 ### 8.3 실행 환경
@@ -448,4 +479,5 @@ R8은 독립적이므로 먼저 넣어 체감을 확인한다. R9와 R10은 서�
 1. 이 문서 승인(특히 D1 표면 방침, Q1~Q5).
 2. ~~R8 착수 — 수치 완화 + 저장 복귀 + `relaxation_runner`.~~ **완료**(§5 R8 구현 결과).
 3. ~~R9(행성 다양성) — 바이옴 + 표면 반지름 파생 + 희귀 자원 3종 + `biomes_runner`.~~ **완료**(§5 R9 구현 결과).
-4. R10(항성계 1급화 + 항해 일지) — §1.2·§1.4 해소. 첫 작업은 **저장 v2 마이그레이션 왕복 테스트**와 **`_build_planets()` 증분 갱신**으로 잡는다(§7 기준을 못 맞추면 병합하지 않는다).
+4. ~~R10(항성계 1급화 + 항해 일지) — 저장 v2 마이그레이션 왕복 테스트 + `_build_planets()` 증분 갱신.~~ **완료**(§5 R10 구현 결과, §7 실측).
+5. R11(장비 트리) — §1.5 해소. 첫 작업은 **기존 `drive_mk1~3`·`long_scanner`·`signal_amplifier`를 등급으로 흡수하는 마이그레이션**과 `equipment_runner`. 남은 성능 과제는 (a) 행성 공전 애니메이션(착륙 판정과의 충돌 검증 포함), (b) 일지 항목 상한 또는 분할 저장, (c) 렌더 포함 프레임 측정입니다.

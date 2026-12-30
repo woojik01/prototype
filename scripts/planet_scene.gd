@@ -80,10 +80,14 @@ var _wreck_timer := 0.0
 
 
 func _ready() -> void:
+	if not GameState.discovery_logged.is_connected(_on_discovery_logged):
+		GameState.discovery_logged.connect(_on_discovery_logged)
 	_touch_input_active = GameState.touch_input_enabled()
 	GameState.player_in_ship = false
 	GameState.current_scene_kind = "planet"
 	data = GameState.landable_bodies[GameState.current_planet]
+	# R10: 표면 장면에 들어올 때 이 행성의 지형·랜드마크·노드를 만든다.
+	data.ensure_surface()
 	_landing_angle = fposmod(GameState.handoff_ship_angle, TAU)
 	_focus_angle = fposmod(GameState.handoff_angle, TAU)
 	# R4 이어하기: 저장된 표면 각도에서 착륙 연출 없이 바로 걷기 상태로 시작한다.
@@ -177,6 +181,9 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_ESCAPE and _can_pause():
 			_pause_menu.open()
+			get_viewport().set_input_as_handled()
+		elif _is_crafting_open() and event.keycode == KEY_TAB:
+			_crafting_panel.turn_page(-1 if event.shift_pressed else 1)
 			get_viewport().set_input_as_handled()
 		elif _is_crafting_open() and event.keycode >= KEY_0 and event.keycode <= KEY_9:
 			var digit: int = event.keycode - KEY_0
@@ -460,6 +467,15 @@ func _craft_recipe(recipe_index: int) -> void:
 	_crafting_panel.refresh()
 
 
+## R10 표면에서의 발견 알림(랜드마크 조사·희귀 자원 채집).
+func _on_discovery_logged(category: String, display_name: String) -> void:
+	match category:
+		"landmarks":
+			_show_notice("항해 일지 · 랜드마크 %s" % display_name)
+		"resources":
+			_show_notice("항해 일지 · 희귀 자원 %s" % display_name)
+
+
 func _show_notice(message: String) -> void:
 	if _notice_label == null:
 		return
@@ -508,7 +524,7 @@ func _try_investigate_landmark() -> void:
 	var landmark := _nearest_landmark()
 	if landmark.is_empty():
 		return
-	var result := GameState.investigate_landmark(String(data.id), int(landmark["index"]))
+	var result := GameState.investigate_landmark(String(data.id), int(landmark["index"]), String(landmark["kind"]))
 	GameState.request_autosave("landmark")
 	var fragment: Dictionary = result.get("fragment", {})
 	if bool(fragment.get("added", false)):

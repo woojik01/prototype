@@ -37,7 +37,7 @@ func _run() -> void:
 
 
 func _make_planet(kind: int, seed_value: int, radius: float, distance: float) -> PlanetData:
-	return PlanetDataScript.new({
+	var planet := PlanetDataScript.new({
 		"id": "probe_%d_%d" % [kind, seed_value],
 		"name": "탐사 행성",
 		"kind": kind,
@@ -46,6 +46,9 @@ func _make_planet(kind: int, seed_value: int, radius: float, distance: float) ->
 		"pos": Vector2(distance, 0.0),
 		"landable": true,
 	})
+	# R10: 표면 데이터는 첫 접근(착륙·근접 관측) 시점에 만들어진다.
+	planet.ensure_surface()
+	return planet
 
 
 func _signature(data: PlanetData) -> String:

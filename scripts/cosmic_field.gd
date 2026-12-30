@@ -54,16 +54,15 @@ static func turn_scale(distance: float) -> float:
 	return lerpf(1.0, Tuning.TURN_ANOMALY_FLOOR, smoothstep(Tuning.STAR_DENSITY_OUTER, Tuning.STAR_DENSITY_ABYSS, d))
 
 
-## 청크 생성 종류별 가중치. 합은 1.0이다. 별 밀도가 낮아질수록 항성계 가중치가
-## 줄고 소행성대·빈 구역이 늘어난다. 표 전체가 밀도에 대해 연속이다.
+## R10: 항성계는 청크가 아니라 시스템 셀(11,000px)이 소유한다. 청크는 지나가는
+## 풍경(성단·성운·소행성대·잔해·빈 구역)만 맡는다. 합은 1.0이다.
 static func chunk_weights(density: float) -> Dictionary:
 	var den := clampf(density, 0.0, 1.0)
 	var weights := {
-		"star_system": 0.20 * den,
 		"cluster": 0.12 * den,
-		"nebula": 0.14 * (0.5 + 0.5 * den),
-		"meteor": 0.18 * (1.5 - 0.5 * den),
-		"rogue": 0.14 * (1.5 - 0.5 * den),
+		"nebula": 0.12 * (0.4 + 0.6 * den),
+		"meteor": 0.20 * (1.3 - 0.3 * den),
+		"rogue": 0.14 * (1.3 - 0.3 * den),
 		"derelict": 0.12 * (1.2 - 0.2 * den),
 	}
 	var used := 0.0
@@ -71,6 +70,13 @@ static func chunk_weights(density: float) -> Dictionary:
 		used += float(weights[key])
 	weights["empty"] = maxf(1.0 - used, 0.0)
 	return weights
+
+
+## 시스템 셀 하나에 항성계가 존재할 확률. 별 밀도에 대해 단조 증가하며,
+## 존 경계에서 값이 튀지 않는다(밀도 자체가 연속이므로).
+static func system_chance(density: float) -> float:
+	var den := clampf(density, 0.0, 1.0)
+	return lerpf(0.28, 0.94, den)
 
 
 ## 청크 하나가 미지 물질(엑시움) 신호를 추가로 품을 확률. 별이 적은 곳일수록 높다.

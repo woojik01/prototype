@@ -13,8 +13,6 @@ var landed := false
 var render_zoom := 1.0
 var landmark_scale := 1.0
 
-var _outline := PackedVector2Array()
-var _outline_closed := PackedVector2Array()
 var _lod := -1
 
 
@@ -23,9 +21,9 @@ func setup(planet_data: PlanetData) -> void:
 	position = planet_data.space_position
 	scale = Vector2.ONE
 	rotation = 0.0
+	# R10: 표면 데이터는 가까이 볼 때 만든다. 여기서 만들면 셀 진입이 느려진다.
 	render_zoom = 1.0
 	landmark_scale = 1.0
-	_build_outline()
 	_lod = -1
 	queue_redraw()
 
@@ -36,8 +34,6 @@ func reset() -> void:
 	rotation = 0.0
 	render_zoom = 1.0
 	landmark_scale = 1.0
-	if data != null:
-		_build_outline()
 	_lod = -1
 	queue_redraw()
 
@@ -115,15 +111,6 @@ func landing_damage(approach: float) -> float:
 	return roundf(dmg)
 
 
-func _build_outline() -> void:
-	_outline = PackedVector2Array()
-	for i in Tuning.SAMPLE_COUNT:
-		var angle := TAU * float(i) / float(Tuning.SAMPLE_COUNT)
-		_outline.append(Vector2.from_angle(angle) * surface_radius_at(angle))
-	_outline_closed = _outline.duplicate()
-	_outline_closed.append(_outline[0])
-
-
 func _process(_delta: float) -> void:
 	var level := _compute_lod()
 	if level != _lod:
@@ -151,8 +138,10 @@ func _draw() -> void:
 	if data.body_type == "comet":
 		_draw_comet_tail(r)
 	draw_circle(Vector2.ZERO, r, data.surface_color)
-	_draw_space_surface(r)
+	# 먼 거리에서는 원과 대기만 그린다. 표면 디테일은 가까이 왔을 때(LOD 1+) 만든다.
 	if _lod >= 1:
+		data.ensure_surface()
+		_draw_space_surface(r)
 		for landmark in data.landmarks:
 			_draw_landmark(landmark)
 	draw_arc(Vector2.ZERO, r, 0.0, TAU, 128, Color(data.surface_color.darkened(0.42), 0.72), 4.0 * inverse_zoom)

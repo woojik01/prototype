@@ -8,13 +8,17 @@ const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const UIStyle = preload("res://scripts/ui_style.gd")
 const CraftingCardScript = preload("res://scripts/crafting_card.gd")
 
+## 한 페이지에 배정하는 단축키 수. 1~9는 그대로, 10번째는 키보드의 `0`이다.
 const MAX_SHORTCUTS := 10
 
 var _font: Font
 var _rows: Array[Button] = []
-var _shortcuts: Array = []
+var _visible_recipes: Array = []
+var _page := 0
 var _feedback_label: Label
 var _objective_label: Label
+var _page_label: Label
+var _scroll: ScrollContainer
 var _built := false
 
 
@@ -56,23 +60,30 @@ func _build() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	panel.add_child(box)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
+	box.add_child(header)
 	var title := UIStyle.make_label("제작", _font, 22)
-	box.add_child(title)
+	header.add_child(title)
+	# 레시피가 11종이라 단축키 한 페이지(10개)로는 모자란다. 페이지를 명시한다.
+	_page_label = UIStyle.make_label("", _font, 14)
+	_page_label.add_theme_color_override("font_color", UIStyle.MUTED_TEXT)
+	header.add_child(_page_label)
 	# R3: 목표를 지시하지 않는다. 지금까지 모은 지식의 개수만 보여준다.
 	_objective_label = UIStyle.make_label("", _font, 15)
 	_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_objective_label.custom_minimum_size = Vector2(760, 0)
 	box.add_child(_objective_label)
 	# 레시피가 11종으로 늘어 카드 11장이 화면보다 길다. 목록만 스크롤한다.
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(790, 460)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	box.add_child(scroll)
+	_scroll = ScrollContainer.new()
+	_scroll.custom_minimum_size = Vector2(790, 460)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	box.add_child(_scroll)
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 6)
 	list.custom_minimum_size = Vector2(768, 0)
-	scroll.add_child(list)
+	_scroll.add_child(list)
 	for i in Knowledge.RECIPES.size():
 		var row := CraftingCardScript.new()
 		list.add_child(row)
@@ -114,30 +125,98 @@ func show_feedback(message: String) -> void:
 	_feedback_label.visible = not message.is_empty()
 
 
-## 지금 보이는 카드 순서대로 1..10 단축 번호를 매긴다. 숨은 카드는 번호를 받지 않는다.
+## 현재 페이지의 카드에 1~10(10 = 키 `0`)을 배정한다. 숨은 카드는 번호를 받지 않는다.
+## 11번째 레시피는 다음 페이지의 1번이 된다.
 func recipe_for_shortcut(number: int) -> int:
-	if number < 1 or number > _shortcuts.size():
+	if number < 1 or number > MAX_SHORTCUTS:
 		return -1
-	return int(_shortcuts[number - 1])
+	var index: int = _page * MAX_SHORTCUTS + (number - 1)
+	if index < 0 or index >= _visible_recipes.size():
+		return -1
+	return int(_visible_recipes[index])
+
+
+func page_count() -> int:
+	return maxi(1, ceili(float(_visible_recipes.size()) / float(MAX_SHORTCUTS)))
+
+
+func page_index() -> int:
+	return _page
+
+
+## 페이지를 넘긴다. 마지막 페이지 다음은 첫 페이지로 돌아온다.
+func turn_page(step: int = 1) -> int:
+	var count := page_count()
+	_page = posmod(_page + step, count)
+	refresh()
+	_scroll_to_page()
+	return _page
+
+
+func set_page(value: int) -> void:
+	_page = clampi(value, 0, page_count() - 1)
+	refresh()
+	_scroll_to_page()
+
+
+## 페이지를 넘기면 그 페이지의 첫 카드가 보이도록 목록을 옮긴다.
+func _scroll_to_page() -> void:
+	if _scroll == null:
+		return
+	var first: int = _page * MAX_SHORTCUTS
+	if first >= _visible_recipes.size():
+		return
+	var row: Button = _rows[int(_visible_recipes[first])]
+	if row != null and row.is_inside_tree():
+		_scroll.ensure_control_visible.call_deferred(row)
+
+
+## 카드에 실제로 그릴 입력 키. 현재 페이지 밖의 카드는 빈 문자열이다.
+func shortcut_label_for(recipe_index: int) -> String:
+	var position_index := _visible_recipes.find(recipe_index)
+	if position_index < 0:
+		return ""
+	if position_index < _page * MAX_SHORTCUTS or position_index >= (_page + 1) * MAX_SHORTCUTS:
+		return ""
+	var number := position_index - _page * MAX_SHORTCUTS + 1
+	return "0" if number == MAX_SHORTCUTS else str(number)
+
+
+func visible_recipe_count() -> int:
+	return _visible_recipes.size()
 
 
 func refresh() -> void:
 	if not _built or _font == null:
 		return
-	_shortcuts.clear()
-	if _objective_label != null:
-		_objective_label.text = _objective_text()
-		_objective_label.add_theme_color_override("font_color", UIStyle.MUTED_TEXT)
+	_visible_recipes.clear()
 	for i in _rows.size():
 		var recipe: Dictionary = Knowledge.RECIPES[i]
 		# 미발견 레시피는 목록에 그리지 않는다(잠긴 카드로 존재를 노출하지 않는다).
 		_rows[i].visible = GameState.knowledge.known(String(recipe["id"]))
-		_rows[i].shortcut_number = 0
+		if _rows[i].visible:
+			_visible_recipes.append(i)
+	_page = clampi(_page, 0, page_count() - 1)
+	if _page_label != null:
+		if page_count() > 1:
+			_page_label.text = "단축키 %d/%d · Tab 전환" % [_page + 1, page_count()]
+			_page_label.visible = true
+		else:
+			_page_label.text = ""
+			_page_label.visible = false
+	if _objective_label != null:
+		_objective_label.text = _objective_text()
+		_objective_label.add_theme_color_override("font_color", UIStyle.MUTED_TEXT)
+	var first_visible := _page * MAX_SHORTCUTS
+	var last_visible := first_visible + MAX_SHORTCUTS
+	for i in _rows.size():
+		var recipe: Dictionary = Knowledge.RECIPES[i]
 		if not _rows[i].visible:
+			_rows[i].shortcut_number = 0
 			continue
-		if _shortcuts.size() < MAX_SHORTCUTS:
-			_shortcuts.append(i)
-			_rows[i].shortcut_number = _shortcuts.size()
+		var position_index: int = _visible_recipes.find(i)
+		var on_page := position_index >= first_visible and position_index < last_visible
+		_rows[i].shortcut_number = (position_index - first_visible + 1) if on_page else 0
 		var resource_id := String(recipe["resource_id"])
 		var resource_amount := int(recipe["resource_amount"])
 		var resource_count := GameState.get_resource_count(resource_id)
@@ -169,6 +248,7 @@ func refresh() -> void:
 			"available": reason.is_empty(),
 			"reason": reason,
 			"shortcut": _rows[i].shortcut_number,
+			"shortcut_label": shortcut_label_for(i),
 		})
 
 

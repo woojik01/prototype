@@ -163,6 +163,25 @@ const DEFS := {
 
 const RARE_LANDMARKS := ["ruin", "wreck_field", "anomaly"]
 
+## 랜드마크 표시 이름. 일지와 안내 문구가 같은 이름을 쓴다.
+const LANDMARK_LABELS := {
+	"rock_spire": "거대 암주",
+	"crater_rim": "분화구 능선",
+	"ice_cliff": "빙벽",
+	"ice_cluster": "빙하 군락",
+	"glass_arch": "유리 아치",
+	"lava_fissure": "용암 균열",
+	"crystal_forest": "수정 숲",
+	"frozen_crater": "얼어붙은 분화구",
+	"gas_pool": "가스 웅덩이",
+	"salt_spire": "염주",
+	"sulfur_vent": "황 분출구",
+	"vent": "열수 분출구",
+	"ruin": "고대 유적",
+	"wreck_field": "잔해 지대",
+	"anomaly": "이상 현상",
+}
+
 const PLANET_BIOMES := {
 	0: ["ice_shelf", "glacier_rift", "regolith"],
 	1: ["gas_marsh", "crystal_grove", "regolith"],
@@ -203,6 +222,10 @@ static func landmark_kind(kind: String) -> bool:
 		if Array(def["landmarks"]).has(kind):
 			return true
 	return false
+
+
+static func landmark_label(kind: String) -> String:
+	return String(LANDMARK_LABELS.get(kind, kind))
 
 
 static func is_rare_landmark(kind: String) -> bool:

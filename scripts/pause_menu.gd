@@ -10,10 +10,12 @@ signal title_requested
 
 const UIStyleScript = preload("res://scripts/ui_style.gd")
 const SettingsPanelScript = preload("res://scripts/settings_panel.gd")
+const JournalPanelScript = preload("res://scripts/journal_panel.gd")
 
 var _font: Font
 var _overlay: Control
 var _settings_panel: Control
+var _journal_panel: Control
 var _pause_button: Button
 var _continue_button: Button
 
@@ -25,8 +27,10 @@ func _ready() -> void:
 	_build_pause_button()
 	_build_overlay()
 	_build_settings_panel()
+	_build_journal_panel()
 	_overlay.visible = false
 	_settings_panel.visible = false
+	_journal_panel.visible = false
 	_pause_button.visible = false
 
 
@@ -40,7 +44,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.keycode != KEY_ESCAPE:
 		return
-	if _settings_panel != null and _settings_panel.visible:
+	if _journal_panel != null and _journal_panel.visible:
+		_journal_panel.close_panel()
+		get_viewport().set_input_as_handled()
+	elif _settings_panel != null and _settings_panel.visible:
 		_settings_panel.close()
 		get_viewport().set_input_as_handled()
 	elif is_open():
@@ -81,6 +88,28 @@ func set_pause_button_visible(value: bool) -> void:
 
 func settings_panel() -> Control:
 	return _settings_panel
+
+
+func journal_panel() -> Control:
+	return _journal_panel
+
+
+## R10 항해 일지. 일시정지 메뉴에서 현재 실행의 기록을 연다.
+func open_journal() -> void:
+	if _journal_panel == null:
+		return
+	_journal_panel.open_log(GameState.discovery)
+
+
+func _build_journal_panel() -> void:
+	_journal_panel = JournalPanelScript.new()
+	add_child(_journal_panel)
+	_journal_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_journal_panel.close_requested.connect(_on_journal_closed)
+
+
+func _on_journal_closed() -> void:
+	_journal_panel.close_panel()
 
 
 func _on_continue_pressed() -> void:
@@ -153,6 +182,10 @@ func _build_overlay() -> void:
 	_continue_button = _make_button("계속하기", 260)
 	_continue_button.pressed.connect(_on_continue_pressed)
 	column.add_child(_continue_button)
+
+	var journal_button := _make_button("항해 일지", 260)
+	journal_button.pressed.connect(open_journal)
+	column.add_child(journal_button)
 
 	var settings_button := _make_button("설정", 260)
 	settings_button.pressed.connect(_on_settings_pressed)
