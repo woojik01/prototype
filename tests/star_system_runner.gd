@@ -9,6 +9,8 @@ extends SceneTree
 ## 5) 천체는 자기 셀을 벗어나지 않는다
 ## 6) 유니버스가 활성 셀 9개·천체 상한 안에서 시스템을 스트리밍한다
 ## 7) 셀 경계를 넘나들어도 천체 ID·위치가 그대로다
+## 8) R11: 이름은 우주 전체에서 유일하고, 행성은 행성마다 다른 속도로 공전하며,
+##    공전 궤도 전체가 셀 안에 있고 다른 천체와 겹치지 않는다
 
 const StarSystemScript = preload("res://scripts/star_system.gd")
 const ProceduralUniverseScript = preload("res://scripts/procedural_universe.gd")
@@ -32,6 +34,7 @@ func _run() -> void:
 	_test_inside_cell()
 	_test_boundary_multi_seed()
 	_test_placement_clearance()
+	_test_orbits()
 	_test_body_ids_stable()
 	_test_streaming_bounds()
 	_test_boundary_crossing()
@@ -83,6 +86,27 @@ func _test_name_uniqueness() -> void:
 			names[StarSystemScript.name_for_cell(Vector2i(x, y))] = true
 			name_count += 1
 	_check(names.size() >= 200, "이름 공간이 충분히 넓다 (%d종)" % names.size())
+	# R11: 이름은 인접 3x3이 아니라 우주 전체에서 유일하다.
+	var global_names: Dictionary = {}
+	var collisions := 0
+	var sampled := 0
+	for x in range(-60, 61):
+		for y in range(-60, 61):
+			var label := StarSystemScript.name_for_cell(Vector2i(x, y))
+			sampled += 1
+			if global_names.has(label):
+				collisions += 1
+			global_names[label] = true
+	_check(sampled > 14000 and collisions == 0, "이름은 %d개 셀에서 겹치지 않는다(중복 %d건)" % [sampled, collisions])
+	var ordinals: Dictionary = {}
+	var ordinal_duplicates := 0
+	for x in range(-30, 31):
+		for y in range(-30, 31):
+			var ordinal := StarSystemScript.cell_ordinal(Vector2i(x, y))
+			if ordinals.has(ordinal):
+				ordinal_duplicates += 1
+			ordinals[ordinal] = true
+	_check(ordinal_duplicates == 0, "셀 -> 정수 변환이 단사다(중복 %d건)" % ordinal_duplicates)
 
 
 # --------------------------------------------------------------- 3) 구성
@@ -169,8 +193,11 @@ func _comparable(plan: Dictionary) -> Dictionary:
 	}
 	for star in plan["stars"]:
 		out["stars"].append([snappedf(star["pos"].x, 0.01), snappedf(star["pos"].y, 0.01), snappedf(float(star["radius"]), 0.01)])
+	var orbit_center: Vector2 = plan.get("orbit_center", Vector2.ZERO)
+	out["orbit_center"] = [snappedf(orbit_center.x, 0.01), snappedf(orbit_center.y, 0.01)]
+	out["orbit_direction"] = snappedf(float(plan.get("orbit_direction", 0.0)), 0.001)
 	for planet in plan["planets"]:
-		out["planets"].append([String(planet["name"]), String(planet["resource"]), snappedf(float(planet["orbit"]), 0.01), snappedf(float(planet["angle"]), 0.001), snappedf(float(planet["radius"]), 0.01)])
+		out["planets"].append([String(planet["name"]), String(planet["resource"]), snappedf(float(planet["orbit"]), 0.01), snappedf(float(planet["angle"]), 0.001), snappedf(float(planet["radius"]), 0.01), snappedf(float(planet["speed"]), 0.000001)])
 	for asteroid in plan["asteroids"]:
 		out["asteroids"].append([snappedf(asteroid["pos"].x, 0.01), snappedf(asteroid["pos"].y, 0.01)])
 	return out
@@ -231,14 +258,16 @@ func _test_inside_cell() -> void:
 			for star in plan["stars"]:
 				if StarSystemScript.cell_of(star["pos"]) != cell:
 					violations += 1
+			var orbit_center: Vector2 = plan["orbit_center"]
 			for planet in plan["planets"]:
-				var star_data: Dictionary = plan["stars"][int(planet["star_index"])]
-				var position: Vector2 = star_data["pos"] + Vector2.from_angle(float(planet["angle"])) * float(planet["orbit"])
-				if StarSystemScript.cell_of(position) != cell:
-					violations += 1
-				var planet_local := position - origin
-				if planet_local.x < 0.0 or planet_local.y < 0.0 or planet_local.x > StarSystemScript.CELL_SIZE or planet_local.y > StarSystemScript.CELL_SIZE:
-					violations += 1
+				for step in 8:
+					var angle := float(step) * TAU / 8.0
+					var position: Vector2 = orbit_center + Vector2.from_angle(angle) * float(planet["orbit"])
+					if StarSystemScript.cell_of(position) != cell:
+						violations += 1
+					var planet_local := position - origin
+					if planet_local.x < 0.0 or planet_local.y < 0.0 or planet_local.x > StarSystemScript.CELL_SIZE or planet_local.y > StarSystemScript.CELL_SIZE:
+						violations += 1
 	_check(violations == 0, "항성·행성은 자기 셀 안에 있다(위반 %d건)" % violations)
 
 	# 지구(원점) 주변은 시작 지역이므로 시스템 천체가 끼어들지 않는다.
@@ -249,8 +278,8 @@ func _test_inside_cell() -> void:
 			if plan.is_empty():
 				continue
 			for planet in plan["planets"]:
-				var star_data: Dictionary = plan["stars"][int(planet["star_index"])]
-				var position: Vector2 = star_data["pos"] + Vector2.from_angle(float(planet["angle"])) * float(planet["orbit"])
+				var start_center: Vector2 = plan["orbit_center"]
+				var position: Vector2 = start_center + Vector2.from_angle(float(planet["angle"])) * float(planet["orbit"])
 				nearest = minf(nearest, position.length())
 	_check(nearest > 1800.0, "시스템 행성은 시작 지역(지구 반경 1,800px)을 침범하지 않는다 (%.0fpx)" % nearest)
 
@@ -283,23 +312,28 @@ func _test_boundary_multi_seed() -> void:
 					worst = maxf(worst, excess)
 					if excess > 0.0:
 						violations += 1
+				var orbit_center: Vector2 = plan["orbit_center"]
 				for planet in plan["planets"]:
 					planets_checked += 1
 					if int(planet["star_index"]) == 1:
 						companion_planets += 1
-					var host: Dictionary = plan["stars"][int(planet["star_index"])]
-					var position: Vector2 = host["pos"] + Vector2.from_angle(float(planet["angle"])) * float(planet["orbit"])
-					var excess := _cell_excess(position, float(planet["radius"]), origin)
-					worst = maxf(worst, excess)
-					if excess > 0.0:
-						violations += 1
+					# 공전 내내 셀 안에 있어야 한다. 최악 위치는 궤도 위의 임의 각도,
+					# 위성은 행성에서 바깥쪽으로 놓인 경우다.
+					for step in 6:
+						var sweep_angle := float(step) * TAU / 6.0
+						var position: Vector2 = orbit_center + Vector2.from_angle(sweep_angle) * float(planet["orbit"])
+						var excess := _cell_excess(position, float(planet["radius"]), origin)
+						worst = maxf(worst, excess)
+						if excess > 0.0:
+							violations += 1
+						for moon in planet["moons"]:
+							var far: Vector2 = orbit_center + Vector2.from_angle(sweep_angle) * (float(planet["orbit"]) + float(moon["distance"]))
+							var far_excess := _cell_excess(far, float(moon["radius"]), origin)
+							worst = maxf(worst, far_excess)
+							if far_excess > 0.0:
+								violations += 1
 					for moon in planet["moons"]:
 						moons_checked += 1
-						var moon_position: Vector2 = position + Vector2.from_angle(float(moon["angle"])) * float(moon["distance"])
-						var moon_excess := _cell_excess(moon_position, float(moon["radius"]), origin)
-						worst = maxf(worst, moon_excess)
-						if moon_excess > 0.0:
-							violations += 1
 				for asteroid in plan["asteroids"]:
 					belt_checked += 1
 					var belt_excess := _cell_excess(asteroid["pos"], float(asteroid["radius"]), origin)
@@ -317,9 +351,9 @@ func _test_boundary_multi_seed() -> void:
 	var sample := StarSystemScript.plan(SEED_A, Vector2i(0, 0))
 	if not sample.is_empty():
 		var cell_origin := Vector2.ZERO
+		var sample_center: Vector2 = sample["orbit_center"]
 		for planet in sample["planets"]:
-			var host: Dictionary = sample["stars"][int(planet["star_index"])]
-			var limit := StarSystemScript.max_orbit_inside(Vector2i(0, 0), host["pos"], float(planet["radius"]) + 8.0)
+			var limit := StarSystemScript.max_orbit_inside(Vector2i(0, 0), sample_center, float(planet["radius"]) + 8.0)
 			_check(float(planet["orbit"]) <= limit + 0.01, "행성 궤도는 셀 경계 한도 이하다 (%.0f <= %.0f)" % [float(planet["orbit"]), limit])
 		_check(cell_origin == Vector2.ZERO, "셀 원점 기준 계산")
 
@@ -335,42 +369,194 @@ func _cell_excess(position: Vector2, radius: float, origin: Vector2) -> float:
 
 
 # ------------------------------------------- 6c) 천체 겹침(항성·행성·위성)
+## R11: 행성이 공전하므로 "지금 배치"가 아니라 **궤도 전체**가 겹치지 않아야 한다.
+## 한 시스템의 행성은 모두 같은 중심(항성 또는 바리센터)을 돌기 때문에, 두 궤도의
+## 최소 거리는 |R1 - R2|다. 그 값으로 검사하고 같은 규칙을 6각도 샘플로 교차 확인한다.
 func _test_placement_clearance() -> void:
 	var overlaps := 0
 	var pairs := 0
 	var minimum_gap := INF
+	var sampled_pairs := 0
+	var sampled_overlaps := 0
 	for world_seed in [SEED_A, SEED_B, 777]:
 		for x in range(-8, 9):
 			for y in range(-8, 9):
 				var plan := StarSystemScript.plan(world_seed, Vector2i(x, y))
 				if plan.is_empty():
 					continue
-				var placed: Array = []
-				for star in plan["stars"]:
-					placed.append({"pos": star["pos"], "radius": float(star["radius"])})
-				for planet in plan["planets"]:
-					var host: Dictionary = plan["stars"][int(planet["star_index"])]
-					var position: Vector2 = host["pos"] + Vector2.from_angle(float(planet["angle"])) * float(planet["orbit"])
-					var radius := float(planet["radius"])
-					for other in placed:
+				var orbit_center: Vector2 = plan["orbit_center"]
+				var stars: Array = plan["stars"]
+				var planets: Array = plan["planets"]
+				for asteroid in plan["asteroids"]:
+					var belt_distance: float = Vector2(asteroid["pos"]).distance_to(orbit_center)
+					for planet in planets:
 						pairs += 1
-						var gap: float = position.distance_to(other["pos"]) - (radius + float(other["radius"]))
+						var belt_gap := absf(float(planet["orbit"]) - belt_distance) - (float(planet["radius"]) + float(asteroid["radius"]))
+						minimum_gap = minf(minimum_gap, belt_gap)
+						if belt_gap < 0.0:
+							overlaps += 1
+				for planet in planets:
+					for star in stars:
+						pairs += 1
+						var distance: float = Vector2(star["pos"]).distance_to(orbit_center)
+						var gap := absf(float(planet["orbit"]) - distance) - (float(planet["radius"]) + float(star["radius"]))
 						minimum_gap = minf(minimum_gap, gap)
 						if gap < 0.0:
 							overlaps += 1
-					placed.append({"pos": position, "radius": radius})
-					for moon in planet["moons"]:
-						var moon_position: Vector2 = position + Vector2.from_angle(float(moon["angle"])) * float(moon["distance"])
-						var moon_radius := float(moon["radius"])
-						for other in placed:
+				for i in planets.size():
+					for j in range(i + 1, planets.size()):
+						pairs += 1
+						var gap := absf(float(planets[i]["orbit"]) - float(planets[j]["orbit"])) - (float(planets[i]["radius"]) + float(planets[j]["radius"]))
+						minimum_gap = minf(minimum_gap, gap)
+						if gap < 0.0:
+							overlaps += 1
+					for moon in planets[i]["moons"]:
+						pairs += 1
+						var own_gap := float(moon["distance"]) - (float(planets[i]["radius"]) + float(moon["radius"]))
+						minimum_gap = minf(minimum_gap, own_gap)
+						if own_gap < 0.0:
+							overlaps += 1
+						for j in planets.size():
+							if j == i:
+								continue
+							var ring := absf(float(planets[i]["orbit"]) - float(planets[j]["orbit"]))
 							pairs += 1
-							var gap: float = moon_position.distance_to(other["pos"]) - (moon_radius + float(other["radius"]))
-							minimum_gap = minf(minimum_gap, gap)
-							if gap < 0.0:
+							var planet_gap := ring - float(moon["distance"]) - (float(moon["radius"]) + float(planets[j]["radius"]))
+							minimum_gap = minf(minimum_gap, planet_gap)
+							if planet_gap < 0.0:
 								overlaps += 1
-						placed.append({"pos": moon_position, "radius": moon_radius})
+							for other in planets[j]["moons"]:
+								pairs += 1
+								var moon_gap := ring - float(moon["distance"]) - float(other["distance"]) - (float(moon["radius"]) + float(other["radius"]))
+								minimum_gap = minf(minimum_gap, moon_gap)
+								if moon_gap < 0.0:
+									overlaps += 1
+				# 샘플 교차 검증: 행성마다 위상을 달리해 공전시켜 본다.
+				for step in 6:
+					var tick := float(step) * TAU / 6.0
+					var placed: Array = []
+					for star in stars:
+						placed.append({"pos": star["pos"], "radius": float(star["radius"])})
+					for i in planets.size():
+						var planet_pos: Vector2 = orbit_center + Vector2.from_angle(tick + float(i) * 0.9) * float(planets[i]["orbit"])
+						for other in placed:
+							sampled_pairs += 1
+							if planet_pos.distance_to(other["pos"]) < float(planets[i]["radius"]) + float(other["radius"]):
+								sampled_overlaps += 1
+						placed.append({"pos": planet_pos, "radius": float(planets[i]["radius"])})
+						for moon in planets[i]["moons"]:
+							var moon_pos: Vector2 = planet_pos + Vector2.from_angle(tick * 1.7 + float(i) * 0.6) * float(moon["distance"])
+							for other in placed:
+								sampled_pairs += 1
+								if moon_pos.distance_to(other["pos"]) < float(moon["radius"]) + float(other["radius"]):
+									sampled_overlaps += 1
+							placed.append({"pos": moon_pos, "radius": float(moon["radius"])})
 	_check(pairs > 1000, "겹침 검사 표본이 충분하다 (%d쌍)" % pairs)
-	_check(overlaps == 0, "항성·행성·위성이 서로 겹치지 않는다(겹침 %d건, 최소 간격 %.1fpx)" % [overlaps, minimum_gap])
+	_check(overlaps == 0, "궤도 전체에서 항성·행성·위성이 겹치지 않는다(겹침 %d건, 최소 간격 %.1fpx)" % [overlaps, minimum_gap])
+	_check(sampled_pairs > 10000 and sampled_overlaps == 0, "공전 샘플에서도 겹침이 없다 (%d쌍 중 %d건)" % [sampled_pairs, sampled_overlaps])
+
+
+# ------------------------------------------- 6c-2) 공전(R11)
+## 행성마다 속도가 다르고, 위치는 경과 시간의 순수 함수이며, 공전이 천체를
+## 다시 만들지 않는다는 것을 확인한다.
+func _test_orbits() -> void:
+	var systems_with_speeds := 0
+	var sampled_systems := 0
+	var duplicate_speeds := 0
+	var wrong_direction := 0
+	var moons_with_speed := 0
+	for x in range(-6, 7):
+		for y in range(-6, 7):
+			var plan := StarSystemScript.plan(SEED_A, Vector2i(x, y))
+			if plan.is_empty():
+				continue
+			sampled_systems += 1
+			var speeds: Dictionary = {}
+			for planet in plan["planets"]:
+				var speed := float(planet["speed"])
+				if speeds.has(snappedf(speed, 0.000001)):
+					duplicate_speeds += 1
+				speeds[snappedf(speed, 0.000001)] = true
+				if signf(speed) != signf(float(plan["orbit_direction"])):
+					wrong_direction += 1
+				for moon in planet["moons"]:
+					moons_with_speed += 1
+					if absf(float(moon["speed"])) <= 0.0:
+						wrong_direction += 1
+			if speeds.size() >= 2:
+				systems_with_speeds += 1
+	_check(sampled_systems > 100, "공전 검증 표본이 충분하다 (%d개 항성계)" % sampled_systems)
+	_check(systems_with_speeds > 80, "행성마다 공전 속도가 다르다 (%d/%d 시스템)" % [systems_with_speeds, sampled_systems])
+	_check(duplicate_speeds == 0, "한 항성계 안에서 공전 속도가 겹치지 않는다 (%d건)" % duplicate_speeds)
+	_check(wrong_direction == 0, "공전 방향이 시스템 방향과 같다 (%d건)" % wrong_direction)
+	_check(moons_with_speed > 100, "위성도 공전 속도를 가진다 (%d개)" % moons_with_speed)
+
+	# 위치는 누적이 아니라 시간의 함수다: 한 번에 10초 = 0.016초 x 625회.
+	var single := ProceduralUniverseScript.new()
+	single.initialize(SEED_A)
+	single.update_exploration(Vector2.ZERO, Vector2.RIGHT, 0.0, {})
+	single.set_orbit_time(10.0)
+	var once: Dictionary = {}
+	for body in single.bodies:
+		once[body.id] = body.space_position
+	var stepped := ProceduralUniverseScript.new()
+	stepped.initialize(SEED_A)
+	stepped.update_exploration(Vector2.ZERO, Vector2.RIGHT, 0.0, {})
+	for step in 625:
+		stepped.advance_orbit_time(0.016)
+	var worst := 0.0
+	var missing := 0
+	for body in stepped.bodies:
+		if not once.has(body.id):
+			missing += 1
+			continue
+		worst = maxf(worst, body.space_position.distance_to(once[body.id]))
+	_check(missing == 0, "공전 스텝 비교에서 천체가 빠지지 않는다 (%d개)" % missing)
+	_check(worst < 0.5, "공전 위치는 경과 시간의 순수 함수다(오차 %.3fpx)" % worst)
+
+	# 공전은 천체 객체를 다시 만들지 않는다(증분 갱신 유지).
+	var instances: Dictionary = {}
+	for body in single.bodies:
+		instances[body.id] = body.get_instance_id()
+	single.set_orbit_time(97.5)
+	var recreated := 0
+	for body in single.bodies:
+		if int(instances.get(body.id, 0)) != body.get_instance_id():
+			recreated += 1
+	_check(recreated == 0, "공전이 천체 객체를 다시 만들지 않는다 (%d건)" % recreated)
+	# 실제로 움직였는지도 확인한다(정지 상태를 공전이라고 보고하지 않기 위해).
+	var moved := 0
+	for body in single.bodies:
+		if once.has(body.id) and body.space_position.distance_to(once[body.id]) > 1.0:
+			moved += 1
+	_check(moved > 5, "공전 시각이 바뀌면 천체가 실제로 움직인다 (%d개)" % moved)
+
+	# 공전 중에도 셀 밖으로 나가지 않는다.
+	var out_of_cell := 0
+	var checked := 0
+	for x in range(-4, 5):
+		for y in range(-4, 5):
+			var cell := Vector2i(x, y)
+			var plan := StarSystemScript.plan(SEED_A, cell)
+			if plan.is_empty():
+				continue
+			var origin := Vector2(cell) * StarSystemScript.CELL_SIZE
+			var orbit_center: Vector2 = plan["orbit_center"]
+			for planet in plan["planets"]:
+				for step in 8:
+					var angle := float(step) * TAU / 8.0
+					var position: Vector2 = orbit_center + Vector2.from_angle(angle) * float(planet["orbit"])
+					checked += 1
+					if _cell_excess(position, float(planet["radius"]), origin) > 0.0:
+						out_of_cell += 1
+					for moon in planet["moons"]:
+						var far: Vector2 = orbit_center + Vector2.from_angle(angle) * (float(planet["orbit"]) + float(moon["distance"]))
+						checked += 1
+						if _cell_excess(far, float(moon["radius"]), origin) > 0.0:
+							out_of_cell += 1
+	_check(checked > 2000, "공전 스윕 표본이 충분하다 (%d개 위치)" % checked)
+	_check(out_of_cell == 0, "공전하는 천체도 셀을 벗어나지 않는다(위반 %d건)" % out_of_cell)
+	print("R11 orbit sweep: systems=%d samples=%d out_of_cell=%d duplicate_speeds=%d" % [sampled_systems, checked, out_of_cell, duplicate_speeds])
 
 
 # ------------------------------------------- 6d) ID·저장 호환

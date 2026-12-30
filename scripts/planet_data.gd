@@ -120,6 +120,12 @@ var body_type := "planet"
 var zone := ""
 var orbit_radius := 0.0
 var orbit_angle := 0.0
+## R11 공전. 위치는 "중심 + 각도(기준 각 + 각속도 x 경과)"의 순수 함수라
+## 프레임레이트·시간 배속과 무관하게 같은 시각에는 같은 자리에 있다.
+var orbit_center := Vector2.ZERO
+var orbit_host_id := ""
+var orbit_phase := 0.0
+var orbit_speed := 0.0
 var parent_id := ""
 ## R10: 소속 항성계 표시 이름(일지·HUD가 읽는다).
 var system_name := ""
@@ -179,6 +185,10 @@ func _init(def: Dictionary = {}) -> void:
 	zone = str(def.get("zone", ""))
 	orbit_radius = float(def.get("orbit_radius", 0.0))
 	orbit_angle = float(def.get("orbit_angle", space_position.angle()))
+	orbit_center = def.get("orbit_center", space_position)
+	orbit_host_id = str(def.get("orbit_host_id", ""))
+	orbit_phase = float(def.get("orbit_phase", orbit_angle))
+	orbit_speed = float(def.get("orbit_speed", 0.0))
 	parent_id = str(def.get("parent_id", ""))
 	landable = bool(def.get("landable", body_type == "planet" or body_type == "moon" or body_type == "comet"))
 	dockable = bool(def.get("dockable", body_type == "derelict"))
@@ -302,6 +312,27 @@ func label_text() -> String:
 		if token.length() >= 2 and display_name.contains(token):
 			return display_name
 	return "%s · %s" % [display_name, kind_text_value]
+
+
+## R11 공전 위치. 중심이 움직이는 위성은 host 위치를 넘겨받는다.
+func orbit_position_at(center_position: Vector2, elapsed: float) -> Vector2:
+	if orbit_speed == 0.0 or orbit_radius <= 0.0:
+		return space_position
+	return center_position + Vector2.from_angle(orbit_phase + orbit_speed * elapsed) * orbit_radius
+
+
+## 공전 결과를 데이터에 반영한다. 실제로 움직였으면 true.
+## 속도는 접선 방향으로 두어 착륙 접근 속도 판정(approach_speed)이 상대 속도를 쓴다.
+func apply_orbit(center_position: Vector2, elapsed: float) -> bool:
+	if orbit_speed == 0.0 or orbit_radius <= 0.0:
+		return false
+	orbit_angle = fposmod(orbit_phase + orbit_speed * elapsed, TAU)
+	velocity = Vector2.from_angle(orbit_angle + signf(orbit_speed) * PI * 0.5) * (orbit_radius * absf(orbit_speed))
+	var target := center_position + Vector2.from_angle(orbit_angle) * orbit_radius
+	if target.is_equal_approx(space_position):
+		return false
+	space_position = target
+	return true
 
 
 func advance_comet(delta: float) -> Vector2:

@@ -139,21 +139,49 @@ func category_label(category: String) -> String:
 
 
 ## 저장은 배열 압축형이다: [order, name, detail, zone, distance].
+## R11: detail·zone은 항목마다 같은 문구가 반복되므로 문자열 풀에 한 번만 적고
+## 인덱스로 가리킨다. 예전(v2 초기) 저장처럼 문자열이 그대로 들어 있는 배열도
+## 그대로 읽으므로 마이그레이션에서 잃는 정보는 없다.
 func to_dict() -> Dictionary:
+	var detail_pool: Array = []
+	var detail_slots: Dictionary = {}
+	var zone_pool: Array = []
+	var zone_slots: Dictionary = {}
 	var out: Dictionary = {"order": _order}
 	for category in CATEGORIES:
 		var compacted: Dictionary = {}
 		for key in (_entries[category] as Dictionary):
 			var entry_data: Dictionary = (_entries[category] as Dictionary)[key]
+			var detail := String(entry_data["detail"])
+			var zone := String(entry_data["zone"])
+			if not detail_slots.has(detail):
+				detail_slots[detail] = detail_pool.size()
+				detail_pool.append(detail)
+			if not zone_slots.has(zone):
+				zone_slots[zone] = zone_pool.size()
+				zone_pool.append(zone)
 			compacted[String(key)] = [
 				int(entry_data["order"]),
 				String(entry_data["name"]),
-				String(entry_data["detail"]),
-				String(entry_data["zone"]),
+				int(detail_slots[detail]),
+				int(zone_slots[zone]),
 				int(entry_data["distance"]),
 			]
 		out[category] = compacted
+	out["pool"] = {"detail": detail_pool, "zone": zone_pool}
 	return out
+
+
+## 풀 인덱스(v2 R11)와 문자열(v2 초기·v1 마이그레이션)을 모두 받아 문구로 되돌린다.
+static func _resolve(pool: Array, value) -> String:
+	match typeof(value):
+		TYPE_INT, TYPE_FLOAT:
+			var index := int(value)
+			if index >= 0 and index < pool.size():
+				return String(pool[index])
+			return ""
+		_:
+			return String(value)
 
 
 func from_dict(data: Dictionary) -> void:
@@ -161,6 +189,9 @@ func from_dict(data: Dictionary) -> void:
 	if data.is_empty():
 		return
 	_order = int(data.get("order", 0))
+	var pool: Dictionary = data.get("pool", {}) if typeof(data.get("pool", {})) == TYPE_DICTIONARY else {}
+	var detail_pool: Array = pool.get("detail", []) if typeof(pool.get("detail", [])) == TYPE_ARRAY else []
+	var zone_pool: Array = pool.get("zone", []) if typeof(pool.get("zone", [])) == TYPE_ARRAY else []
 	for category in CATEGORIES:
 		var source = data.get(category, {})
 		if typeof(source) != TYPE_DICTIONARY:
@@ -174,8 +205,8 @@ func from_dict(data: Dictionary) -> void:
 			bucket[String(key)] = {
 				"key": String(key),
 				"name": String(raw[1]),
-				"detail": String(raw[2]),
-				"zone": String(raw[3]),
+				"detail": _resolve(detail_pool, raw[2]),
+				"zone": _resolve(zone_pool, raw[3]),
 				"distance": int(raw[4]),
 				"order": order,
 			}

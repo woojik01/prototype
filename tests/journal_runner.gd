@@ -32,6 +32,7 @@ func _run() -> void:
 	_test_order_and_sort()
 	_test_serialization()
 	_test_save_size()
+	_test_scaling()
 	_test_game_state_integration()
 	_test_landmark_and_resource()
 	await _test_panel()
@@ -151,7 +152,92 @@ func _test_save_size() -> void:
 	_check(log.total_count() == 800, "800건이 기록된다 (%d)" % log.total_count())
 	_check(text.length() < 60000, "800건 직렬화가 60KB 이하다 (%d bytes)" % text.length())
 	_check(text.length() > 0, "직렬화 결과가 있다")
-	print("R10 journal size: 800 entries = %d bytes (%.1f bytes/entry)" % [text.length(), float(text.length()) / 800.0])
+	print("R11 journal size: 800 entries = %d bytes (%.1f bytes/entry)" % [text.length(), float(text.length()) / 800.0])
+
+
+# ------------------------------------------------------------------ 5b) 확장성
+## R11: 일지가 길어질 때 저장 크기·메모리·로드 시간이 어떻게 늘어나는지 재고,
+## 문자열 풀 압축이 (1) 정보를 잃지 않고 (2) 예전 저장 형식과 공존하며
+## (3) 같은 항목 수에서 더 작은지 확인한다.
+func _test_scaling() -> void:
+	var log = DiscoveryLogScript.new()
+	for index in 1000:
+		var category := String(DiscoveryLogScript.CATEGORIES[index % 4])
+		if category == DiscoveryLogScript.CATEGORY_LANDMARK:
+			log.record_landmark("%s:%d" % [String(DiscoveryLogScript.CATEGORIES[index % 4]), index], "랜드마크 %d" % index, "행성 %d" % index, float(index) * 40.0)
+			continue
+		log.record(category, "key_%d" % index, "이름 %d" % index, "등급 3 · 행성 5 · 쌍성", "정착역", float(index) * 37.0)
+	var pooled := log.to_dict()
+	var pooled_text := JSON.stringify(pooled)
+	var inline := {"order": int(pooled["order"])}
+	for category in DiscoveryLogScript.CATEGORIES:
+		var bucket: Dictionary = {}
+		for key in (pooled[category] as Dictionary):
+			var entry_data: Dictionary = log.entry(category, String(key))
+			bucket[String(key)] = [int(entry_data["order"]), String(entry_data["name"]), String(entry_data["detail"]), String(entry_data["zone"]), int(entry_data["distance"])]
+		inline[category] = bucket
+	var inline_text := JSON.stringify(inline)
+	var bytes_per_entry := float(pooled_text.length()) / float(log.total_count())
+	_check(log.total_count() == 1000, "1000건이 기록된다 (%d)" % log.total_count())
+	_check(pooled_text.length() < inline_text.length(), "문자열 풀이 항목별 중복 문자열보다 작다 (%d < %d bytes)" % [pooled_text.length(), inline_text.length()])
+	_check(bytes_per_entry < 46.0, "항목당 저장 크기가 46바이트 미만이다 (%.1f bytes)" % bytes_per_entry)
+	_check(pooled.has("pool"), "저장에 문자열 풀이 있다")
+
+	# 왕복에서 정보 손실이 없다.
+	var started := Time.get_ticks_usec()
+	var restored = DiscoveryLogScript.new()
+	restored.from_dict(pooled)
+	var load_ms := float(Time.get_ticks_usec() - started) / 1000.0
+	_check(restored.total_count() == log.total_count(), "1000건이 왕복한다 (%d/%d)" % [restored.total_count(), log.total_count()])
+	var mismatched := 0
+	for category in DiscoveryLogScript.CATEGORIES:
+		var before: Array = log.entries(category, DiscoveryLogScript.SORT_RECENT)
+		var after: Array = restored.entries(category, DiscoveryLogScript.SORT_RECENT)
+		if before.size() != after.size():
+			mismatched += 1
+			continue
+		for index in before.size():
+			for field in ["key", "name", "detail", "zone", "order", "distance"]:
+				if str(before[index][field]) != str(after[index][field]):
+					mismatched += 1
+	_check(mismatched == 0, "1000건 왕복에서 모든 필드가 같다 (불일치 %d)" % mismatched)
+	# 정렬·중복 방지가 긴 일지에서도 유지된다.
+	var recent: Array = restored.entries(DiscoveryLogScript.CATEGORY_RESOURCE, DiscoveryLogScript.SORT_RECENT)
+	if recent.size() >= 2:
+		_check(int(recent[0]["order"]) > int(recent[1]["order"]), "긴 일지에서도 최근순 정렬이 유지된다")
+	var by_distance: Array = restored.entries(DiscoveryLogScript.CATEGORY_RESOURCE, DiscoveryLogScript.SORT_DISTANCE)
+	if by_distance.size() >= 2:
+		_check(int(by_distance[0]["distance"]) <= int(by_distance[1]["distance"]), "긴 일지에서도 거리순 정렬이 유지된다")
+	var existing_resource := String(by_distance[0]["key"]) if by_distance.size() > 0 else ""
+	_check(not existing_resource.is_empty(), "희귀 자원 항목이 있다")
+	_check(not restored.record(DiscoveryLogScript.CATEGORY_RESOURCE, existing_resource, "중복", "중복", "정착역", 1.0), "긴 일지에서도 중복은 기록되지 않는다")
+
+	# 예전(v2 초기) 형식: 문자열 그대로 들어 있는 배열도 읽는다.
+	var legacy := {
+		"order": 2,
+		"systems": {"sys_0_0": [1, "아라론", "등급 2 · 행성 3", "정착역", 1200]},
+		"planets": {"sys_0_0_planet_0": [2, "벨미르", "얼음 행성", "", 1500]},
+		"landmarks": {},
+		"resources": {},
+	}
+	var legacy_log = DiscoveryLogScript.new()
+	legacy_log.from_dict(legacy)
+	_check(String(legacy_log.entry(DiscoveryLogScript.CATEGORY_SYSTEM, "sys_0_0")["detail"]) == "등급 2 · 행성 3", "예전 문자열 형식이 그대로 읽힌다")
+	_check(String(legacy_log.entry(DiscoveryLogScript.CATEGORY_PLANET, "sys_0_0_planet_0")["name"]) == "벨미르", "예전 형식의 이름·구역이 보존된다")
+	_check(String(legacy_log.entry(DiscoveryLogScript.CATEGORY_PLANET, "sys_0_0_planet_0")["zone"]) == "", "빈 구역도 보존된다")
+	_check(int(legacy_log.entry(DiscoveryLogScript.CATEGORY_SYSTEM, "sys_0_0")["order"]) == 1, "예전 형식의 발견 순서가 보존된다")
+
+	# 2000건에서도 선형으로만 늘어난다(지수 폭증 없음).
+	var doubled = DiscoveryLogScript.new()
+	doubled.from_dict(pooled)
+	for index in 1000:
+		doubled.record(DiscoveryLogScript.CATEGORY_PLANET, "extra_%d" % index, "추가 %d" % index, "얼음 행성", "정착역", float(index) * 11.0)
+	var doubled_text := JSON.stringify(doubled.to_dict())
+	var doubled_bytes := float(doubled_text.length()) / 2000.0
+	_check(doubled.total_count() == 2000, "2000건까지 기록된다 (%d)" % doubled.total_count())
+	_check(doubled_bytes < 46.0, "2000건에서도 항목당 크기가 유지된다 (%.1f bytes)" % doubled_bytes)
+	_check(load_ms < 60.0, "1000건 로드가 60ms 이하다 (%.2fms)" % load_ms)
+	print("R11 journal scaling: 1000 entries = %d bytes (%.1f/entry), inline %d bytes, load %.2fms, 2000 entries %.1f/entry" % [pooled_text.length(), bytes_per_entry, inline_text.length(), load_ms, doubled_bytes])
 
 
 # ------------------------------------------------------------------ 6) 게임 상태
