@@ -164,7 +164,7 @@ func _test_v1_to_v2_migration() -> void:
 
 	var migrated := SaveSystemScript.read_slot(TEST_SLOT)
 	_check(not migrated.is_empty(), "v1 저장을 읽는다")
-	_check(int(migrated.get("version", 0)) == 2, "v1은 v2로 올라간다 (%d)" % int(migrated.get("version", 0)))
+	_check(int(migrated.get("version", 0)) == SaveSystemScript.VERSION, "v1은 최신 버전으로 올라간다 (%d)" % int(migrated.get("version", 0)))
 	_check(int(migrated["world"]["seed"]) == TEST_SEED, "월드 시드가 유지된다")
 	_check(int(migrated["inventory"]["ice"]) == 7, "자원이 유지된다")
 	_check(int(migrated["inventory"]["exium"]) == 5, "엑시움도 유지된다")
@@ -198,7 +198,7 @@ func _test_v1_to_v2_migration() -> void:
 	_check(first["systems"] is Dictionary, "v2 스냅샷에 항성계 절이 들어간다")
 	_check(SaveSystemScript.write_slot(TEST_SLOT, first), "v2 쓰기")
 	var reread := SaveSystemScript.read_slot(TEST_SLOT)
-	_check(int(reread.get("version", 0)) == 2, "다시 읽어도 v2")
+	_check(int(reread.get("version", 0)) == SaveSystemScript.VERSION, "다시 읽어도 최신 버전이다")
 	_check(int(reread["inventory"]["ice"]) == 7, "v2 왕복에서도 자원 유지")
 	var discovery_before: Dictionary = first["discovery"]
 	var discovery_after: Dictionary = reread["discovery"]
@@ -241,9 +241,10 @@ func _test_snapshot_restore_roundtrip() -> void:
 	_gs.gain_resource(ResourceCatalogScript.ICE, 4)
 	_gs.gain_resource(ResourceCatalogScript.EXIUM, 2)
 	_gs.knowledge.add_fragment_for(Knowledge.DRIVE_ID, "save:drive:0")
-	_gs.drive_ready = true
-	_gs.drive_upgrade_1 = true
-	_gs.has_long_scanner = true
+	# R11: 제작 진척의 출처는 장비 등급이다(불리언은 파생 사본).
+	_gs.equipment.set_level(Equipment.TRACK_DRIVE, 2)
+	_gs.equipment.set_level(Equipment.TRACK_SCANNER, 2)
+	_gs._sync_legacy_flags()
 	var body = _gs.bodies[0]
 	body.reward_claimed = true
 	body.node_states[0] = {"remaining": 1}

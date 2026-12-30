@@ -136,6 +136,9 @@ func _test_nearest_and_state() -> void:
 	var astronaut := _make_astronaut(planet_data, angles[0])
 	astronaut.position = first.position + Vector2(10, 0)
 	second.position = first.position + Vector2(100, 0)
+	# R11: 희귀 자원은 드릴 II부터. 이 테스트는 "가장 가까운 노드 선택"만 보므로
+	# 등급 제한에 걸리지 않도록 드릴을 II로 올려 둔다(등급 제한 자체는 equipment_runner가 검증).
+	_game_state.equipment.set_level(Equipment.TRACK_DRILL, 2)
 	var controller := MiningControllerScript.new()
 	controller.setup(astronaut, [second, first])
 	controller.set_enabled(true)

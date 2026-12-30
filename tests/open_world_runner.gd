@@ -83,7 +83,7 @@ func _source(path: String) -> String:
 func _test_no_prerequisites() -> void:
 	_gs.generate_procedural_universe(4242)
 	_gs.reset_progress()
-	_check(Knowledge.RECIPES.size() == 11, "레시피는 정비 3종 + 발견 8종, 모두 11종이다")
+	_check(Knowledge.RECIPES.size() == 19, "레시피는 정비 6 · 탐험 7 · 추진 6, 모두 19종이다")
 	for recipe in Knowledge.RECIPES:
 		_check(String(recipe["stat"]) != "decoder", "신호 해독기 레시피가 제거되었다")
 	var drive_index := Knowledge.drive_index()

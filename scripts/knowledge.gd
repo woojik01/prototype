@@ -13,74 +13,140 @@ const SOURCE_SIGNAL := "signal"
 const SOURCE_LANDMARK := "landmark"
 
 ## 정비 3종은 파일럿이 원래 아는 기본 지식이다. 나머지는 발견해야 한다.
+## R11: 장비 등급 레시피는 `track`/`level`을 갖는다. 제작하면 그 트리가 해당 등급이 된다.
+## `category`는 제작 패널의 묶음 표기(정비/탐험/추진)이며 목록 순서도 이 순서를 따른다.
+const CATEGORY_MAINTENANCE := "정비"
+const CATEGORY_EXPLORE := "탐험"
+const CATEGORY_PROPULSION := "추진"
+
 const RECIPES := [
 	{
 		"id": "oxygen", "display_name": "산소 정제", "stat": "oxygen", "stat_label": "산소",
+		"category": CATEGORY_MAINTENANCE,
 		"resource_id": "ice", "resource_amount": 1, "restore": 40.0,
 		"feedback": "산소 +40", "base_known": true, "fragments": 0, "sources": [],
 	},
 	{
 		"id": "fuel", "display_name": "연료 합성", "stat": "fuel", "stat_label": "연료",
+		"category": CATEGORY_MAINTENANCE,
 		"resource_id": "methane", "resource_amount": 1, "restore": 15.0,
 		"feedback": "연료 +15", "base_known": true, "fragments": 0, "sources": [],
 	},
 	{
 		"id": "hull", "display_name": "선체 보수", "stat": "hull", "stat_label": "선체",
+		"category": CATEGORY_MAINTENANCE,
 		"resource_id": "iron_ore", "resource_amount": 1, "restore": 12.0,
 		"feedback": "선체 +12", "base_known": true, "fragments": 0, "sources": [],
 	},
 	{
-		"id": "signal_amplifier", "display_name": "신호 증폭기", "stat": "signal_amplifier", "stat_label": "신호 증폭기",
-		"resource_id": "iron_ore", "resource_amount": 2, "restore": 1.0,
-		"feedback": "신호 증폭기 완성 · 엑시움 신호를 더 멀리서 회수", "base_known": false, "fragments": 2, "sources": [],
-	},
-	{
-		"id": "long_scanner", "display_name": "장거리 스캐너", "stat": "long_scanner", "stat_label": "장거리 스캐너",
-		"resource_id": "iron_ore", "resource_amount": 3, "restore": 1.0,
-		"feedback": "장거리 스캐너 완성 · 주변 우주를 한 겹 더 읽는다", "base_known": false, "fragments": 2, "sources": [],
-	},
-	{
-		"id": "drive_mk1", "display_name": "경계 드라이브", "stat": "drive", "stat_label": "경계 드라이브",
-		"resource_id": "exium", "resource_amount": 2, "restore": 1.0,
-		"feedback": "경계 드라이브 제작 완료 · Q 키(모바일: 드라이브 버튼)로 켜기", "base_known": false, "fragments": 3, "sources": [],
-	},
-	{
-		"id": "drive_mk2", "display_name": "드라이브 개량 I", "stat": "drive_upgrade_1", "stat_label": "드라이브 개량 I",
-		"resource_id": "exium", "resource_amount": 3, "restore": 1.0,
-		"feedback": "드라이브 개량 I · 최고 속도 +800 · 연료 소모 -20%", "base_known": false, "fragments": 2, "sources": [],
-	},
-	{
-		"id": "drive_mk3", "display_name": "드라이브 개량 II", "stat": "drive_upgrade_2", "stat_label": "드라이브 개량 II",
-		"resource_id": "exium", "resource_amount": 4, "restore": 1.0,
-		"feedback": "드라이브 개량 II · 최고 속도 +1,200 · 경계 조향 이상 절반 상쇄", "base_known": false, "fragments": 3, "sources": [],
-	},
-	{
 		"id": "silicate_seal", "display_name": "규화물 실런트", "stat": "hull", "stat_label": "선체",
+		"category": CATEGORY_MAINTENANCE,
 		"resource_id": "silicate", "resource_amount": 1, "restore": 16.0,
 		"feedback": "규화물 실런트 · 선체 +16", "base_known": false, "fragments": 2, "sources": [],
 	},
 	{
 		"id": "sulfur_fuel", "display_name": "황 연료", "stat": "fuel", "stat_label": "연료",
+		"category": CATEGORY_MAINTENANCE,
 		"resource_id": "sulfur", "resource_amount": 1, "restore": 22.0,
 		"feedback": "황 연료 · 연료 +22", "base_known": false, "fragments": 2, "sources": [],
 	},
 	{
 		"id": "crystal_oxygen", "display_name": "수정 산소 정제", "stat": "oxygen", "stat_label": "산소",
+		"category": CATEGORY_MAINTENANCE,
 		"resource_id": "crystal", "resource_amount": 1, "restore": 55.0,
 		"feedback": "수정 산소 정제 · 산소 +55", "base_known": false, "fragments": 2, "sources": [],
+	},
+	{
+		"id": "drill_2", "display_name": "드릴 개량 I", "stat": "drill", "stat_label": "탐험 · 드릴 II",
+		"category": CATEGORY_EXPLORE, "track": "drill", "level": 2,
+		"resource_id": "iron_ore", "resource_amount": 3, "restore": 1.0,
+		"feedback": "드릴 II · 희귀 자원 채굴 가능 · 채굴 0.7초", "base_known": true, "fragments": 0, "sources": [],
+	},
+	{
+		"id": "drill_3", "display_name": "드릴 개량 II", "stat": "drill", "stat_label": "탐험 · 드릴 III",
+		"category": CATEGORY_EXPLORE, "track": "drill", "level": 3,
+		"resource_id": "silicate", "resource_amount": 2, "restore": 1.0,
+		"feedback": "드릴 III · 채굴 0.5초 · 1회 2개", "base_known": false, "fragments": 2, "sources": [],
+	},
+	{
+		"id": "drill_4", "display_name": "드릴 개량 III", "stat": "drill", "stat_label": "탐험 · 드릴 IV",
+		"category": CATEGORY_EXPLORE, "track": "drill", "level": 4,
+		"resource_id": "crystal", "resource_amount": 3, "restore": 1.0,
+		"feedback": "드릴 IV · 채굴 0.35초 · 1회 2개", "base_known": false, "fragments": 3, "sources": [],
+	},
+	{
+		"id": "long_scanner", "display_name": "장거리 스캐너", "stat": "scanner", "stat_label": "탐험 · 스캐너 II",
+		"category": CATEGORY_EXPLORE, "track": "scanner", "level": 2,
+		"resource_id": "iron_ore", "resource_amount": 3, "restore": 1.0,
+		"feedback": "스캐너 II · 주변 우주를 한 겹 더 읽는다", "base_known": false, "fragments": 2, "sources": [],
+	},
+	{
+		"id": "scanner_3", "display_name": "스캐너 개량 I", "stat": "scanner", "stat_label": "탐험 · 스캐너 III",
+		"category": CATEGORY_EXPLORE, "track": "scanner", "level": 3,
+		"resource_id": "crystal", "resource_amount": 2, "restore": 1.0,
+		"feedback": "스캐너 III · 발견 거리 1.5배", "base_known": false, "fragments": 2, "sources": [],
+	},
+	{
+		"id": "scanner_4", "display_name": "스캐너 개량 II", "stat": "scanner", "stat_label": "탐험 · 스캐너 IV",
+		"category": CATEGORY_EXPLORE, "track": "scanner", "level": 4,
+		"resource_id": "crystal", "resource_amount": 3, "restore": 1.0,
+		"feedback": "스캐너 IV · 발견 거리 2배", "base_known": false, "fragments": 3, "sources": [],
+	},
+	{
+		"id": "signal_amplifier", "display_name": "신호 증폭기", "stat": "signal_amplifier", "stat_label": "탐험 · 신호 증폭기",
+		"category": CATEGORY_EXPLORE,
+		"resource_id": "iron_ore", "resource_amount": 2, "restore": 1.0,
+		"feedback": "신호 증폭기 완성 · 엑시움 신호를 더 멀리서 회수", "base_known": false, "fragments": 2, "sources": [],
+	},
+	{
+		"id": "drive_mk1", "display_name": "경계 드라이브", "stat": "drive", "stat_label": "추진 · 드라이브 I",
+		"category": CATEGORY_PROPULSION, "track": "drive", "level": 1,
+		"resource_id": "exium", "resource_amount": 2, "restore": 1.0,
+		"feedback": "경계 드라이브 제작 완료 · Q 키(모바일: 드라이브 버튼)로 켜기", "base_known": false, "fragments": 3, "sources": [],
+	},
+	{
+		"id": "drive_mk2", "display_name": "드라이브 개량 I", "stat": "drive", "stat_label": "추진 · 드라이브 II",
+		"category": CATEGORY_PROPULSION, "track": "drive", "level": 2,
+		"resource_id": "exium", "resource_amount": 3, "restore": 1.0,
+		"feedback": "드라이브 II · 최고 속도 5,300 · 연료 소모 -20%", "base_known": false, "fragments": 2, "sources": [],
+	},
+	{
+		"id": "drive_mk3", "display_name": "드라이브 개량 II", "stat": "drive", "stat_label": "추진 · 드라이브 III",
+		"category": CATEGORY_PROPULSION, "track": "drive", "level": 3,
+		"resource_id": "exium", "resource_amount": 4, "restore": 1.0,
+		"feedback": "드라이브 III · 최고 속도 6,500 · 경계 조향 이상 절반 상쇄", "base_known": false, "fragments": 3, "sources": [],
+	},
+	{
+		"id": "drive_mk4", "display_name": "드라이브 개량 III", "stat": "drive", "stat_label": "추진 · 드라이브 IV",
+		"category": CATEGORY_PROPULSION, "track": "drive", "level": 4,
+		"resource_id": "exium", "resource_amount": 5, "restore": 1.0,
+		"feedback": "드라이브 IV · 최고 속도 7,300 · 연료 소모 -45%", "base_known": false, "fragments": 4, "sources": [],
+	},
+	{
+		"id": "tank_2", "display_name": "연료 탱크 개량 I", "stat": "tank", "stat_label": "추진 · 탱크 II",
+		"category": CATEGORY_PROPULSION, "track": "tank", "level": 2,
+		"resource_id": "iron_ore", "resource_amount": 4, "restore": 1.0,
+		"feedback": "탱크 II · 연료 최대 140", "base_known": false, "fragments": 2, "sources": [],
+	},
+	{
+		"id": "tank_3", "display_name": "연료 탱크 개량 II", "stat": "tank", "stat_label": "추진 · 탱크 III",
+		"category": CATEGORY_PROPULSION, "track": "tank", "level": 3,
+		"resource_id": "silicate", "resource_amount": 3, "restore": 1.0,
+		"feedback": "탱크 III · 연료 최대 180", "base_known": false, "fragments": 3, "sources": [],
 	},
 ]
 
 ## 획득 경로별로 나올 수 있는 레시피. 결정론적 해시로 하나를 고른다.
 const SOURCE_POOLS := {
 	SOURCE_DERELICT: ["signal_amplifier", "drive_mk1", "silicate_seal"],
-	SOURCE_CLUSTER: ["long_scanner", "drive_mk1", "crystal_oxygen"],
-	SOURCE_SIGNAL: ["signal_amplifier", "drive_mk2", "sulfur_fuel"],
-	SOURCE_LANDMARK: ["long_scanner", "drive_mk2", "drive_mk3", "silicate_seal"],
+	SOURCE_CLUSTER: ["long_scanner", "drive_mk1", "crystal_oxygen", "scanner_3"],
+	SOURCE_SIGNAL: ["signal_amplifier", "drive_mk2", "sulfur_fuel", "tank_2"],
+	SOURCE_LANDMARK: ["long_scanner", "drive_mk2", "drive_mk3", "silicate_seal", "drill_3", "scanner_4", "tank_3", "drive_mk4", "drill_4"],
 }
 
 const DRIVE_ID := "drive_mk1"
-const DRIVE_UPGRADE_IDS := ["drive_mk2", "drive_mk3"]
+const DRIVE_UPGRADE_IDS := ["drive_mk2", "drive_mk3", "drive_mk4"]
+const CATEGORIES := [CATEGORY_MAINTENANCE, CATEGORY_EXPLORE, CATEGORY_PROPULSION]
 
 var _fragments: Dictionary = {}
 
@@ -101,6 +167,25 @@ static func index_of(recipe_id: String) -> int:
 
 static func drive_index() -> int:
 	return index_of(DRIVE_ID)
+
+
+## 등급 레시피인지. 등급 레시피는 `craft_recipe`가 장비 등급을 올린다.
+static func is_equipment(recipe_id: String) -> bool:
+	var entry := recipe(recipe_id)
+	return entry.has("track")
+
+
+static func category_label(entry: Dictionary) -> String:
+	return String(entry.get("category", ""))
+
+
+## 한 카테고리의 레시피 인덱스 목록(표 순서 유지).
+static func indices_in_category(category: String) -> Array:
+	var out: Array = []
+	for index in RECIPES.size():
+		if String(RECIPES[index].get("category", "")) == category:
+			out.append(index)
+	return out
 
 
 func reset() -> void:

@@ -289,6 +289,7 @@ func _place_ship() -> void:
 	ship.thrusting = false
 	ship.fuel = GameState.fuel
 	ship.hull = GameState.hull
+	ship.sync_fuel_capacity()
 
 
 func _spawn_landing_dust() -> void:
@@ -459,6 +460,9 @@ func _craft_recipe(recipe_index: int) -> void:
 	var result := GameState.craft_recipe(recipe_index)
 	ship.fuel = GameState.fuel
 	ship.hull = GameState.hull
+	ship.sync_fuel_capacity()
+	if _mining_controller != null:
+		_mining_controller.refresh_equipment()
 	if bool(result["success"]):
 		_crafting_panel.show_feedback(String(result["feedback"]))
 		GameState.request_autosave("craft")
@@ -551,9 +555,15 @@ func _update_prompt() -> void:
 	var can_craft := _can_craft_here()
 	var landmark := _nearest_landmark()
 	var can_investigate := not landmark.is_empty() and not can_mine and astronaut.on_floor
+	var blocked: ResourceNode = _mining_controller.blocked_node if _mining_controller != null else null
+	var drill_short := blocked != null and not can_mine
 	var lines: Array[String] = []
 	if can_mine:
 		lines.append("[채굴] 길게 누르기" if _is_touch_layout() else "[F] 길게 눌러 채굴")
+	elif drill_short:
+		# 등급이 모자란 자원은 숨기지 않고 필요한 등급을 알려준다.
+		var grade := GameState.required_drill_grade(blocked.resource_id)
+		lines.append("드릴 %s 필요 · %s" % [Equipment.ROMAN[clampi(grade, 0, Equipment.ROMAN.size() - 1)], blocked.resource_display_name])
 	elif can_investigate:
 		lines.append("[조사]" if _is_touch_layout() else "[F] 조사")
 	if can_takeoff:
@@ -627,7 +637,8 @@ func _on_resource_collected(node: ResourceNode, _resource_id: String) -> void:
 	var toward_center := -top.normalized()
 	_mining_effect.burst(top, node.resource_color, data.terrain_seed + node.node_index * 17 + node.remaining, toward_center)
 	_mining_effect.collect(top, astronaut.to_global(Vector2(-17, -4)), node.resource_color)
-	_pickup_label.text = "+1 %s" % node.resource_display_name
+	var gained := mini(_mining_controller.yield_per_hold if _mining_controller != null else 1, node.remaining + 1)
+	_pickup_label.text = "+%d %s" % [maxi(gained, 1), node.resource_display_name]
 	_pickup_label.add_theme_color_override("font_color", node.resource_color.lightened(0.25))
 	_pickup_time = 1.0
 	_pickup_duration = 1.0

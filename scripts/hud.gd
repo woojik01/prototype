@@ -117,7 +117,8 @@ func _draw() -> void:
 		StoryStateScript.EarthLink.LOST:
 			link_color = Color(1.0, 0.42, 0.40)
 	UIStyle.draw_text(self, _font, Vector2(16, 194), "지구 통신: " + GameState.story.earth_link_text(), HORIZONTAL_ALIGNMENT_LEFT, 240, 14, link_color)
-	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / Ship.MAX_FUEL, int(ship.fuel), Color(0.35, 0.62, 0.88))
+	var fuel_capacity: float = maxf(ship.fuel_capacity, 1.0)
+	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / fuel_capacity, int(ship.fuel), Color(0.35, 0.62, 0.88))
 	_draw_stat_bar(Vector2(16, 72), "선체", ship.hull / Ship.MAX_HULL, int(ship.hull), Color(0.42, 0.76, 0.55))
 	var oxygen_color := Color(0.90, 0.30, 0.32) if oxygen_warning_active() else Color(0.35, 0.75, 0.88)
 	_draw_stat_bar(Vector2(16, 130), "산소", GameState.oxygen / Tuning.OXYGEN_MAX, int(GameState.oxygen), oxygen_color)

@@ -65,7 +65,7 @@ func _build() -> void:
 	box.add_child(header)
 	var title := UIStyle.make_label("제작", _font, 22)
 	header.add_child(title)
-	# 레시피가 11종이라 단축키 한 페이지(10개)로는 모자란다. 페이지를 명시한다.
+	# 레시피가 10개를 넘으면 단축키 한 페이지로는 모자란다. 페이지를 명시한다.
 	_page_label = UIStyle.make_label("", _font, 14)
 	_page_label.add_theme_color_override("font_color", UIStyle.MUTED_TEXT)
 	header.add_child(_page_label)
@@ -74,7 +74,7 @@ func _build() -> void:
 	_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_objective_label.custom_minimum_size = Vector2(760, 0)
 	box.add_child(_objective_label)
-	# 레시피가 11종으로 늘어 카드 11장이 화면보다 길다. 목록만 스크롤한다.
+	# 카드가 화면보다 길어지므로 목록만 스크롤한다.
 	_scroll = ScrollContainer.new()
 	_scroll.custom_minimum_size = Vector2(790, 460)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

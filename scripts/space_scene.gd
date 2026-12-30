@@ -135,6 +135,7 @@ func _ready() -> void:
 	GameState.player_heading = ship.heading
 	ship.fuel = GameState.fuel
 	ship.hull = GameState.hull
+	ship.sync_fuel_capacity()
 	_apply_drive_state()
 	if GameState.earth_launch_pending and not GameState.returning_to_space:
 		_start_earth_launch()
@@ -356,6 +357,7 @@ func _craft_recipe(recipe_index: int) -> void:
 	var result := GameState.craft_recipe(recipe_index)
 	ship.fuel = GameState.fuel
 	ship.hull = GameState.hull
+	ship.sync_fuel_capacity()
 	if bool(result["success"]):
 		_crafting_panel.show_feedback(String(result["feedback"]))
 		GameState.request_autosave("craft")
@@ -630,7 +632,7 @@ func _update_high_speed(previous_position: Vector2, delta: float) -> void:
 	var result := _gate_lane.update(previous_position, ship.position)
 	# 관문은 목표가 아니라 현상이다. 통과하면 이득, 놓치면 가벼운 손실만 있다.
 	if int(result["cleared"]) > 0:
-		ship.fuel = minf(Ship.MAX_FUEL, ship.fuel + Tuning.NAV_GATE_CLEAR_FUEL)
+		ship.fuel = minf(GameState.fuel_max(), ship.fuel + Tuning.NAV_GATE_CLEAR_FUEL)
 		GameState.on_nav_gate_result(true)
 		hud.show_notice("경계 균열 통과 · 연료 +%d" % int(Tuning.NAV_GATE_CLEAR_FUEL))
 	if int(result["missed"]) > 0:
