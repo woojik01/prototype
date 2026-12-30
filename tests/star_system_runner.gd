@@ -30,6 +30,9 @@ func _run() -> void:
 	_test_determinism()
 	_test_binary_and_zone_probability()
 	_test_inside_cell()
+	_test_boundary_multi_seed()
+	_test_placement_clearance()
+	_test_body_ids_stable()
 	_test_streaming_bounds()
 	_test_boundary_crossing()
 	_test_systems_state()
@@ -250,6 +253,149 @@ func _test_inside_cell() -> void:
 				var position: Vector2 = star_data["pos"] + Vector2.from_angle(float(planet["angle"])) * float(planet["orbit"])
 				nearest = minf(nearest, position.length())
 	_check(nearest > 1800.0, "시스템 행성은 시작 지역(지구 반경 1,800px)을 침범하지 않는다 (%.0fpx)" % nearest)
+
+
+# ------------------------------------------- 6b) 경계 검증(다중 시드·전 천체)
+## 쌍성 동반성 주위를 도는 행성은 "동반성 오프셋 + 행성 궤도"가 더해져 셀을
+## 벗어나기 쉽다. 그 조합을 포함해 항성·행성·위성·소행성대를 모두 검사한다.
+func _test_boundary_multi_seed() -> void:
+	var seeds := [SEED_A, SEED_B, 1, 42, 777, 20260214]
+	var violations := 0
+	var worst := 0.0
+	var systems := 0
+	var stars_checked := 0
+	var planets_checked := 0
+	var companion_planets := 0
+	var moons_checked := 0
+	var belt_checked := 0
+	for world_seed in seeds:
+		for x in range(-10, 11):
+			for y in range(-10, 11):
+				var cell := Vector2i(x, y)
+				var plan := StarSystemScript.plan(world_seed, cell)
+				if plan.is_empty():
+					continue
+				systems += 1
+				var origin := Vector2(cell) * StarSystemScript.CELL_SIZE
+				for star in plan["stars"]:
+					stars_checked += 1
+					var excess := _cell_excess(star["pos"], float(star["radius"]), origin)
+					worst = maxf(worst, excess)
+					if excess > 0.0:
+						violations += 1
+				for planet in plan["planets"]:
+					planets_checked += 1
+					if int(planet["star_index"]) == 1:
+						companion_planets += 1
+					var host: Dictionary = plan["stars"][int(planet["star_index"])]
+					var position: Vector2 = host["pos"] + Vector2.from_angle(float(planet["angle"])) * float(planet["orbit"])
+					var excess := _cell_excess(position, float(planet["radius"]), origin)
+					worst = maxf(worst, excess)
+					if excess > 0.0:
+						violations += 1
+					for moon in planet["moons"]:
+						moons_checked += 1
+						var moon_position: Vector2 = position + Vector2.from_angle(float(moon["angle"])) * float(moon["distance"])
+						var moon_excess := _cell_excess(moon_position, float(moon["radius"]), origin)
+						worst = maxf(worst, moon_excess)
+						if moon_excess > 0.0:
+							violations += 1
+				for asteroid in plan["asteroids"]:
+					belt_checked += 1
+					var belt_excess := _cell_excess(asteroid["pos"], float(asteroid["radius"]), origin)
+					worst = maxf(worst, belt_excess)
+					if belt_excess > 0.0:
+						violations += 1
+	_check(systems > 1000, "경계 검증 표본이 충분하다 (%d개 항성계)" % systems)
+	_check(companion_planets > 100, "쌍성 동반성 궤도 행성이 표본에 포함된다 (%d개)" % companion_planets)
+	_check(stars_checked > systems, "항성이 검사되었다 (%d개)" % stars_checked)
+	_check(moons_checked > 100 and belt_checked > 100, "위성·소행성대도 검사되었다 (%d/%d)" % [moons_checked, belt_checked])
+	_check(violations == 0, "모든 천체가 자기 셀(반지름 여유 포함) 안에 있다(위반 %d건, 최악 초과 %.1fpx)" % [violations, worst])
+	print("R10 boundary sweep: systems=%d planets=%d(companion %d) moons=%d belt=%d violations=%d" % [systems, planets_checked, companion_planets, moons_checked, belt_checked, violations])
+
+	# 중심에서 먼 항성일수록 허용 궤도가 작다(경계 규칙의 근거).
+	var sample := StarSystemScript.plan(SEED_A, Vector2i(0, 0))
+	if not sample.is_empty():
+		var cell_origin := Vector2.ZERO
+		for planet in sample["planets"]:
+			var host: Dictionary = sample["stars"][int(planet["star_index"])]
+			var limit := StarSystemScript.max_orbit_inside(Vector2i(0, 0), host["pos"], float(planet["radius"]) + 8.0)
+			_check(float(planet["orbit"]) <= limit + 0.01, "행성 궤도는 셀 경계 한도 이하다 (%.0f <= %.0f)" % [float(planet["orbit"]), limit])
+		_check(cell_origin == Vector2.ZERO, "셀 원점 기준 계산")
+
+
+func _cell_excess(position: Vector2, radius: float, origin: Vector2) -> float:
+	var local := position - origin
+	var margin := radius + StarSystemScript.CELL_MARGIN
+	var cell := StarSystemScript.CELL_SIZE
+	return maxf(
+		maxf(margin - local.x, margin - local.y),
+		maxf(local.x - (cell - margin), local.y - (cell - margin))
+	)
+
+
+# ------------------------------------------- 6c) 천체 겹침(항성·행성·위성)
+func _test_placement_clearance() -> void:
+	var overlaps := 0
+	var pairs := 0
+	var minimum_gap := INF
+	for world_seed in [SEED_A, SEED_B, 777]:
+		for x in range(-8, 9):
+			for y in range(-8, 9):
+				var plan := StarSystemScript.plan(world_seed, Vector2i(x, y))
+				if plan.is_empty():
+					continue
+				var placed: Array = []
+				for star in plan["stars"]:
+					placed.append({"pos": star["pos"], "radius": float(star["radius"])})
+				for planet in plan["planets"]:
+					var host: Dictionary = plan["stars"][int(planet["star_index"])]
+					var position: Vector2 = host["pos"] + Vector2.from_angle(float(planet["angle"])) * float(planet["orbit"])
+					var radius := float(planet["radius"])
+					for other in placed:
+						pairs += 1
+						var gap: float = position.distance_to(other["pos"]) - (radius + float(other["radius"]))
+						minimum_gap = minf(minimum_gap, gap)
+						if gap < 0.0:
+							overlaps += 1
+					placed.append({"pos": position, "radius": radius})
+					for moon in planet["moons"]:
+						var moon_position: Vector2 = position + Vector2.from_angle(float(moon["angle"])) * float(moon["distance"])
+						var moon_radius := float(moon["radius"])
+						for other in placed:
+							pairs += 1
+							var gap: float = moon_position.distance_to(other["pos"]) - (moon_radius + float(other["radius"]))
+							minimum_gap = minf(minimum_gap, gap)
+							if gap < 0.0:
+								overlaps += 1
+						placed.append({"pos": moon_position, "radius": moon_radius})
+	_check(pairs > 1000, "겹침 검사 표본이 충분하다 (%d쌍)" % pairs)
+	_check(overlaps == 0, "항성·행성·위성이 서로 겹치지 않는다(겹침 %d건, 최소 간격 %.1fpx)" % [overlaps, minimum_gap])
+
+
+# ------------------------------------------- 6d) ID·저장 호환
+func _test_body_ids_stable() -> void:
+	var plan := StarSystemScript.plan(SEED_A, Vector2i(3, -2))
+	_check(not plan.is_empty(), "ID 검사용 항성계가 있다")
+	if plan.is_empty():
+		return
+	var system := StarSystemScript.from_plan(plan)
+	_check(system.id == "sys_3_-2", "항성계 ID 규칙이 유지된다 (%s)" % system.id)
+	var expected_stars := (plan["stars"] as Array).size()
+	var expected_members := (plan["planets"] as Array).size()
+	for planet in plan["planets"]:
+		expected_members += (planet["moons"] as Array).size()
+	expected_members += (plan["asteroids"] as Array).size()
+	_check(system.star_ids.size() == expected_stars, "항성 ID 개수가 맞다 (%d)" % system.star_ids.size())
+	_check(system.member_ids.size() == expected_members, "구성 천체 ID 개수가 맞다 (%d)" % system.member_ids.size())
+	_check(String(system.star_ids[0]).begins_with("%s_star_" % system.id), "항성 ID 접두사가 유지된다")
+	_check(String(system.member_ids[0]).begins_with("%s_planet_0" % system.id), "행성 ID 규칙이 유지된다 (%s)" % String(system.member_ids[0]))
+	# 설계도를 다시 만들어도 ID·개수가 같다(저장된 채굴 키 호환).
+	var again := StarSystemScript.from_plan(StarSystemScript.plan(SEED_A, Vector2i(3, -2)))
+	_check(JSON.stringify(again.member_ids) == JSON.stringify(system.member_ids), "재생성해도 ID 목록이 같다")
+	# 저장 상태에는 설계도가 아니라 발견 여부만 들어간다(위치가 바뀌어도 저장은 그대로).
+	var state := system.to_state()
+	_check(not state.has("planets_data") and not state.has("positions"), "저장 상태에 천체 좌표가 없다")
 
 
 # --------------------------------------------------------------- 7) 스트리밍
