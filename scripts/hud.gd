@@ -2,6 +2,7 @@ extends Control
 
 const UIStyle = preload("res://scripts/ui_style.gd")
 const StoryStateScript = preload("res://scripts/story_state.gd")
+const DamageReportScript = preload("res://scripts/damage_report.gd")
 
 const BAR_WIDTH := 240.0
 const BAR_HEIGHT := 16.0
@@ -19,6 +20,11 @@ var star_warning := false
 var nebula_active := false
 var notice_text := ""
 var notice_time := 0.0
+## R12 피해 피드백. 최근 피해를 원인·량·회피 방법과 함께 잠시 보여준다.
+var _damage_entry: Dictionary = {}
+var _damage_time := 0.0
+var _hull_flash := 0.0
+const DAMAGE_NOTICE_TIME := 5.0
 
 var _font: Font
 
@@ -32,6 +38,8 @@ func _ready() -> void:
 	])
 	system_font.allow_system_fallback = true
 	_font = system_font
+	if not GameState.hull_damaged.is_connected(_on_hull_damaged):
+		GameState.hull_damaged.connect(_on_hull_damaged)
 
 
 func bind(ship_ref: Ship, planets_ref: Array, camera_ref: Camera2D, bodies_ref: Array = []) -> void:
@@ -98,7 +106,24 @@ func show_notice(message: String) -> void:
 
 func _process(delta: float) -> void:
 	notice_time = maxf(notice_time - delta, 0.0)
+	_damage_time = maxf(_damage_time - delta, 0.0)
+	_hull_flash = maxf(_hull_flash - delta, 0.0)
 	queue_redraw()
+
+
+## R12: 같은 피해를 반복해서 받아도 마지막 한 건만 보여주고 시간을 되돌린다.
+func _on_hull_damaged(amount: int, cause_id: String) -> void:
+	_damage_entry = {
+		"headline": DamageReportScript.headline(cause_id, amount),
+		"advice": DamageReportScript.advice(cause_id),
+	}
+	_damage_time = DAMAGE_NOTICE_TIME
+	_hull_flash = 0.8
+	queue_redraw()
+
+
+func damage_feedback_text() -> String:
+	return String(_damage_entry.get("headline", ""))
 
 
 func _draw() -> void:
@@ -120,6 +145,9 @@ func _draw() -> void:
 	var fuel_capacity: float = maxf(ship.fuel_capacity, 1.0)
 	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / fuel_capacity, int(ship.fuel), Color(0.35, 0.62, 0.88))
 	_draw_stat_bar(Vector2(16, 72), "선체", ship.hull / Ship.MAX_HULL, int(ship.hull), Color(0.42, 0.76, 0.55))
+	if _hull_flash > 0.0:
+		var flash_alpha := clampf(_hull_flash, 0.0, 1.0) * 0.9
+		draw_rect(Rect2(Vector2(14, 94), Vector2(BAR_WIDTH + 4, BAR_HEIGHT + 4)), Color(1.0, 0.48, 0.42, flash_alpha * 0.55), true)
 	var oxygen_color := Color(0.90, 0.30, 0.32) if oxygen_warning_active() else Color(0.35, 0.75, 0.88)
 	_draw_stat_bar(Vector2(16, 130), "산소", GameState.oxygen / Tuning.OXYGEN_MAX, int(GameState.oxygen), oxygen_color)
 	if oxygen_warning_active():
@@ -131,6 +159,7 @@ func _draw() -> void:
 		var notice_rect := Rect2((w - 440.0) * 0.5, 64, 440, 40)
 		UIStyle.draw_panel(self, notice_rect, 14, Color(0.025, 0.045, 0.10, 0.90), Color(0.72, 0.82, 0.95, 0.30))
 		UIStyle.draw_text(self, _font, notice_rect.position + Vector2(0, 26), notice_text, HORIZONTAL_ALIGNMENT_CENTER, notice_rect.size.x, 18)
+	_draw_damage_feedback(w)
 	_draw_voyage_status(w)
 	if not show_navigation:
 		return
@@ -152,6 +181,20 @@ func _draw() -> void:
 	var dock_target := nearest_dockable()
 	if dock_target != null:
 		_draw_docking_prompt(w, h, dock_target)
+
+
+## R12: 피해의 원인·량·회피 방법을 한 블록으로 보여준다.
+## 원인을 모르는 피해가 생기지 않게 하는 것이 목적이다.
+func _draw_damage_feedback(w: float) -> void:
+	if _damage_time <= 0.0 or _damage_entry.is_empty():
+		return
+	var alpha := clampf(_damage_time, 0.0, 1.0)
+	var rect := Rect2((w - 470.0) * 0.5, 112.0, 470.0, 52.0)
+	UIStyle.draw_panel(self, rect, 14, Color(0.10, 0.03, 0.05, 0.88 * alpha), Color(1.0, 0.48, 0.42, 0.38 * alpha))
+	UIStyle.draw_text(self, _font, rect.position + Vector2(0, 22), String(_damage_entry.get("headline", "")), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 19, Color(1.0, 0.64, 0.58, alpha))
+	var advice := String(_damage_entry.get("advice", ""))
+	if not advice.is_empty():
+		UIStyle.draw_text(self, _font, rect.position + Vector2(0, 43), advice, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13, _fade(UIStyle.MUTED_TEXT, alpha))
 
 
 func _draw_voyage_status(w: float) -> void:

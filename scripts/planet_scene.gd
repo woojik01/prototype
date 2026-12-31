@@ -701,6 +701,9 @@ func try_takeoff() -> void:
 func _on_rescue_requested() -> void:
 	if _phase != Phase.EXPLORE:
 		return
+	# R12: 구조는 선체·연료를 실제로 깎는다. HUD가 실제 값과 어긋나지 않게 즉시 동기화한다.
+	ship.hull = GameState.hull
+	ship.fuel = GameState.fuel
 	_close_crafting()
 	_mining_controller.cancel()
 	GameState.player_in_ship = false

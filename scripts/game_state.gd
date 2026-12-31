@@ -11,6 +11,8 @@ signal craft_completed(recipe_index: int, feedback: String)
 signal discovery_logged(category: String, display_name: String)
 signal core_loop_changed
 signal drive_state_changed(active: bool)
+## R12 피해 피드백. 원인 문자열과 실제 감소량을 함께 알린다.
+signal hull_damaged(amount: int, cause_id: String)
 
 const ShipScript = preload("res://scripts/ship.gd")
 const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
@@ -23,6 +25,7 @@ const SaveSystemScript = preload("res://scripts/save_system.gd")
 const DiscoveryLogScript = preload("res://scripts/discovery_log.gd")
 const EquipmentScript = preload("res://scripts/equipment.gd")
 const GameSettingsScript = preload("res://scripts/game_settings.gd")
+const DamageReportScript = preload("res://scripts/damage_report.gd")
 
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
 const PLANET_SCENE_PATH := "res://scenes/planet_scene.tscn"
@@ -93,6 +96,10 @@ var telemetry = TelemetryScript.new()
 var _milestones: Dictionary = {}
 var _exium_seen := false
 var _discovery_cooldown := 0.0
+## R12 피해 기록. 최근 피해를 원인·량과 함께 남겨 HUD가 같은 문구를 그린다(저장하지 않는다).
+const DAMAGE_LOG_LIMIT := 3
+var damage_log: Array = []
+var last_damage: Dictionary = {}
 ## R11 공전 시각. 시각 -> 위치가 순수 함수라 프레임레이트와 무관하고, 저장에도 이 값만 남긴다.
 var orbit_time := 0.0
 ## 시간 배속. 일시정지는 트리 pause가 멈추고, 배속은 이 값이 담당한다.
@@ -276,6 +283,30 @@ func on_landed(result: int = 0) -> void:
 	core_loop_changed.emit()
 
 
+## R12: 피해를 원인과 함께 기록하고 HUD에 알린다.
+## 선체 수치 자체는 호출부가 이미 적용한 뒤 이 함수를 부른다(감소 로직을 두 곳에 두지 않는다).
+func report_hull_damage(cause_id: String, amount: float) -> int:
+	var rounded := int(roundf(amount))
+	if rounded <= 0:
+		return 0
+	last_damage = {"cause": cause_id, "amount": rounded, "hull": int(hull), "at": run_elapsed}
+	damage_log.append(last_damage)
+	while damage_log.size() > DAMAGE_LOG_LIMIT:
+		damage_log.pop_front()
+	hull_damaged.emit(rounded, cause_id)
+	telemetry_event("hull_damage", {"cause": cause_id, "amount": rounded})
+	return rounded
+
+
+func recent_damage() -> Array:
+	return damage_log.duplicate()
+
+
+## R12: 아직 착륙한 적이 없는 첫 비행 구간인지. 출항 보정과 첫 착륙 보정의 조건이다.
+func first_flight_assist() -> bool:
+	return landing_count == 0 and mining_count == 0
+
+
 func on_mined(resource_id: String, amount: int = 1) -> void:
 	mining_count += amount
 	if ResourceCatalogScript.is_rare(resource_id) and discovery.record_resource(resource_id, distance_from_earth):
@@ -444,6 +475,8 @@ func reset_progress() -> void:
 	run_elapsed = 0.0
 	_milestones.clear()
 	_exium_seen = false
+	damage_log.clear()
+	last_damage = {}
 	procedural.assisted_mode = assisted_mode
 	telemetry.begin_run("run_%d_%d" % [universe_seed, int(Time.get_unix_time_from_system())])
 	telemetry_event("run_start", {"assisted": assisted_mode})
@@ -639,6 +672,7 @@ func rescue_from_oxygen_depletion() -> void:
 	oxygen_changed.emit(oxygen)
 	stats_changed.emit()
 	telemetry_event("rescue", {"count": rescue_count, "hull_cost": hull_cost})
+	report_hull_damage(DamageReportScript.OXYGEN_RESCUE, hull_cost)
 	rescue_requested.emit()
 
 

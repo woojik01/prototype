@@ -149,6 +149,9 @@ const ROUGH_DAMAGE_MAX := 10.0
 const COLLISION_DAMAGE_MIN := 12.0
 const COLLISION_DAMAGE_MAX := 28.0
 const WARNING_SPEED := 260.0
+# R12 첫 비행 보정. 아직 한 번도 착륙하지 않은 상태에서는 충돌 손상에 상한을 두고,
+# 첫 착륙은 파손(GAME_OVER)으로 이어지지 않는다. 착륙 이후에는 기존 규칙 그대로다.
+const FIRST_FLIGHT_IMPACT_DAMAGE_MAX := 3.0
 
 const ATMOSPHERE_HEIGHT_FACTOR := 1.8
 const MAX_DRAG_K := 0.25
