@@ -297,7 +297,7 @@ M8.1은 새 콘텐츠를 추가하지 않고 "우주선을 항상 보고 조종�
 ### 배포 경로 점검 (R12)
 
 - **아티팩트 내용 검증**: `package.yml`과 같은 방식(`git ls-files | zip`)으로 만든 zip에 **162개 파일**(`project.godot`, `scenes/`, `scripts/` 90개, `tests/`, `docs/`)이 들어 있고 `.godot`·`.git`은 빠져 있습니다. 즉 받은 zip을 Godot 4.8로 바로 열 수 있습니다.
-- **웹 데모**: 저장소 홈페이지 주소(`https://prototype-ruddy-delta.vercel.app`)는 **HTTP 404**를 돌려줍니다. 저장소에는 Vercel 설정도, Web/PC 내보내기 프리셋도 없습니다(`export_presets.cfg`에는 Android 프리셋만 있고 패키지 이름이 `com.example.$genname` 자리표시자입니다). 그래서 R12는 **PC(소스 + Godot 4.8) 경로 하나**를 공식 경로로 둡니다. 웹 빌드는 기술 구조가 지원하지 않아 이번 범위에 넣지 않았습니다.
+- **웹 데모**: 저장소 홈페이지 주소(`https://prototype-ruddy-delta.vercel.app`)는 **HTTP 404**를 돌려줍니다(`/index.html`도 404). Vercel의 GitHub 검사 자체는 success로 표시되지만, 저장소에 `index.html`도 웹 빌드 산출물도 없어 실제로 제공되는 화면이 없습니다. 저장소에는 Vercel 설정도, Web/PC 내보내기 프리셋도 없습니다(`export_presets.cfg`에는 Android 프리셋만 있고 패키지 이름이 `com.example.$genname` 자리표시자입니다). 그래서 R12는 **PC(소스 + Godot 4.8) 경로 하나**를 공식 경로로 둡니다. 웹 빌드는 기술 구조가 지원하지 않아 이번 범위에 넣지 않았습니다.
 - **실행 확인**: 이 저장소에서 24개 스위트를 Godot 4.8-stable headless로 실행해 전부 통과했습니다(아래 테스트 절). GPU 실기기 FPS와 렌더 창에서의 수동 플레이는 별도 환경이 필요합니다.
 - **외부 테스터 준비물**: [`docs/R12_PLAYTEST.md`](docs/R12_PLAYTEST.md)에 10~15명 테스트 절차·측정 표·기록 양식이 있습니다.
 
