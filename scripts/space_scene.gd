@@ -94,6 +94,8 @@ var _return_starfield_start := Vector2.ZERO
 
 var _pause_menu
 var _wreck_timer := 0.0
+## R12 첫 비행 안내 타이머. 착륙 전까지만 흐른다.
+var _hint_elapsed := 0.0
 
 
 func _ready() -> void:
@@ -170,6 +172,11 @@ func _input(event: InputEvent) -> void:
 		elif event.is_action_pressed("toggle_drive"):
 			_toggle_drive()
 			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("nav_target"):
+			# R12: 목적지를 강제하지 않는 선택형 안내. 대상만 바꾸고 아무것도 요구하지 않는다.
+			if _phase == Phase.PLAYING and not _is_crafting_open():
+				hud.cycle_nav_target()
+				get_viewport().set_input_as_handled()
 		elif _is_crafting_open() and event.keycode == KEY_TAB:
 			_crafting_panel.turn_page(-1 if event.shift_pressed else 1)
 			get_viewport().set_input_as_handled()
@@ -527,6 +534,7 @@ func _process(delta: float) -> void:
 		Phase.PLAYING:
 			_follow_ship(delta)
 			_update_environment(delta)
+			_update_first_flight_hints(delta)
 			# 개방형 루프: 관문 통과 횟수는 엔딩 조건이 아니다.
 			# 드라이브를 켜고 우주 끝 거리에 도달하면 그대로 넘어간다.
 			if GameState.drive_active and GameState.max_distance_from_earth >= Tuning.UNIVERSE_EDGE_DISTANCE:
@@ -995,6 +1003,24 @@ func _read_brake() -> bool:
 ## 이제 ① 속도 비례 zoom ② 강한 추적 + 전방 look-ahead ③ 화면 안전 영역
 ## 하드 클램프로 원인을 해결한다. 클램프가 마지막 보루라 청크 리빌드·
 ## 장면 전환 직후에도 우주선이 화면 안에 항상 남는다.
+## R12 첫 비행 안내. 조작 가능한 것만 알려주고, 위험한 순간에만 브레이크를 짚어 준다.
+## 착륙을 마치면 더 이상 나오지 않는다(첫 비행 구간 전용).
+func _update_first_flight_hints(delta: float) -> void:
+	if GameState.landing_count > 0:
+		return
+	_hint_elapsed += delta
+	if _hint_elapsed >= 0.8:
+		hud.show_hint(GameState.hint_request(FlightHints.FLIGHT_CONTROLS))
+	var nearest: Node2D = hud.nearest_planet() if hud != null else null
+	if nearest != null and nearest is Planet:
+		var dist: float = ship.position.distance_to(nearest.position)
+		var approach: float = (nearest as Planet).approach_speed(ship.velocity, ship.position)
+		if approach > Tuning.SAFE_MAX and dist < (nearest as Planet).gravity_radius() * 1.6:
+			hud.show_hint(GameState.hint_request(FlightHints.BRAKE))
+	if _hint_elapsed >= 7.0:
+		hud.show_hint(GameState.hint_request(FlightHints.NAV_CYCLE))
+
+
 func _follow_ship(delta: float) -> void:
 	var speed := ship.velocity.length()
 	var zoom_value := CameraRigScript.smooth_zoom(camera.zoom.x, CameraRigScript.zoom_for_speed(speed), delta)

@@ -26,6 +26,7 @@ const DiscoveryLogScript = preload("res://scripts/discovery_log.gd")
 const EquipmentScript = preload("res://scripts/equipment.gd")
 const GameSettingsScript = preload("res://scripts/game_settings.gd")
 const DamageReportScript = preload("res://scripts/damage_report.gd")
+const FlightHintsScript = preload("res://scripts/flight_hints.gd")
 
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
 const PLANET_SCENE_PATH := "res://scenes/planet_scene.tscn"
@@ -65,6 +66,8 @@ var drive_upgrade_2 := false
 var has_signal_amplifier := false
 var has_long_scanner := false
 var knowledge = KnowledgeScript.new()
+## R12 첫 플레이 안내. 한 번 본 안내는 저장에 남아 다시 나오지 않는다.
+var hints = FlightHintsScript.new()
 ## R10 항해 일지. 실제로 만난 대상만 기록한다.
 var discovery = DiscoveryLogScript.new()
 ## R11 장비 트리. 등급이 효과의 단일 출처다(아래 불리언은 호환용 사본).
@@ -92,6 +95,9 @@ var run_elapsed := 0.0
 var assisted_mode := Tuning.ASSISTED_MODE_DEFAULT
 var touch_mode := GameSettingsScript.TOUCH_AUTO
 var autosave_enabled := true
+## R12 안내 설정. 항로 안내와 조작 안내는 기본으로 켜지고, 숙련 플레이어가 끌 수 있다.
+var nav_guide_enabled := true
+var hints_enabled := true
 var telemetry = TelemetryScript.new()
 var _milestones: Dictionary = {}
 var _exium_seen := false
@@ -303,6 +309,13 @@ func recent_damage() -> Array:
 
 
 ## R12: 아직 착륙한 적이 없는 첫 비행 구간인지. 출항 보정과 첫 착륙 보정의 조건이다.
+## R12: 아직 보지 않은 안내 문구를 돌려준다. 설정에서 끄면 항상 "".
+func hint_request(hint_id: String) -> String:
+	if not hints_enabled:
+		return ""
+	return hints.request(hint_id)
+
+
 func first_flight_assist() -> bool:
 	return landing_count == 0 and mining_count == 0
 
@@ -459,6 +472,7 @@ func reset_progress() -> void:
 	equipment.reset()
 	_sync_legacy_flags()
 	knowledge.reset()
+	hints.reset()
 	discovery.reset()
 	investigated_landmarks.clear()
 	drive_active = false
@@ -975,7 +989,12 @@ func snapshot() -> Dictionary:
 			"equipment": equipment.to_dict(),
 		},
 		"bodies": {"claimed": claimed, "nodes": nodes},
-		"flags": {"prologue_seen": prologue_seen, "past_seen": past_seen, "ending_seen": ending_seen},
+		"flags": {
+			"prologue_seen": prologue_seen,
+			"past_seen": past_seen,
+			"ending_seen": ending_seen,
+			"hints_seen": hints.to_list(),
+		},
 		# R10 v2: 발견한 항성계와 항해 일지. 설계도는 시드로 재현되므로 넣지 않는다.
 		"systems": procedural.systems_state(),
 		"discovery": discovery.to_dict(),
@@ -1007,6 +1026,8 @@ func restore_from(data: Dictionary) -> bool:
 	prologue_seen = bool(data.get("flags", {}).get("prologue_seen", true))
 	past_seen = bool(data.get("flags", {}).get("past_seen", prologue_seen))
 	ending_seen = bool(data.get("flags", {}).get("ending_seen", false))
+	# R12: 본 안내를 되살린다. 예전 저장에는 없으므로 빈 목록(처음부터 다시 안내)이다.
+	hints.from_list(data.get("flags", {}).get("hints_seen", []))
 
 	# 3) 수치·인벤토리
 	var stats: Dictionary = data.get("stats", {})
@@ -1194,6 +1215,8 @@ func settings_snapshot() -> Dictionary:
 		"assisted_mode": assisted_mode,
 		"touch_mode": touch_mode,
 		"autosave": autosave_enabled,
+		"nav_guide": nav_guide_enabled,
+		"hints": hints_enabled,
 	}
 
 
@@ -1203,6 +1226,8 @@ func apply_settings(data: Dictionary) -> void:
 	procedural.assisted_mode = assisted_mode
 	touch_mode = String(settings["touch_mode"])
 	autosave_enabled = bool(settings["autosave"])
+	nav_guide_enabled = bool(settings["nav_guide"])
+	hints_enabled = bool(settings["hints"])
 
 
 func save_settings() -> bool:
@@ -1263,6 +1288,7 @@ func _setup_input_actions() -> void:
 	_add_key_action("brake", [KEY_SPACE, KEY_SHIFT])
 	_add_key_action("craft", [KEY_C])
 	_add_key_action("toggle_drive", [KEY_Q])
+	_add_key_action("nav_target", [KEY_T])
 
 
 func _add_key_action(action: StringName, keys: Array) -> void:

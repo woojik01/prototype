@@ -14,6 +14,10 @@ const STAT_PANEL_HEIGHT := 206.0
 var ship: Ship
 var planets: Array = []
 var scan_bodies: Array = []
+## R12 항로 안내. 선택한 대상 id가 비어 있으면 가장 가까운 착륙 가능 천체를 쓴다.
+var nav_target_id := ""
+var _nav_candidates: Array = []
+var _nav_refresh := 0.0
 var camera: Camera2D
 var show_navigation := true
 var star_warning := false
@@ -21,6 +25,9 @@ var nebula_active := false
 var notice_text := ""
 var notice_time := 0.0
 ## R12 피해 피드백. 최근 피해를 원인·량·회피 방법과 함께 잠시 보여준다.
+var hint_text := ""
+var hint_time := 0.0
+const HINT_TIME := 7.0
 var _damage_entry: Dictionary = {}
 var _damage_time := 0.0
 var _hull_flash := 0.0
@@ -47,6 +54,33 @@ func bind(ship_ref: Ship, planets_ref: Array, camera_ref: Camera2D, bodies_ref: 
 	planets = planets_ref
 	camera = camera_ref
 	scan_bodies = bodies_ref if not bodies_ref.is_empty() else planets_ref
+	_nav_candidates.clear()
+	_nav_refresh = 0.0
+
+
+## R12: 안내 후보를 다시 만든다. 매 프레임 정렬하지 않도록 0.5초마다 갱신한다.
+func refresh_nav_candidates() -> Array:
+	_nav_candidates = NavGuide.candidates(scan_bodies if not scan_bodies.is_empty() else planets, ship.position)
+	return _nav_candidates
+
+
+func nav_candidates() -> Array:
+	return _nav_candidates
+
+
+## 지금 안내 중인 대상. 없으면 빈 사전.
+func current_nav_target() -> Dictionary:
+	if _nav_candidates.is_empty():
+		refresh_nav_candidates()
+	return NavGuide.resolve(_nav_candidates, nav_target_id)
+
+
+## T 키가 부르는 순환. 다음 대상 id를 돌려주고 HUD에 반영한다.
+func cycle_nav_target() -> String:
+	if _nav_candidates.is_empty():
+		refresh_nav_candidates()
+	nav_target_id = NavGuide.next_id(_nav_candidates, nav_target_id)
+	return nav_target_id
 
 
 func nearest_planet() -> Node2D:
@@ -99,12 +133,37 @@ func oxygen_seconds_text() -> String:
 	return "산소 · 남은 %d초" % oxygen_seconds_left()
 
 
+## R12: 짧은 한 줄 안내. 게임을 멈추지 않고 화면을 가리지 않는다.
+func show_hint(message: String) -> void:
+	if message.is_empty():
+		return
+	hint_text = message
+	hint_time = HINT_TIME
+	queue_redraw()
+
+
+func _draw_hint(w: float, h: float) -> void:
+	if hint_time <= 0.0 or hint_text.is_empty():
+		return
+	var alpha := clampf(hint_time, 0.0, 1.0)
+	var text := "안내 · " + hint_text
+	if GameState.touch_input_enabled():
+		UIStyle.draw_text(self, _font, Vector2(0, h - 126.0), text, HORIZONTAL_ALIGNMENT_CENTER, w, 15, _fade(UIStyle.MUTED_TEXT, alpha))
+	else:
+		UIStyle.draw_text(self, _font, Vector2(18, h - 26.0), text, HORIZONTAL_ALIGNMENT_LEFT, minf(w - 36.0, 620.0), 15, _fade(UIStyle.MUTED_TEXT, alpha))
+
+
 func show_notice(message: String) -> void:
 	notice_text = message
 	notice_time = Tuning.ZONE_NOTICE_DURATION
 
 
 func _process(delta: float) -> void:
+	hint_time = maxf(hint_time - delta, 0.0)
+	_nav_refresh = maxf(_nav_refresh - delta, 0.0)
+	if _nav_refresh <= 0.0 and ship != null:
+		_nav_refresh = 0.5
+		refresh_nav_candidates()
 	notice_time = maxf(notice_time - delta, 0.0)
 	_damage_time = maxf(_damage_time - delta, 0.0)
 	_hull_flash = maxf(_hull_flash - delta, 0.0)
@@ -160,15 +219,17 @@ func _draw() -> void:
 		UIStyle.draw_panel(self, notice_rect, 14, Color(0.025, 0.045, 0.10, 0.90), Color(0.72, 0.82, 0.95, 0.30))
 		UIStyle.draw_text(self, _font, notice_rect.position + Vector2(0, 26), notice_text, HORIZONTAL_ALIGNMENT_CENTER, notice_rect.size.x, 18)
 	_draw_damage_feedback(w)
+	_draw_hint(w, h)
 	_draw_voyage_status(w)
 	if not show_navigation:
 		return
+	var target := current_nav_target()
+	_draw_nav_summary(w, target)
+	_draw_nav_bearing(w, h, target)
 	var nearest := nearest_planet()
 	if nearest == null:
 		return
 	var dist := nearest.position.distance_to(ship.position)
-	var nearest_text := "신호 약함 · %d m" % int(dist) if nebula_active else "%s · %d m" % [nearest.data.label_text(), int(dist)]
-	UIStyle.draw_text(self, _font, Vector2(w - 400, 34), nearest_text, HORIZONTAL_ALIGNMENT_RIGHT, 360, 19)
 	if nearest is Planet:
 		var landed_planet := nearest as Planet
 		var approach: float = landed_planet.approach_speed(ship.velocity, ship.position)
@@ -279,6 +340,43 @@ func _fade(color: Color, alpha: float) -> Color:
 
 ## M8.2: 도킹 안내에 대상 이름·거리·현재 속도·필요 속도를 함께 보여
 ## "얼마나 줄여야 하는지"를 한눈에 알 수 있게 한다.
+## R12 항로 안내: 선택한 대상의 분류·이름·거리. 목적지를 지시하지 않고 사실만 적는다.
+func _draw_nav_summary(w: float, target: Dictionary) -> void:
+	if target.is_empty():
+		return
+	var distance := int(float(target["distance"]))
+	var text := "%s · %s · %d m" % [NavGuide.category_text(String(target["category"])), String(target["name"]), distance]
+	if nebula_active and String(target["category"]) == NavGuide.CATEGORY_LANDABLE:
+		text = "신호 약함 · %d m" % distance
+	UIStyle.draw_text(self, _font, Vector2(w - 400, 34), text, HORIZONTAL_ALIGNMENT_RIGHT, 360, 19)
+	if _nav_candidates.size() > 1:
+		UIStyle.draw_text(self, _font, Vector2(w - 400, 54), "T · 다음 대상", HORIZONTAL_ALIGNMENT_RIGHT, 360, 12, UIStyle.MUTED_TEXT)
+
+
+## R12: 화면 밖 대상은 가장자리 화살표로, 화면 안 대상은 그 자리에 링으로 표시한다.
+## 설정에서 끌 수 있고, 기본값은 켜짐이다.
+func _draw_nav_bearing(w: float, h: float, target: Dictionary) -> void:
+	if target.is_empty() or camera == null or not GameState.nav_guide_enabled:
+		return
+	var canvas := get_viewport().get_canvas_transform()
+	var ship_screen: Vector2 = canvas * ship.position
+	var target_screen: Vector2 = canvas * Vector2(target["position"])
+	var result := NavGuide.marker(ship_screen, target_screen, Vector2(w, h))
+	var landable := String(target["category"]) == NavGuide.CATEGORY_LANDABLE
+	var color := Color(0.55, 0.84, 1.0) if landable else Color(0.95, 0.78, 0.45)
+	if bool(result["onscreen"]):
+		var radius := clampf(float(target["radius"]) * camera.zoom.x * 1.6, 18.0, 160.0)
+		draw_arc(result["position"], radius, 0.0, TAU, 40, Color(color, 0.5), 2.0)
+		draw_arc(result["position"], radius + 6.0, -0.35, 0.35, 10, Color(color, 0.85), 2.0)
+		return
+	var marker_position: Vector2 = result["position"]
+	var arrow := NavGuide.arrow_points(marker_position, float(result["angle"]))
+	draw_colored_polygon(arrow, Color(color, 0.92))
+	draw_polyline(PackedVector2Array([arrow[0], arrow[1], arrow[2], arrow[0]]), Color(0.02, 0.04, 0.08, 0.85), 1.5)
+	var label_offset := -Vector2.from_angle(float(result["angle"])) * 30.0
+	UIStyle.draw_text(self, _font, marker_position + label_offset - Vector2(30, 8), "%d m" % int(float(target["distance"])), HORIZONTAL_ALIGNMENT_CENTER, 60, 12, Color(color, 0.9))
+
+
 func _draw_docking_prompt(w: float, h: float, target: Node2D) -> void:
 	var dist := ship.position.distance_to(target.position)
 	if dist > target.data.radius + Tuning.DOCKING_RANGE:

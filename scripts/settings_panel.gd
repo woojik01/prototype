@@ -14,6 +14,8 @@ const ROWS := [
 	{"key": "assisted_mode", "label": "도움 모드", "hint": "산소·연료·선체 패널티를 완화합니다"},
 	{"key": "touch_mode", "label": "터치 조작", "hint": "가상 조이스틱 표시 방식(자동/항상/숨김)"},
 	{"key": "autosave", "label": "자동 저장", "hint": "항해 중 30초마다와 주요 행동 뒤에 저장합니다"},
+	{"key": "nav_guide", "label": "항로 안내", "hint": "가장 가까운 행성·회수 대상의 방향과 거리를 표시합니다"},
+	{"key": "hints", "label": "조작 안내", "hint": "처음 필요한 순간에만 짧게 표시합니다"},
 ]
 
 var _font: Font
@@ -75,6 +77,10 @@ func _value_text(key: String, settings: Dictionary) -> String:
 					return "자동"
 		"autosave":
 			return "켜짐" if bool(settings.get("autosave", true)) else "꺼짐"
+		"nav_guide":
+			return "켜짐" if bool(settings.get("nav_guide", true)) else "꺼짐"
+		"hints":
+			return "켜짐" if bool(settings.get("hints", true)) else "꺼짐"
 		_:
 			return "-"
 
@@ -88,6 +94,10 @@ func _on_value_pressed(key: String) -> void:
 			settings["touch_mode"] = GameSettingsScript.next_touch_mode(String(settings.get("touch_mode", GameSettingsScript.TOUCH_AUTO)))
 		"autosave":
 			settings["autosave"] = not bool(settings.get("autosave", true))
+		"nav_guide":
+			settings["nav_guide"] = not bool(settings.get("nav_guide", true))
+		"hints":
+			settings["hints"] = not bool(settings.get("hints", true))
 	GameState.apply_settings(settings)
 	GameState.save_settings()
 	refresh()

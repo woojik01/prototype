@@ -368,6 +368,8 @@ func _finish_landing() -> void:
 	_status_hud.visible = true
 	resource_hud.visible = true
 	_apply_input_mode()
+	# R12: 표면에서 쓸 수 있는 조작만 한 줄로 알려준다(한 번만).
+	_status_hud.show_hint(GameState.hint_request(FlightHints.LANDING_CONTROLS))
 	GameState.request_autosave("landing")
 
 
@@ -560,6 +562,7 @@ func _update_prompt() -> void:
 	var lines: Array[String] = []
 	if can_mine:
 		lines.append("[채굴] 길게 누르기" if _is_touch_layout() else "[F] 길게 눌러 채굴")
+		_status_hud.show_hint(GameState.hint_request(FlightHints.MINING))
 	elif drill_short:
 		# 등급이 모자란 자원은 숨기지 않고 필요한 등급을 알려준다.
 		var grade := GameState.required_drill_grade(blocked.resource_id)
@@ -570,6 +573,7 @@ func _update_prompt() -> void:
 		lines.append("[이륙]" if _is_touch_layout() else "[E] 이륙")
 	if can_craft:
 		lines.append("[제작] 패널" if _is_touch_layout() else "[C] 제작")
+		_status_hud.show_hint(GameState.hint_request(FlightHints.CRAFTING))
 	_mining_button.visible = can_mine and _touch_input_active
 	if _craft_button != null:
 		_craft_button.visible = can_craft and _touch_input_active

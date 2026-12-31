@@ -19,6 +19,9 @@ static func defaults() -> Dictionary:
 		"assisted_mode": false,
 		"touch_mode": TOUCH_AUTO,
 		"autosave": true,
+		# R12: 첫 플레이 안내. 기본은 켜짐이고 숙련 플레이어는 끌 수 있다.
+		"nav_guide": true,
+		"hints": true,
 	}
 
 
@@ -29,6 +32,8 @@ static func normalize(data: Dictionary) -> Dictionary:
 	var mode := String(data.get("touch_mode", TOUCH_AUTO))
 	settings["touch_mode"] = mode if TOUCH_MODES.has(mode) else TOUCH_AUTO
 	settings["autosave"] = bool(data.get("autosave", true))
+	settings["nav_guide"] = bool(data.get("nav_guide", true))
+	settings["hints"] = bool(data.get("hints", true))
 	return settings
 
 
