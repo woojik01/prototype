@@ -77,6 +77,8 @@ const LANDMARK_INVESTIGATE_ARC := 170.0
 var _pickup_time := 0.0
 var _pickup_duration := 1.0
 var _wreck_timer := 0.0
+## R12: 얼음 신호 연출용 시간. 그리기만 쓰고 게임 상태에는 영향이 없다.
+var _visual_time := 0.0
 
 
 func _ready() -> void:
@@ -313,6 +315,7 @@ func _oxygen_drain_active() -> bool:
 
 
 func _process(delta: float) -> void:
+	_visual_time += delta
 	GameState.current_scene_kind = "planet"
 	GameState.surface_angle = _focus_angle
 	var drain_active := _oxygen_drain_active()
@@ -370,6 +373,12 @@ func _finish_landing() -> void:
 	_apply_input_mode()
 	# R12: 표면에서 쓸 수 있는 조작만 한 줄로 알려준다(한 번만).
 	_status_hud.show_hint(GameState.hint_request(FlightHints.LANDING_CONTROLS))
+	# R12: 방금 착륙이 왜 손상을 줬는지(또는 첫 착륙 보정이었는지) 표면에서 바로 알린다.
+	if not GameState.last_landing_cause.is_empty():
+		_status_hud.notify_damage(GameState.last_landing_cause, GameState.last_landing_damage)
+		# 한 번 보여 준 뒤 비운다. 저장에서 복귀했을 때 지난 착륙 문구가 다시 뜨지 않게 한다.
+		GameState.last_landing_cause = ""
+		GameState.last_landing_damage = 0
 	GameState.request_autosave("landing")
 
 
@@ -401,7 +410,7 @@ func _physics_process(delta: float) -> void:
 		astronaut.request_jump()
 	astronaut.move_axis = move_axis
 	# R3: 채굴 대상이 없을 때 F를 짧게 누르면 표면 랜드마크를 조사한다.
-	if Input.is_action_just_pressed("mine") and _mining_controller.current_node == null:
+	if Input.is_action_just_pressed("mine") and (_mining_controller.current_node == null or not _nearest_ice_signal().is_empty()):
 		_try_investigate_landmark()
 	_mining_input = 1.0 if Input.is_action_pressed("mine") or _mining_button_pressed else 0.0
 	_mining_controller.update_mining(delta, _mining_input, move_axis, jump_pressed, astronaut.on_floor)
@@ -506,8 +515,30 @@ func _update_notice(delta: float) -> void:
 	_notice_label.modulate.a = clampf(_notice_time * 2.0, 0.0, 1.0)
 
 
+## R12: 지금 발밑에 있는, 아직 조사하지 않은 얼음 아래의 신호.
+func _nearest_ice_signal() -> Dictionary:
+	if _phase != Phase.EXPLORE or astronaut == null or data == null:
+		return {}
+	for index in data.landmarks.size():
+		var landmark: Dictionary = data.landmarks[index]
+		if String(landmark["kind"]) != PlanetData.ICE_SIGNAL_KIND:
+			continue
+		var key := "%s:%d" % [String(data.id), index]
+		if GameState.landmark_investigated(key):
+			continue
+		var delta: float = data.angle_delta(astronaut.theta, float(landmark["angle"]))
+		if absf(delta) * data.surface_radius <= LANDMARK_INVESTIGATE_ARC:
+			return {"index": index, "kind": String(landmark["kind"]), "key": key}
+	return {}
+
+
 ## 현재 서 있는 곳에서 가장 가까운, 아직 조사하지 않은 랜드마크.
 func _nearest_landmark() -> Dictionary:
+	# R12: 얼음 아래의 신호는 발밑에 있으면 다른 랜드마크보다 먼저 조사 대상이 된다.
+	# 자원 노드가 사거리에 있어도 조사가 막히지 않게 하기 위한 우선순위다.
+	var signal_landmark := _nearest_ice_signal()
+	if not signal_landmark.is_empty():
+		return signal_landmark
 	var best := {}
 	var best_arc := LANDMARK_INVESTIGATE_ARC
 	for index in data.landmarks.size():
@@ -533,7 +564,13 @@ func _try_investigate_landmark() -> void:
 	var result := GameState.investigate_landmark(String(data.id), int(landmark["index"]), String(landmark["kind"]))
 	GameState.request_autosave("landmark")
 	var fragment: Dictionary = result.get("fragment", {})
-	if bool(fragment.get("added", false)):
+	var signal_reward: Dictionary = result.get("ice_signal", {})
+	if not signal_reward.is_empty():
+		# R12: 얼음 아래 신호는 발견 기록 + 엑시움 + 스캐너 설계로 이어진다.
+		_show_notice("얼음 아래의 신호 · 엑시움 +%d · %s 설계" % [
+			int(signal_reward["exium"]), String(signal_reward["recipe_name"]),
+		])
+	elif bool(fragment.get("added", false)):
 		_show_notice("조사 완료 · 데이터 조각 확보")
 	else:
 		_show_notice("조사 완료")
@@ -560,7 +597,10 @@ func _update_prompt() -> void:
 	var blocked: ResourceNode = _mining_controller.blocked_node if _mining_controller != null else null
 	var drill_short := blocked != null and not can_mine
 	var lines: Array[String] = []
-	if can_mine:
+	var signal_landmark := _nearest_ice_signal()
+	if not signal_landmark.is_empty():
+		lines.append("[조사] 얼음 아래의 신호" if _is_touch_layout() else "[F] 조사 · 얼음 아래의 신호")
+	elif can_mine:
 		lines.append("[채굴] 길게 누르기" if _is_touch_layout() else "[F] 길게 눌러 채굴")
 		_status_hud.show_hint(GameState.hint_request(FlightHints.MINING))
 	elif drill_short:
@@ -577,6 +617,12 @@ func _update_prompt() -> void:
 	_mining_button.visible = can_mine and _touch_input_active
 	if _craft_button != null:
 		_craft_button.visible = can_craft and _touch_input_active
+	# R12: 아직 첫 자원을 캐지 않았다면, 가장 가까운 자원 노드까지의 방향과 거리를 알려준다.
+	# 노드가 사거리 밖이라 "[F] 채굴" 안내가 뜨지 않는 구간에서만 나온다.
+	if not can_mine and GameState.mining_count == 0:
+		var resource_hint := _nearest_resource_hint()
+		if not resource_hint.is_empty():
+			lines.append(resource_hint)
 	if lines.is_empty():
 		_prompt.visible = false
 		_prompt_panel.visible = false
@@ -590,6 +636,26 @@ func _update_prompt() -> void:
 	_prompt.visible = true
 	_prompt_panel.visible = true
 	_position_prompt_panel()
+
+
+## R12: 가장 가까운 남은 자원 노드의 방향·거리. 채굴 사거리 근처면 빈 문자열.
+func _nearest_resource_hint() -> String:
+	if _resource_nodes.is_empty() or astronaut == null:
+		return ""
+	var best_distance := INF
+	var best_delta := 0.0
+	for node in _resource_nodes:
+		if node == null or node.is_depleted():
+			continue
+		var delta: float = data.angle_delta(node.angle, astronaut.theta)
+		var arc := absf(delta) * data.surface_radius
+		if arc < best_distance:
+			best_distance = arc
+			best_delta = delta
+	if best_distance == INF or best_distance <= MiningControllerScript.MINING_RANGE * 2.0:
+		return ""
+	var side := "오른쪽" if best_delta > 0.0 else "왼쪽"
+	return "가장 가까운 자원 · %s %d m" % [side, int(best_distance)]
 
 
 func _position_prompt_panel() -> void:
@@ -906,6 +972,30 @@ func _draw_textures() -> void:
 				draw_circle(base - direction * 2.0, 1.2 * texture_size, Color(data.accent_color, 0.3))
 
 
+## R12 대표 장면: 얼음 아래에서 새어 나오는 빛.
+## 보라색은 미지 물질·경계 현상 예약색이므로 이 신호에만 쓴다.
+func _draw_ice_signal() -> void:
+	var pulse := 0.5 + 0.5 * sin(_visual_time * 1.3)
+	var glow := Color(0.62, 0.46, 1.0)
+	# 벌어진 얼음 틈: 어두운 안쪽과 그 사이로 비치는 빛
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-30, 1), Vector2(-14, -6), Vector2(4, -4), Vector2(22, -7),
+		Vector2(31, -1), Vector2(18, 4), Vector2(-2, 3), Vector2(-18, 5),
+	]), Color(0.02, 0.05, 0.10, 0.95))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-24, 0), Vector2(-12, -3), Vector2(3, -2), Vector2(20, -4),
+		Vector2(26, -1), Vector2(17, 2), Vector2(-4, 1.5), Vector2(-15, 2),
+	]), Color(glow, 0.55 + pulse * 0.35))
+	# 위로 퍼지는 빛무리와 빛기둥
+	draw_circle(Vector2(1, -10), 15.0, Color(glow, 0.08 + pulse * 0.10))
+	draw_circle(Vector2(1, -20), 8.0, Color(glow.lightened(0.25), 0.09 + pulse * 0.11))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-5, -4), Vector2(-10, -46), Vector2(-1, -60),
+		Vector2(8, -44), Vector2(5, -4),
+	]), Color(glow, 0.07 + pulse * 0.07))
+	draw_circle(Vector2(1, -7), 2.4 + pulse * 1.2, Color(0.95, 0.92, 1.0, 0.85))
+
+
 func _draw_landmarks() -> void:
 	for landmark in data.landmarks:
 		var angle: float = landmark["angle"]
@@ -958,6 +1048,8 @@ func _draw_landmark_shapes(landmark: Dictionary) -> void:
 			draw_circle(Vector2(-7, 3), 2.5, Color(data.surface_color2, 0.5))
 			draw_circle(Vector2(0, 5), 1.8, Color(data.atmosphere_color, 0.35))
 			draw_circle(Vector2(7, 3), 1.5, Color(data.surface_color2, 0.45))
+		"underice_signal":
+			_draw_ice_signal()
 		"rock_spire":
 			draw_colored_polygon(PackedVector2Array([
 				Vector2(-20, 0), Vector2(-13, -17), Vector2(-2, -30),

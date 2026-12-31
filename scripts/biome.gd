@@ -180,6 +180,8 @@ const LANDMARK_LABELS := {
 	"ruin": "고대 유적",
 	"wreck_field": "잔해 지대",
 	"anomaly": "이상 현상",
+	# R12: 얼음 행성 고유 발견. 얼음 아래에서 새어 나오는 빛과 신호.
+	"underice_signal": "얼음 아래의 신호",
 }
 
 const PLANET_BIOMES := {
@@ -217,11 +219,10 @@ static func kind_waves(kind: int) -> Array:
 	return KIND_WAVES.get(kind, KIND_WAVES[2])
 
 
+## 알려진 랜드마크 종류인지. 표시 이름이 있는 종류를 모두 인정한다
+## (R12의 얼음 신호처럼 바이옴 풀에 속하지 않고 행성 종류가 직접 넣는 랜드마크 포함).
 static func landmark_kind(kind: String) -> bool:
-	for def in DEFS.values():
-		if Array(def["landmarks"]).has(kind):
-			return true
-	return false
+	return LANDMARK_LABELS.has(kind)
 
 
 static func landmark_label(kind: String) -> String:

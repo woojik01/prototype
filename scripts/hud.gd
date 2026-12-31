@@ -172,12 +172,17 @@ func _process(delta: float) -> void:
 
 ## R12: 같은 피해를 반복해서 받아도 마지막 한 건만 보여주고 시간을 되돌린다.
 func _on_hull_damaged(amount: int, cause_id: String) -> void:
+	notify_damage(cause_id, amount)
+
+
+## 피해(또는 보정으로 인한 무피해)를 한 블록으로 알린다. 실제 감소량은 호출부가 넘긴다.
+func notify_damage(cause_id: String, amount: int) -> void:
 	_damage_entry = {
 		"headline": DamageReportScript.headline(cause_id, amount),
 		"advice": DamageReportScript.advice(cause_id),
 	}
 	_damage_time = DAMAGE_NOTICE_TIME
-	_hull_flash = 0.8
+	_hull_flash = 0.8 if amount > 0 else 0.0
 	queue_redraw()
 
 

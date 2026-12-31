@@ -1090,13 +1090,16 @@ func _on_landing(index: int, result: Planet.LandingResult, approach: float) -> v
 	# 파손(GAME_OVER)으로 이어지지 않게 한다. 두 번째 착륙부터는 기존 규칙 그대로다.
 	var damage_cause := DamageReportScript.LANDING_COLLISION if result == Planet.LandingResult.COLLISION else DamageReportScript.LANDING_ROUGH
 	if GameState.first_flight_assist():
-		damage = minf(damage, Tuning.ROUGH_DAMAGE_MAX)
+		# 첫 착륙은 손상을 받지 않는다. 대신 무엇이 달랐는지 다음 착륙을 위해 알려준다.
+		damage = 0.0
 		damage_cause = DamageReportScript.LANDING_FIRST
 		if result == Planet.LandingResult.GAME_OVER:
 			result = Planet.LandingResult.COLLISION
 	if damage > 0.0:
 		ship.hull = maxf(ship.hull - damage, 0.0)
 	GameState.hull = ship.hull
+	GameState.last_landing_cause = damage_cause
+	GameState.last_landing_damage = int(damage)
 	if damage > 0.0:
 		GameState.report_hull_damage(damage_cause, damage)
 	if result == Planet.LandingResult.GAME_OVER or ship.hull <= 0.0:

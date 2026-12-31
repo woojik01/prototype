@@ -188,7 +188,8 @@ static func effect_text(track: String, track_level: int) -> String:
 				return "드라이브 없음 · 최고 속도 %d" % int(Tuning.SOFT_SPEED_CAP)
 			var drive_index := clampi(track_level, 0, DRIVE_CAP.size() - 1)
 			var fuel_save := int(round((1.0 - float(DRIVE_FUEL_SCALE[drive_index])) * 100.0))
-			var text := "최고 속도 %s · 연료 소모 -%d%%" % [_thousands(int(DRIVE_CAP[drive_index])), fuel_save]
+			var fuel_text := "연료 소모 -%d%%" % fuel_save if fuel_save > 0 else "연료 소모 기본"
+			var text := "최고 속도 %s · %s" % [_thousands(int(DRIVE_CAP[drive_index])), fuel_text]
 			if float(DRIVE_TURN_RELIEF[drive_index]) > 0.0:
 				text += " · 경계 조향 이상 %d%% 상쇄" % int(round(float(DRIVE_TURN_RELIEF[drive_index]) * 100.0))
 			return text
@@ -225,6 +226,8 @@ static func delta_text(track: String, from_level: int, to_level: int) -> String:
 					float(SCANNER_REACH_SCALE[before_radius]), float(SCANNER_REACH_SCALE[after_radius]),
 				])
 		TRACK_DRIVE:
+			if from_level <= 0 and to_level >= 1:
+				parts.append("드라이브 사용 가능")
 			var before_drive := clampi(from_level, 0, DRIVE_CAP.size() - 1)
 			var after_drive := clampi(to_level, 0, DRIVE_CAP.size() - 1)
 			if not is_equal_approx(float(DRIVE_CAP[before_drive]), float(DRIVE_CAP[after_drive])):

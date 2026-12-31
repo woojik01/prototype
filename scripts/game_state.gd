@@ -27,6 +27,7 @@ const EquipmentScript = preload("res://scripts/equipment.gd")
 const GameSettingsScript = preload("res://scripts/game_settings.gd")
 const DamageReportScript = preload("res://scripts/damage_report.gd")
 const FlightHintsScript = preload("res://scripts/flight_hints.gd")
+const PlanetDataScript = preload("res://scripts/planet_data.gd")
 
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
 const PLANET_SCENE_PATH := "res://scenes/planet_scene.tscn"
@@ -38,6 +39,9 @@ var oxygen := Tuning.OXYGEN_START
 var player_in_ship := true
 var current_planet := 0
 var last_landing_result := -1
+## R12: 마지막 착륙의 피해 원인·량. 표면 장면이 착륙 직후 같은 문구를 그린다.
+var last_landing_cause := ""
+var last_landing_damage := 0
 var returning_to_space := false
 var return_planet_index := 0
 var return_angle := 0.0        # 이륙한 행성 각도 (우주 복귀 위치)
@@ -74,6 +78,8 @@ var discovery = DiscoveryLogScript.new()
 var equipment = EquipmentScript.new()
 ## R3: 조사한 표면 랜드마크("planet_id:index"). 같은 곳을 다시 조사해도 조각이 늘지 않는다.
 var investigated_landmarks: Dictionary = {}
+## R12: 조사한 얼음 신호("planet_id:index"). 같은 신호의 보상은 한 번만 지급한다.
+var ice_signals: Dictionary = {}
 ## M8.1: 제작 여부(drive_ready)와 현재 가동 여부(drive_active)를 분리한다.
 ## 제작 직후에도 자동으로 켜지지 않고, 플레이어가 Q 키/모바일 버튼으로 토글한다.
 var drive_active := false
@@ -475,6 +481,7 @@ func reset_progress() -> void:
 	hints.reset()
 	discovery.reset()
 	investigated_landmarks.clear()
+	ice_signals.clear()
 	drive_active = false
 	distance_from_earth = 0.0
 	max_distance_from_earth = 0.0
@@ -876,9 +883,35 @@ func investigate_landmark(planet_id: String, landmark_index: int, landmark_kind:
 	var planet_index := get_landable_index(planet_id)
 	if planet_index >= 0:
 		planet_name = String(landable_bodies[planet_index].display_name)
+	var signal_reward: Dictionary = {}
+	if landmark_kind == PlanetDataScript.ICE_SIGNAL_KIND:
+		signal_reward = _ice_signal_reward(key)
 	if discovery.record_landmark(key, label, planet_name, distance_from_earth):
 		discovery_logged.emit(DiscoveryLogScript.CATEGORY_LANDMARK, label)
-	return {"first": true, "fragment": fragment}
+	return {"first": true, "fragment": fragment, "ice_signal": signal_reward}
+
+
+## R12 얼음 행성 고유 발견: 얼음 아래 신호를 조사하면 엑시움과 스캐너 개량 설계가 나온다.
+## 같은 신호는 한 번만 보상하고, 이미 조사한 곳은 빈 사전을 돌려준다.
+func _ice_signal_reward(key: String) -> Dictionary:
+	if ice_signals.has(key):
+		return {}
+	ice_signals[key] = true
+	var exium_amount := 2
+	gain_resource(ResourceCatalogScript.EXIUM, exium_amount, "ice_signal")
+	var recipe_id := "long_scanner"
+	var unlocked := false
+	for index in 2:
+		if knowledge.add_fragment_for(recipe_id, "ice_signal:%s:%d" % [key, index]):
+			unlocked = knowledge.known(recipe_id)
+	var entry := KnowledgeScript.recipe(recipe_id)
+	telemetry_event("ice_signal_investigated", {"key": key, "exium": exium_amount, "known": unlocked})
+	return {
+		"exium": exium_amount,
+		"recipe_id": recipe_id,
+		"recipe_name": String(entry.get("display_name", recipe_id)),
+		"known": unlocked,
+	}
 
 
 ## 일지 요약. 타이틀·일시정지가 같은 문구를 쓴다.
@@ -997,6 +1030,7 @@ func snapshot() -> Dictionary:
 			"past_seen": past_seen,
 			"ending_seen": ending_seen,
 			"hints_seen": hints.to_list(),
+			"ice_signals": ice_signals.keys(),
 		},
 		# R10 v2: 발견한 항성계와 항해 일지. 설계도는 시드로 재현되므로 넣지 않는다.
 		"systems": procedural.systems_state(),
@@ -1031,6 +1065,13 @@ func restore_from(data: Dictionary) -> bool:
 	ending_seen = bool(data.get("flags", {}).get("ending_seen", false))
 	# R12: 본 안내를 되살린다. 예전 저장에는 없으므로 빈 목록(처음부터 다시 안내)이다.
 	hints.from_list(data.get("flags", {}).get("hints_seen", []))
+	# R12: 조사한 얼음 신호. 예전 저장에는 없으므로 빈 상태다.
+	ice_signals.clear()
+	for key in data.get("flags", {}).get("ice_signals", []):
+		ice_signals[String(key)] = true
+	# R12: 복귀 직후 지난 착륙 안내가 다시 뜨지 않게 비운다(표면 장면이 새로 채운다).
+	last_landing_cause = ""
+	last_landing_damage = 0
 
 	# 3) 수치·인벤토리
 	var stats: Dictionary = data.get("stats", {})

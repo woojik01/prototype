@@ -165,6 +165,17 @@ func _draw_comet_tail(r: float) -> void:
 	draw_line(-tail_direction * r * 0.2, tail_direction * r * 3.4, Color(data.surface_color2, 0.20), 3.0)
 
 
+## 얼음 아래 신호의 궤도 표현. 보라색은 미지 현상 예약색이라 여기에만 쓴다.
+## 크기는 행성 반지름에 비례해 확대·축소에도 같은 비율로 보인다.
+func _draw_ice_signal_from_space(base: Vector2, landmark_size: float) -> void:
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.0013 + float(data.terrain_seed))
+	var glow := Color(0.66, 0.50, 1.0)
+	var radius := data.radius
+	draw_circle(base, radius * 0.20 * landmark_size, Color(glow, 0.10 + pulse * 0.06))
+	draw_circle(base, radius * 0.10 * landmark_size, Color(glow.lightened(0.22), 0.20 + pulse * 0.12))
+	draw_circle(base, radius * 0.035 * landmark_size, Color(0.95, 0.93, 1.0, 0.78))
+
+
 func _draw_space_surface(r: float) -> void:
 	for patch in data.surface_patches:
 		var angle: float = patch["angle"]
@@ -193,6 +204,10 @@ func _draw_landmark(landmark: Dictionary) -> void:
 	var landmark_size: float = landmark["size"]
 	var direction := Vector2.from_angle(angle)
 	var base := direction * data.radius * 0.88
+	# R12 대표 장면: 궤도에서도 얼음 지표 아래로 새어 나오는 빛이 보인다.
+	if String(landmark["kind"]) == PlanetData.ICE_SIGNAL_KIND:
+		_draw_ice_signal_from_space(base, landmark_size)
+		return
 	var dark := data.surface_color.darkened(0.30)
 	draw_set_transform(base, angle + PI * 0.5, Vector2(landmark_scale, landmark_scale * 0.28))
 	draw_arc(Vector2.ZERO, 15.0 * landmark_size, PI, TAU, 20, Color(dark, 0.28), 2.0 / maxf(render_zoom, 0.001))

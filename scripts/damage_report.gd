@@ -70,6 +70,8 @@ static func known(cause_id: String) -> bool:
 	return CAUSES.has(cause_id)
 
 
-## HUD 한 줄 표기: "선체 -8 · 소행성 충돌".
+## HUD 한 줄 표기: "선체 -8 · 소행성 충돌" / 보정으로 피해가 없으면 "첫 착륙 보정 · 손상 없음".
 static func headline(cause_id: String, amount: int) -> String:
+	if amount <= 0:
+		return "%s · 손상 없음" % title(cause_id)
 	return "선체 -%d · %s" % [amount, title(cause_id)]
