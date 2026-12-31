@@ -160,6 +160,101 @@ func fuel_max() -> float:
 	return float(TANK_MAX_FUEL[clampi(level(TRACK_TANK), 0, TANK_MAX_FUEL.size() - 1)])
 
 
+# --- R12: 등급 효과를 실제 표에서 그대로 문장으로 만든다 -----------------------
+
+const SCANNER_ACTIVE_TEXT := ["3×3", "5×5"]
+
+
+## 한 등급의 실제 효과. UI와 테스트가 같은 문장을 쓴다(임의의 수치를 쓰지 않는다).
+static func effect_text(track: String, track_level: int) -> String:
+	match track:
+		TRACK_DRILL:
+			var level_index := clampi(track_level, 0, DRILL_HOLD.size() - 1)
+			var parts := [
+				"채굴 %.2f초" % float(DRILL_HOLD[level_index]),
+				"1회 %d개" % int(DRILL_YIELD[level_index]),
+			]
+			if track_level >= DRILL_RARE_LEVEL:
+				parts.append("희귀 자원 채굴 가능")
+			return " · ".join(parts)
+		TRACK_SCANNER:
+			var index := clampi(track_level, 0, SCANNER_RADIUS_BONUS.size() - 1)
+			return "활성 구역 %s · 발견 거리 ×%.1f" % [
+				String(SCANNER_ACTIVE_TEXT[SCANNER_RADIUS_BONUS[index]]),
+				float(SCANNER_REACH_SCALE[index]),
+			]
+		TRACK_DRIVE:
+			if track_level <= 0:
+				return "드라이브 없음 · 최고 속도 %d" % int(Tuning.SOFT_SPEED_CAP)
+			var drive_index := clampi(track_level, 0, DRIVE_CAP.size() - 1)
+			var fuel_save := int(round((1.0 - float(DRIVE_FUEL_SCALE[drive_index])) * 100.0))
+			var text := "최고 속도 %s · 연료 소모 -%d%%" % [_thousands(int(DRIVE_CAP[drive_index])), fuel_save]
+			if float(DRIVE_TURN_RELIEF[drive_index]) > 0.0:
+				text += " · 경계 조향 이상 %d%% 상쇄" % int(round(float(DRIVE_TURN_RELIEF[drive_index]) * 100.0))
+			return text
+		TRACK_TANK:
+			return "연료 최대 %d" % int(TANK_MAX_FUEL[clampi(track_level, 0, TANK_MAX_FUEL.size() - 1)])
+	return ""
+
+
+## 등급 상승의 실제 차이. 바뀌는 항목만 "이전 → 이후"로 적는다.
+static func delta_text(track: String, from_level: int, to_level: int) -> String:
+	if to_level <= from_level:
+		return ""
+	var parts: Array = []
+	match track:
+		TRACK_DRILL:
+			var before := clampi(from_level, 0, DRILL_HOLD.size() - 1)
+			var after := clampi(to_level, 0, DRILL_HOLD.size() - 1)
+			if not is_equal_approx(float(DRILL_HOLD[before]), float(DRILL_HOLD[after])):
+				parts.append("채굴 %.2f초 → %.2f초" % [float(DRILL_HOLD[before]), float(DRILL_HOLD[after])])
+			if int(DRILL_YIELD[before]) != int(DRILL_YIELD[after]):
+				parts.append("1회 %d개 → %d개" % [int(DRILL_YIELD[before]), int(DRILL_YIELD[after])])
+			if from_level < DRILL_RARE_LEVEL and to_level >= DRILL_RARE_LEVEL:
+				parts.append("희귀 자원(규화물·황·수정) 채굴 가능")
+		TRACK_SCANNER:
+			var before_radius := clampi(from_level, 0, SCANNER_RADIUS_BONUS.size() - 1)
+			var after_radius := clampi(to_level, 0, SCANNER_RADIUS_BONUS.size() - 1)
+			if int(SCANNER_RADIUS_BONUS[before_radius]) != int(SCANNER_RADIUS_BONUS[after_radius]):
+				parts.append("활성 구역 %s → %s" % [
+					String(SCANNER_ACTIVE_TEXT[SCANNER_RADIUS_BONUS[before_radius]]),
+					String(SCANNER_ACTIVE_TEXT[SCANNER_RADIUS_BONUS[after_radius]]),
+				])
+			if not is_equal_approx(float(SCANNER_REACH_SCALE[before_radius]), float(SCANNER_REACH_SCALE[after_radius])):
+				parts.append("발견 거리 ×%.1f → ×%.1f" % [
+					float(SCANNER_REACH_SCALE[before_radius]), float(SCANNER_REACH_SCALE[after_radius]),
+				])
+		TRACK_DRIVE:
+			var before_drive := clampi(from_level, 0, DRIVE_CAP.size() - 1)
+			var after_drive := clampi(to_level, 0, DRIVE_CAP.size() - 1)
+			if not is_equal_approx(float(DRIVE_CAP[before_drive]), float(DRIVE_CAP[after_drive])):
+				parts.append("최고 속도 %s → %s" % [_thousands(int(DRIVE_CAP[before_drive])), _thousands(int(DRIVE_CAP[after_drive]))])
+			var before_save := int(round((1.0 - float(DRIVE_FUEL_SCALE[before_drive])) * 100.0))
+			var after_save := int(round((1.0 - float(DRIVE_FUEL_SCALE[after_drive])) * 100.0))
+			if before_save != after_save:
+				parts.append("연료 소모 -%d%% → -%d%%" % [before_save, after_save])
+			if not is_equal_approx(float(DRIVE_TURN_RELIEF[before_drive]), float(DRIVE_TURN_RELIEF[after_drive])):
+				parts.append("경계 조향 이상 %d%% 상쇄" % int(round(float(DRIVE_TURN_RELIEF[after_drive]) * 100.0)))
+		TRACK_TANK:
+			var before_tank := clampi(from_level, 0, TANK_MAX_FUEL.size() - 1)
+			var after_tank := clampi(to_level, 0, TANK_MAX_FUEL.size() - 1)
+			if not is_equal_approx(float(TANK_MAX_FUEL[before_tank]), float(TANK_MAX_FUEL[after_tank])):
+				parts.append("연료 최대 %d → %d" % [int(TANK_MAX_FUEL[before_tank]), int(TANK_MAX_FUEL[after_tank])])
+	if parts.is_empty():
+		return effect_text(track, to_level)
+	return " · ".join(parts)
+
+
+static func _thousands(value: int) -> String:
+	var text := str(absi(value))
+	var grouped := ""
+	while text.length() > 3:
+		grouped = "," + text.substr(text.length() - 3) + grouped
+		text = text.substr(0, text.length() - 3)
+	grouped = text + grouped
+	return ("-" if value < 0 else "") + grouped
+
+
 func to_dict() -> Dictionary:
 	var out := {}
 	for track in TRACKS:

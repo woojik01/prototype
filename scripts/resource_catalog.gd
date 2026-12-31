@@ -42,6 +42,23 @@ const DEFINITIONS := {
 }
 
 
+## R12: "이 자원을 어디서 얻는가"를 UI가 사실대로 적기 위한 문구.
+## 행성 종류별 자원 매핑(KIND_DEFS·BIOME)과 어긋나지 않게 한 곳에 모은다.
+const SOURCE_HINTS := {
+	"ice": "얼음·바다 행성 표면",
+	"methane": "메탄 행성 표면",
+	"iron_ore": "철광석·사막 행성 표면",
+	"silicate": "희귀 · 드릴 II 필요",
+	"sulfur": "희귀 · 드릴 II 필요",
+	"crystal": "희귀 · 드릴 II 필요",
+	"exium": "엑시움 신호 · 폐우주선",
+}
+
+
+static func source_hint(resource_id: String) -> String:
+	return String(SOURCE_HINTS.get(resource_id, ""))
+
+
 static func for_planet_kind(kind: int) -> String:
 	match kind:
 		0:

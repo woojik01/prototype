@@ -736,12 +736,15 @@ func craft_recipe(recipe_index: int) -> Dictionary:
 	resource_counts[resource_id] = get_resource_count(resource_id) - resource_amount
 	if recipe.has("track"):
 		var track := String(recipe["track"])
+		var previous_level := equipment.level(track)
 		equipment.upgrade(track, int(recipe.get("level", 0)))
 		_sync_legacy_flags()
 		if track == Equipment.TRACK_DRIVE:
 			telemetry_event("drive_crafted", {"level": equipment.level(track)})
 		on_crafted(recipe_index)
-		var equipment_feedback := String(recipe["feedback"])
+		# R12: 제작 피드백은 설명문이 아니라 실제로 바뀐 수치다(표와 UI가 같은 출처).
+		var delta := EquipmentScript.delta_text(track, previous_level, equipment.level(track))
+		var equipment_feedback := "%s · %s" % [equipment.grade_text(track), delta] if not delta.is_empty() else String(recipe["feedback"])
 		resource_counts_changed.emit()
 		stats_changed.emit()
 		craft_completed.emit(recipe_index, equipment_feedback)

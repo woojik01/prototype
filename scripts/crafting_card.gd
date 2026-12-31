@@ -83,21 +83,18 @@ func _draw() -> void:
 	var held_color := Color(1.0, 0.42, 0.42) if material_missing else UIStyle.MUTED_TEXT
 	UIStyle.draw_text(self, _font, Vector2(94, 44), "보유 %d" % int(_data["resource_count"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, held_color)
 	if material_missing:
-		_draw_badge(Rect2(94, 52, 82, 18), "재료 부족", Color(0.42, 0.10, 0.15, 0.92), Color(1.0, 0.58, 0.58))
+		# R12: 부족한 재료를 어디서 얻는지 같은 줄에 적는다. 열어 봐야 쓸 수 없는 카드를 남기지 않는다.
+		var source_hint := String(_data.get("source_hint", ""))
+		var missing_text := "재료 부족" if source_hint.is_empty() else "재료 부족 · " + source_hint
+		_draw_badge(Rect2(94, 52, 236, 18), missing_text, Color(0.42, 0.10, 0.15, 0.92), Color(1.0, 0.58, 0.58))
 	_draw_arrow(result_color)
 	ResourceIcons.draw_result(self, Vector2(288, 34), String(_data["stat_id"]), result_color, 1.05)
 	UIStyle.draw_text(self, _font, Vector2(318, 21), String(_data["stat_label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, result_color.lightened(0.15))
-	var requested := float(_data["requested"])
-	var actual := float(_data["actual"])
-	var recovery_text := "+%d" % int(round(requested))
-	_draw_bold_text(Vector2(318, 50), recovery_text, 24, result_color.lightened(0.18))
-	if actual + 0.001 < requested:
-		var recovery_width := _font.get_string_size(recovery_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
-		# M8.2: "(실제 +3)"만으로는 최대치 초과분 낭비가 와닿지 않아,
-		# 버려지는 회복량을 명시한 경고 문구로 바꾼다.
-		var wasted := int(round(requested - actual))
-		var actual_text := "(실제 +%d · %d 낭비)" % [int(round(actual)), wasted]
-		UIStyle.draw_text(self, _font, Vector2(318 + recovery_width + 10, 50), actual_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.78, 0.46))
+	var effect_text := String(_data.get("effect_text", ""))
+	if not effect_text.is_empty():
+		_draw_effect_lines(effect_text, w, result_color, material_missing)
+	else:
+		_draw_supply_gain(w, result_color)
 	if gauge_full:
 		_draw_badge(Rect2(w - 108, 10, 92, 18), "가득 참", Color(0.30, 0.32, 0.38, 0.94), UIStyle.MUTED_TEXT)
 	_draw_reason_badge(w)
@@ -107,6 +104,43 @@ func _draw() -> void:
 ## 카드에 보이는 글자는 실제로 눌러야 하는 키다. 패널이 입력 키 문자열을 그대로 넘긴다.
 func shortcut_label() -> String:
 	return String(_data.get("shortcut_label", ""))
+
+
+## R12 등급 장비: 실제로 바뀌는 수치를 두 줄까지 적는다(최대 폭 안에서 자동 줄바꿈).
+func _draw_effect_lines(text_value: String, w: float, color: Color, dimmed: bool) -> void:
+	var text_color := color.lightened(0.20) if not dimmed else UIStyle.MUTED_TEXT
+	var available := maxf(w - 330.0, 200.0)
+	var segments: Array = text_value.split(" · ", false)
+	var lines: Array = []
+	var current := ""
+	for segment in segments:
+		var candidate := String(segment) if current.is_empty() else current + " · " + String(segment)
+		var width := _font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+		if width > available and not current.is_empty():
+			lines.append(current)
+			current = String(segment)
+		else:
+			current = candidate
+	if not current.is_empty():
+		lines.append(current)
+	for index in mini(lines.size(), 2):
+		var line: String = lines[index]
+		if index == 1 and lines.size() > 2:
+			line = line + " …"
+		UIStyle.draw_text(self, _font, Vector2(318, 40 + index * 18), line, HORIZONTAL_ALIGNMENT_LEFT, available, 13, text_color)
+
+
+## R12 소모품: 실제 회복량과 최대치 초과분 낭비를 그대로 적는다.
+func _draw_supply_gain(w: float, result_color: Color) -> void:
+	var requested := float(_data["requested"])
+	var actual := float(_data["actual"])
+	var recovery_text := "+%d" % int(round(requested))
+	_draw_bold_text(Vector2(318, 50), recovery_text, 24, result_color.lightened(0.18))
+	if actual + 0.001 < requested:
+		var recovery_width := _font.get_string_size(recovery_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+		var wasted := int(round(requested - actual))
+		var actual_text := "(실제 +%d · %d 낭비)" % [int(round(actual)), wasted]
+		UIStyle.draw_text(self, _font, Vector2(318 + recovery_width + 10, 50), actual_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1.0, 0.78, 0.46))
 
 
 func _draw_key_badge() -> void:
@@ -155,7 +189,7 @@ func _draw_mini_gauge(w: float, color: Color, material_missing: bool) -> void:
 		var preview_color := Color(color.lightened(0.38), 0.52 + pulse * 0.30)
 		var preview_rect := Rect2(gauge.position + Vector2(current_width, 0), Vector2(preview_width, gauge.size.y))
 		UIStyle.draw_panel(self, preview_rect, 7, preview_color, Color(color.lightened(0.50), 0.35 + pulse * 0.45))
-	var after_text := "%d → %d" % [int(round(current)), int(round(after))]
+	var after_text := "%s%d → %d" % [String(_data.get("gauge_prefix", "")), int(round(current)), int(round(after))]
 	UIStyle.draw_text(self, _font, Vector2(gauge.end.x + 16, gauge.position.y + 11), after_text, HORIZONTAL_ALIGNMENT_LEFT, 170, 15, UIStyle.TEXT_COLOR if not material_missing else UIStyle.MUTED_TEXT)
 
 

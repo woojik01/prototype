@@ -202,13 +202,13 @@ func _draw() -> void:
 			link_color = Color(1.0, 0.42, 0.40)
 	UIStyle.draw_text(self, _font, Vector2(16, 194), "지구 통신: " + GameState.story.earth_link_text(), HORIZONTAL_ALIGNMENT_LEFT, 240, 14, link_color)
 	var fuel_capacity: float = maxf(ship.fuel_capacity, 1.0)
-	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / fuel_capacity, int(ship.fuel), Color(0.35, 0.62, 0.88))
-	_draw_stat_bar(Vector2(16, 72), "선체", ship.hull / Ship.MAX_HULL, int(ship.hull), Color(0.42, 0.76, 0.55))
+	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / fuel_capacity, int(ship.fuel), Color(0.35, 0.62, 0.88), int(fuel_capacity))
+	_draw_stat_bar(Vector2(16, 72), "선체", ship.hull / Ship.MAX_HULL, int(ship.hull), Color(0.42, 0.76, 0.55), int(Ship.MAX_HULL))
 	if _hull_flash > 0.0:
 		var flash_alpha := clampf(_hull_flash, 0.0, 1.0) * 0.9
 		draw_rect(Rect2(Vector2(14, 94), Vector2(BAR_WIDTH + 4, BAR_HEIGHT + 4)), Color(1.0, 0.48, 0.42, flash_alpha * 0.55), true)
 	var oxygen_color := Color(0.90, 0.30, 0.32) if oxygen_warning_active() else Color(0.35, 0.75, 0.88)
-	_draw_stat_bar(Vector2(16, 130), "산소", GameState.oxygen / Tuning.OXYGEN_MAX, int(GameState.oxygen), oxygen_color)
+	_draw_stat_bar(Vector2(16, 130), "산소", GameState.oxygen / Tuning.OXYGEN_MAX, int(GameState.oxygen), oxygen_color, int(Tuning.OXYGEN_MAX))
 	if oxygen_warning_active():
 		UIStyle.draw_text(self, _font, Vector2(BAR_WIDTH + 28, 154), oxygen_seconds_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1.0, 0.42, 0.40))
 	if star_warning:
@@ -276,8 +276,10 @@ func _draw_voyage_status(w: float) -> void:
 	UIStyle.draw_text(self, _font, Vector2(x, 142.0), "항법 잡음 · %.2f" % noise, HORIZONTAL_ALIGNMENT_RIGHT, block_width, 15, noise_color)
 
 
-func _draw_stat_bar(pos: Vector2, title: String, ratio: float, value: int, color: Color) -> void:
-	UIStyle.draw_text(self, _font, pos + Vector2(0, 16), "%s: %d" % [title, value], HORIZONTAL_ALIGNMENT_LEFT, -1, 17)
+## R12: 현재값만 적으면 최대치를 알 수 없어 회복량 설명과 어긋난다. "현재 / 최대"로 적는다.
+func _draw_stat_bar(pos: Vector2, title: String, ratio: float, value: int, color: Color, maximum: int = 0) -> void:
+	var value_text := "%s: %d" % [title, value] if maximum <= 0 else "%s: %d / %d" % [title, value, maximum]
+	UIStyle.draw_text(self, _font, pos + Vector2(0, 16), value_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17)
 	var bar_pos := pos + Vector2(0, 24)
 	var bar_rect := Rect2(bar_pos, Vector2(BAR_WIDTH, BAR_HEIGHT))
 	UIStyle.draw_panel(self, bar_rect, 7, Color(0.12, 0.18, 0.28, 0.72), Color(0.72, 0.82, 0.95, 0.20))
