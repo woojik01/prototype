@@ -9,6 +9,7 @@ const EndingScreenScript = preload("res://scripts/ending_screen.gd")
 const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const CameraRigScript = preload("res://scripts/camera_rig.gd")
 const PauseMenuScript = preload("res://scripts/pause_menu.gd")
+const DamageReportScript = preload("res://scripts/damage_report.gd")
 const RETURN_GRACE := 2.0
 
 enum Phase {
@@ -93,6 +94,8 @@ var _return_starfield_start := Vector2.ZERO
 
 var _pause_menu
 var _wreck_timer := 0.0
+## R12 첫 비행 안내 타이머. 착륙 전까지만 흐른다.
+var _hint_elapsed := 0.0
 
 
 func _ready() -> void:
@@ -169,6 +172,11 @@ func _input(event: InputEvent) -> void:
 		elif event.is_action_pressed("toggle_drive"):
 			_toggle_drive()
 			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("nav_target"):
+			# R12: 목적지를 강제하지 않는 선택형 안내. 대상만 바꾸고 아무것도 요구하지 않는다.
+			if _phase == Phase.PLAYING and not _is_crafting_open():
+				hud.cycle_nav_target()
+				get_viewport().set_input_as_handled()
 		elif _is_crafting_open() and event.keycode == KEY_TAB:
 			_crafting_panel.turn_page(-1 if event.shift_pressed else 1)
 			get_viewport().set_input_as_handled()
@@ -526,6 +534,7 @@ func _process(delta: float) -> void:
 		Phase.PLAYING:
 			_follow_ship(delta)
 			_update_environment(delta)
+			_update_first_flight_hints(delta)
 			# 개방형 루프: 관문 통과 횟수는 엔딩 조건이 아니다.
 			# 드라이브를 켜고 우주 끝 거리에 도달하면 그대로 넘어간다.
 			if GameState.drive_active and GameState.max_distance_from_earth >= Tuning.UNIVERSE_EDGE_DISTANCE:
@@ -770,12 +779,18 @@ func _check_obstacle_collisions(previous: Vector2 = Vector2.INF) -> void:
 		ship.position = node.position + normal * (minimum + Tuning.COLLISION_SKIN)
 		var speed := ship.velocity.length()
 		if speed >= Tuning.COLLISION_MIN_SPEED and _collision_invulnerability <= 0.0:
-			var damage_cap := Tuning.ASTEROID_COLLISION_DAMAGE_MAX if body_data.body_type == "asteroid" else Tuning.OBSTACLE_COLLISION_DAMAGE_MAX
+			var is_asteroid: bool = body_data.body_type == "asteroid"
+			var damage_cap := Tuning.ASTEROID_COLLISION_DAMAGE_MAX if is_asteroid else Tuning.OBSTACLE_COLLISION_DAMAGE_MAX
 			var damage := clampf((speed - Tuning.COLLISION_MIN_SPEED) * Tuning.COLLISION_DAMAGE_SCALE, 2.0, damage_cap)
+			# R12: 첫 비행(착륙 전)에는 충돌 손상을 출항 보정 상한으로 낮춘다.
+			if GameState.first_flight_assist():
+				damage = minf(damage, Tuning.FIRST_FLIGHT_IMPACT_DAMAGE_MAX)
 			ship.hull = maxf(ship.hull - damage, 0.0)
-			_collision_invulnerability = Tuning.ASTEROID_COLLISION_INVULNERABILITY if body_data.body_type == "asteroid" else Tuning.COLLISION_INVULNERABILITY
+			GameState.hull = ship.hull
+			_collision_invulnerability = Tuning.ASTEROID_COLLISION_INVULNERABILITY if is_asteroid else Tuning.COLLISION_INVULNERABILITY
+			GameState.report_hull_damage(DamageReportScript.ASTEROID if is_asteroid else DamageReportScript.OBSTACLE, damage)
 			if ship.hull <= 0.0:
-				var cause_name := "소행성 충돌" if body_data.body_type == "asteroid" else "장애물 충돌"
+				var cause_name := "소행성 충돌" if is_asteroid else "장애물 충돌"
 				_handle_wreck(cause_name)
 				return
 		# 속도 응답: 법선 성분만 반사하고 접선 성분은 보존한다(표면 슬라이딩).
@@ -988,6 +1003,24 @@ func _read_brake() -> bool:
 ## 이제 ① 속도 비례 zoom ② 강한 추적 + 전방 look-ahead ③ 화면 안전 영역
 ## 하드 클램프로 원인을 해결한다. 클램프가 마지막 보루라 청크 리빌드·
 ## 장면 전환 직후에도 우주선이 화면 안에 항상 남는다.
+## R12 첫 비행 안내. 조작 가능한 것만 알려주고, 위험한 순간에만 브레이크를 짚어 준다.
+## 착륙을 마치면 더 이상 나오지 않는다(첫 비행 구간 전용).
+func _update_first_flight_hints(delta: float) -> void:
+	if GameState.landing_count > 0:
+		return
+	_hint_elapsed += delta
+	if _hint_elapsed >= 0.8:
+		hud.show_hint(GameState.hint_request(FlightHints.FLIGHT_CONTROLS))
+	var nearest: Node2D = hud.nearest_planet() if hud != null else null
+	if nearest != null and nearest is Planet:
+		var dist: float = ship.position.distance_to(nearest.position)
+		var approach: float = (nearest as Planet).approach_speed(ship.velocity, ship.position)
+		if approach > Tuning.SAFE_MAX and dist < (nearest as Planet).gravity_radius() * 1.6:
+			hud.show_hint(GameState.hint_request(FlightHints.BRAKE))
+	if _hint_elapsed >= 7.0:
+		hud.show_hint(GameState.hint_request(FlightHints.NAV_CYCLE))
+
+
 func _follow_ship(delta: float) -> void:
 	var speed := ship.velocity.length()
 	var zoom_value := CameraRigScript.smooth_zoom(camera.zoom.x, CameraRigScript.zoom_for_speed(speed), delta)
@@ -1036,12 +1069,12 @@ func _apply_high_speed_surface_impact(planet: Planet, angle: float) -> bool:
 	ship.velocity *= Tuning.HIGH_SPEED_SURFACE_SLOW
 	ship.hull = maxf(ship.hull - Tuning.HIGH_SPEED_SURFACE_DAMAGE, 0.0)
 	GameState.hull = ship.hull
+	GameState.report_hull_damage(DamageReportScript.HIGH_SPEED_SURFACE, Tuning.HIGH_SPEED_SURFACE_DAMAGE)
 	_collision_invulnerability = maxf(_collision_invulnerability, 1.0)
 	_landing_grace = maxf(_landing_grace, 0.6)
 	if ship.hull <= 0.0:
 		_handle_wreck("고속 표면 충돌")
 		return true
-	hud.show_notice("표면 충돌 · 급감속 · 선체 -%d" % int(Tuning.HIGH_SPEED_SURFACE_DAMAGE))
 	return true
 
 
@@ -1053,9 +1086,22 @@ func _on_landing(index: int, result: Planet.LandingResult, approach: float) -> v
 	ship.control_enabled = false
 	GameState.fuel = ship.fuel
 	var damage := planet.landing_damage(approach)
+	# R12: 첫 착륙은 탐험에 익숙해지는 과정이다. 손상을 상한까지만 적용하고
+	# 파손(GAME_OVER)으로 이어지지 않게 한다. 두 번째 착륙부터는 기존 규칙 그대로다.
+	var damage_cause := DamageReportScript.LANDING_COLLISION if result == Planet.LandingResult.COLLISION else DamageReportScript.LANDING_ROUGH
+	if GameState.first_flight_assist():
+		# 첫 착륙은 손상을 받지 않는다. 대신 무엇이 달랐는지 다음 착륙을 위해 알려준다.
+		damage = 0.0
+		damage_cause = DamageReportScript.LANDING_FIRST
+		if result == Planet.LandingResult.GAME_OVER:
+			result = Planet.LandingResult.COLLISION
 	if damage > 0.0:
 		ship.hull = maxf(ship.hull - damage, 0.0)
 	GameState.hull = ship.hull
+	GameState.last_landing_cause = damage_cause
+	GameState.last_landing_damage = int(damage)
+	if damage > 0.0:
+		GameState.report_hull_damage(damage_cause, damage)
 	if result == Planet.LandingResult.GAME_OVER or ship.hull <= 0.0:
 		_handle_wreck("착륙 과속" if result == Planet.LandingResult.GAME_OVER else "착륙 충격")
 		return

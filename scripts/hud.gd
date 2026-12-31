@@ -2,6 +2,7 @@ extends Control
 
 const UIStyle = preload("res://scripts/ui_style.gd")
 const StoryStateScript = preload("res://scripts/story_state.gd")
+const DamageReportScript = preload("res://scripts/damage_report.gd")
 
 const BAR_WIDTH := 240.0
 const BAR_HEIGHT := 16.0
@@ -13,12 +14,24 @@ const STAT_PANEL_HEIGHT := 206.0
 var ship: Ship
 var planets: Array = []
 var scan_bodies: Array = []
+## R12 항로 안내. 선택한 대상 id가 비어 있으면 가장 가까운 착륙 가능 천체를 쓴다.
+var nav_target_id := ""
+var _nav_candidates: Array = []
+var _nav_refresh := 0.0
 var camera: Camera2D
 var show_navigation := true
 var star_warning := false
 var nebula_active := false
 var notice_text := ""
 var notice_time := 0.0
+## R12 피해 피드백. 최근 피해를 원인·량·회피 방법과 함께 잠시 보여준다.
+var hint_text := ""
+var hint_time := 0.0
+const HINT_TIME := 7.0
+var _damage_entry: Dictionary = {}
+var _damage_time := 0.0
+var _hull_flash := 0.0
+const DAMAGE_NOTICE_TIME := 5.0
 
 var _font: Font
 
@@ -32,6 +45,8 @@ func _ready() -> void:
 	])
 	system_font.allow_system_fallback = true
 	_font = system_font
+	if not GameState.hull_damaged.is_connected(_on_hull_damaged):
+		GameState.hull_damaged.connect(_on_hull_damaged)
 
 
 func bind(ship_ref: Ship, planets_ref: Array, camera_ref: Camera2D, bodies_ref: Array = []) -> void:
@@ -39,6 +54,33 @@ func bind(ship_ref: Ship, planets_ref: Array, camera_ref: Camera2D, bodies_ref: 
 	planets = planets_ref
 	camera = camera_ref
 	scan_bodies = bodies_ref if not bodies_ref.is_empty() else planets_ref
+	_nav_candidates.clear()
+	_nav_refresh = 0.0
+
+
+## R12: 안내 후보를 다시 만든다. 매 프레임 정렬하지 않도록 0.5초마다 갱신한다.
+func refresh_nav_candidates() -> Array:
+	_nav_candidates = NavGuide.candidates(scan_bodies if not scan_bodies.is_empty() else planets, ship.position)
+	return _nav_candidates
+
+
+func nav_candidates() -> Array:
+	return _nav_candidates
+
+
+## 지금 안내 중인 대상. 없으면 빈 사전.
+func current_nav_target() -> Dictionary:
+	if _nav_candidates.is_empty():
+		refresh_nav_candidates()
+	return NavGuide.resolve(_nav_candidates, nav_target_id)
+
+
+## T 키가 부르는 순환. 다음 대상 id를 돌려주고 HUD에 반영한다.
+func cycle_nav_target() -> String:
+	if _nav_candidates.is_empty():
+		refresh_nav_candidates()
+	nav_target_id = NavGuide.next_id(_nav_candidates, nav_target_id)
+	return nav_target_id
 
 
 func nearest_planet() -> Node2D:
@@ -91,14 +133,61 @@ func oxygen_seconds_text() -> String:
 	return "산소 · 남은 %d초" % oxygen_seconds_left()
 
 
+## R12: 짧은 한 줄 안내. 게임을 멈추지 않고 화면을 가리지 않는다.
+func show_hint(message: String) -> void:
+	if message.is_empty():
+		return
+	hint_text = message
+	hint_time = HINT_TIME
+	queue_redraw()
+
+
+func _draw_hint(w: float, h: float) -> void:
+	if hint_time <= 0.0 or hint_text.is_empty():
+		return
+	var alpha := clampf(hint_time, 0.0, 1.0)
+	var text := "안내 · " + hint_text
+	if GameState.touch_input_enabled():
+		UIStyle.draw_text(self, _font, Vector2(0, h - 126.0), text, HORIZONTAL_ALIGNMENT_CENTER, w, 15, _fade(UIStyle.MUTED_TEXT, alpha))
+	else:
+		UIStyle.draw_text(self, _font, Vector2(18, h - 26.0), text, HORIZONTAL_ALIGNMENT_LEFT, minf(w - 36.0, 620.0), 15, _fade(UIStyle.MUTED_TEXT, alpha))
+
+
 func show_notice(message: String) -> void:
 	notice_text = message
 	notice_time = Tuning.ZONE_NOTICE_DURATION
 
 
 func _process(delta: float) -> void:
+	hint_time = maxf(hint_time - delta, 0.0)
+	_nav_refresh = maxf(_nav_refresh - delta, 0.0)
+	if _nav_refresh <= 0.0 and ship != null:
+		_nav_refresh = 0.5
+		refresh_nav_candidates()
 	notice_time = maxf(notice_time - delta, 0.0)
+	_damage_time = maxf(_damage_time - delta, 0.0)
+	_hull_flash = maxf(_hull_flash - delta, 0.0)
 	queue_redraw()
+
+
+## R12: 같은 피해를 반복해서 받아도 마지막 한 건만 보여주고 시간을 되돌린다.
+func _on_hull_damaged(amount: int, cause_id: String) -> void:
+	notify_damage(cause_id, amount)
+
+
+## 피해(또는 보정으로 인한 무피해)를 한 블록으로 알린다. 실제 감소량은 호출부가 넘긴다.
+func notify_damage(cause_id: String, amount: int) -> void:
+	_damage_entry = {
+		"headline": DamageReportScript.headline(cause_id, amount),
+		"advice": DamageReportScript.advice(cause_id),
+	}
+	_damage_time = DAMAGE_NOTICE_TIME
+	_hull_flash = 0.8 if amount > 0 else 0.0
+	queue_redraw()
+
+
+func damage_feedback_text() -> String:
+	return String(_damage_entry.get("headline", ""))
 
 
 func _draw() -> void:
@@ -118,10 +207,13 @@ func _draw() -> void:
 			link_color = Color(1.0, 0.42, 0.40)
 	UIStyle.draw_text(self, _font, Vector2(16, 194), "지구 통신: " + GameState.story.earth_link_text(), HORIZONTAL_ALIGNMENT_LEFT, 240, 14, link_color)
 	var fuel_capacity: float = maxf(ship.fuel_capacity, 1.0)
-	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / fuel_capacity, int(ship.fuel), Color(0.35, 0.62, 0.88))
-	_draw_stat_bar(Vector2(16, 72), "선체", ship.hull / Ship.MAX_HULL, int(ship.hull), Color(0.42, 0.76, 0.55))
+	_draw_stat_bar(Vector2(16, 14), "연료", ship.fuel / fuel_capacity, int(ship.fuel), Color(0.35, 0.62, 0.88), int(fuel_capacity))
+	_draw_stat_bar(Vector2(16, 72), "선체", ship.hull / Ship.MAX_HULL, int(ship.hull), Color(0.42, 0.76, 0.55), int(Ship.MAX_HULL))
+	if _hull_flash > 0.0:
+		var flash_alpha := clampf(_hull_flash, 0.0, 1.0) * 0.9
+		draw_rect(Rect2(Vector2(14, 94), Vector2(BAR_WIDTH + 4, BAR_HEIGHT + 4)), Color(1.0, 0.48, 0.42, flash_alpha * 0.55), true)
 	var oxygen_color := Color(0.90, 0.30, 0.32) if oxygen_warning_active() else Color(0.35, 0.75, 0.88)
-	_draw_stat_bar(Vector2(16, 130), "산소", GameState.oxygen / Tuning.OXYGEN_MAX, int(GameState.oxygen), oxygen_color)
+	_draw_stat_bar(Vector2(16, 130), "산소", GameState.oxygen / Tuning.OXYGEN_MAX, int(GameState.oxygen), oxygen_color, int(Tuning.OXYGEN_MAX))
 	if oxygen_warning_active():
 		UIStyle.draw_text(self, _font, Vector2(BAR_WIDTH + 28, 154), oxygen_seconds_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1.0, 0.42, 0.40))
 	if star_warning:
@@ -131,15 +223,18 @@ func _draw() -> void:
 		var notice_rect := Rect2((w - 440.0) * 0.5, 64, 440, 40)
 		UIStyle.draw_panel(self, notice_rect, 14, Color(0.025, 0.045, 0.10, 0.90), Color(0.72, 0.82, 0.95, 0.30))
 		UIStyle.draw_text(self, _font, notice_rect.position + Vector2(0, 26), notice_text, HORIZONTAL_ALIGNMENT_CENTER, notice_rect.size.x, 18)
+	_draw_damage_feedback(w)
+	_draw_hint(w, h)
 	_draw_voyage_status(w)
 	if not show_navigation:
 		return
+	var target := current_nav_target()
+	_draw_nav_summary(w, target)
+	_draw_nav_bearing(w, h, target)
 	var nearest := nearest_planet()
 	if nearest == null:
 		return
 	var dist := nearest.position.distance_to(ship.position)
-	var nearest_text := "신호 약함 · %d m" % int(dist) if nebula_active else "%s · %d m" % [nearest.data.label_text(), int(dist)]
-	UIStyle.draw_text(self, _font, Vector2(w - 400, 34), nearest_text, HORIZONTAL_ALIGNMENT_RIGHT, 360, 19)
 	if nearest is Planet:
 		var landed_planet := nearest as Planet
 		var approach: float = landed_planet.approach_speed(ship.velocity, ship.position)
@@ -152,6 +247,20 @@ func _draw() -> void:
 	var dock_target := nearest_dockable()
 	if dock_target != null:
 		_draw_docking_prompt(w, h, dock_target)
+
+
+## R12: 피해의 원인·량·회피 방법을 한 블록으로 보여준다.
+## 원인을 모르는 피해가 생기지 않게 하는 것이 목적이다.
+func _draw_damage_feedback(w: float) -> void:
+	if _damage_time <= 0.0 or _damage_entry.is_empty():
+		return
+	var alpha := clampf(_damage_time, 0.0, 1.0)
+	var rect := Rect2((w - 470.0) * 0.5, 112.0, 470.0, 52.0)
+	UIStyle.draw_panel(self, rect, 14, Color(0.10, 0.03, 0.05, 0.88 * alpha), Color(1.0, 0.48, 0.42, 0.38 * alpha))
+	UIStyle.draw_text(self, _font, rect.position + Vector2(0, 22), String(_damage_entry.get("headline", "")), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 19, Color(1.0, 0.64, 0.58, alpha))
+	var advice := String(_damage_entry.get("advice", ""))
+	if not advice.is_empty():
+		UIStyle.draw_text(self, _font, rect.position + Vector2(0, 43), advice, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13, _fade(UIStyle.MUTED_TEXT, alpha))
 
 
 func _draw_voyage_status(w: float) -> void:
@@ -172,8 +281,10 @@ func _draw_voyage_status(w: float) -> void:
 	UIStyle.draw_text(self, _font, Vector2(x, 142.0), "항법 잡음 · %.2f" % noise, HORIZONTAL_ALIGNMENT_RIGHT, block_width, 15, noise_color)
 
 
-func _draw_stat_bar(pos: Vector2, title: String, ratio: float, value: int, color: Color) -> void:
-	UIStyle.draw_text(self, _font, pos + Vector2(0, 16), "%s: %d" % [title, value], HORIZONTAL_ALIGNMENT_LEFT, -1, 17)
+## R12: 현재값만 적으면 최대치를 알 수 없어 회복량 설명과 어긋난다. "현재 / 최대"로 적는다.
+func _draw_stat_bar(pos: Vector2, title: String, ratio: float, value: int, color: Color, maximum: int = 0) -> void:
+	var value_text := "%s: %d" % [title, value] if maximum <= 0 else "%s: %d / %d" % [title, value, maximum]
+	UIStyle.draw_text(self, _font, pos + Vector2(0, 16), value_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17)
 	var bar_pos := pos + Vector2(0, 24)
 	var bar_rect := Rect2(bar_pos, Vector2(BAR_WIDTH, BAR_HEIGHT))
 	UIStyle.draw_panel(self, bar_rect, 7, Color(0.12, 0.18, 0.28, 0.72), Color(0.72, 0.82, 0.95, 0.20))
@@ -236,6 +347,43 @@ func _fade(color: Color, alpha: float) -> Color:
 
 ## M8.2: 도킹 안내에 대상 이름·거리·현재 속도·필요 속도를 함께 보여
 ## "얼마나 줄여야 하는지"를 한눈에 알 수 있게 한다.
+## R12 항로 안내: 선택한 대상의 분류·이름·거리. 목적지를 지시하지 않고 사실만 적는다.
+func _draw_nav_summary(w: float, target: Dictionary) -> void:
+	if target.is_empty():
+		return
+	var distance := int(float(target["distance"]))
+	var text := "%s · %s · %d m" % [NavGuide.category_text(String(target["category"])), String(target["name"]), distance]
+	if nebula_active and String(target["category"]) == NavGuide.CATEGORY_LANDABLE:
+		text = "신호 약함 · %d m" % distance
+	UIStyle.draw_text(self, _font, Vector2(w - 400, 34), text, HORIZONTAL_ALIGNMENT_RIGHT, 360, 19)
+	if _nav_candidates.size() > 1:
+		UIStyle.draw_text(self, _font, Vector2(w - 400, 54), "T · 다음 대상", HORIZONTAL_ALIGNMENT_RIGHT, 360, 12, UIStyle.MUTED_TEXT)
+
+
+## R12: 화면 밖 대상은 가장자리 화살표로, 화면 안 대상은 그 자리에 링으로 표시한다.
+## 설정에서 끌 수 있고, 기본값은 켜짐이다.
+func _draw_nav_bearing(w: float, h: float, target: Dictionary) -> void:
+	if target.is_empty() or camera == null or not GameState.nav_guide_enabled:
+		return
+	var canvas := get_viewport().get_canvas_transform()
+	var ship_screen: Vector2 = canvas * ship.position
+	var target_screen: Vector2 = canvas * Vector2(target["position"])
+	var result := NavGuide.marker(ship_screen, target_screen, Vector2(w, h))
+	var landable := String(target["category"]) == NavGuide.CATEGORY_LANDABLE
+	var color := Color(0.55, 0.84, 1.0) if landable else Color(0.95, 0.78, 0.45)
+	if bool(result["onscreen"]):
+		var radius := clampf(float(target["radius"]) * camera.zoom.x * 1.6, 18.0, 160.0)
+		draw_arc(result["position"], radius, 0.0, TAU, 40, Color(color, 0.5), 2.0)
+		draw_arc(result["position"], radius + 6.0, -0.35, 0.35, 10, Color(color, 0.85), 2.0)
+		return
+	var marker_position: Vector2 = result["position"]
+	var arrow := NavGuide.arrow_points(marker_position, float(result["angle"]))
+	draw_colored_polygon(arrow, Color(color, 0.92))
+	draw_polyline(PackedVector2Array([arrow[0], arrow[1], arrow[2], arrow[0]]), Color(0.02, 0.04, 0.08, 0.85), 1.5)
+	var label_offset := -Vector2.from_angle(float(result["angle"])) * 30.0
+	UIStyle.draw_text(self, _font, marker_position + label_offset - Vector2(30, 8), "%d m" % int(float(target["distance"])), HORIZONTAL_ALIGNMENT_CENTER, 60, 12, Color(color, 0.9))
+
+
 func _draw_docking_prompt(w: float, h: float, target: Node2D) -> void:
 	var dist := ship.position.distance_to(target.position)
 	if dist > target.data.radius + Tuning.DOCKING_RANGE:

@@ -226,6 +226,11 @@ func refresh() -> void:
 		var requested := float(recipe["restore"])
 		var actual := minf(requested, maxf(maximum - current, 0.0))
 		var after := clampf(current + actual, 0.0, maximum)
+		# R12: 등급 장비는 "+1"이 아니라 실제로 바뀌는 수치를 적는다.
+		var effect_text := ""
+		if recipe.has("track"):
+			var track := String(recipe["track"])
+			effect_text = Equipment.delta_text(track, GameState.equipment.level(track), int(recipe.get("level", 0)))
 		var material_missing := resource_count < resource_amount
 		var gauge_full := current >= maximum - 0.001
 		var reason := GameState.crafting_unavailable_reason(i)
@@ -247,6 +252,9 @@ func refresh() -> void:
 			"gauge_full": gauge_full,
 			"available": reason.is_empty(),
 			"reason": reason,
+			"effect_text": effect_text,
+			"source_hint": ResourceCatalogScript.source_hint(resource_id),
+			"gauge_prefix": "등급 " if recipe.has("track") else "",
 			"shortcut": _rows[i].shortcut_number,
 			"shortcut_label": shortcut_label_for(i),
 		})

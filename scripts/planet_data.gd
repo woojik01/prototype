@@ -28,6 +28,8 @@ const SURFACE_RADIUS_SPACE_MIN := 58.0
 const SURFACE_RADIUS_SPACE_MAX := 112.0
 const LANDMARK_COUNT_MIN := 6
 const LANDMARK_COUNT_MAX := 10
+## R12: 얼음 행성 고유 발견. 얼음 아래에서 새어 나오는 빛과 미확인 신호.
+const ICE_SIGNAL_KIND := "underice_signal"
 
 const KIND_DEFS := {
 	Kind.ICE: {
@@ -149,6 +151,8 @@ var guaranteed := false
 var height_samples := PackedFloat32Array()
 var features: Array = []
 var landmarks: Array = []
+## R12: 우주 화면에서 신호 위치만 알기 위한 저비용 준비가 끝났는지(높이·질감·노드는 만들지 않는다).
+var _signal_preview_ready := false
 var textures: Array = []
 var surface_patches: Array = []
 var surface_specks: Array = []
@@ -221,6 +225,7 @@ func ensure_surface() -> void:
 	_generate_biomes()
 	if landmarks.is_empty():
 		_generate_landmarks()
+	_ensure_ice_signal()
 	_generate_height_samples()
 	_generate_features()
 	_generate_textures()
@@ -430,6 +435,7 @@ func node_resource(node_index: int) -> String:
 
 
 func _generate_biomes() -> void:
+	biomes.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain_seed * 17 + 3
 	var available: Array = Biome.biome_ids_for_kind(kind).duplicate()
@@ -476,6 +482,47 @@ func _generate_landmarks() -> void:
 			"kind": landmark_id,
 			"size": rng.randf_range(0.85, 1.35),
 		})
+
+
+## R12: 얼음 행성의 "얼음 아래의 신호"를 보장한다.
+## 이미 있는 랜드마크 하나의 종류만 바꾸므로 개수·간격·결정성은 그대로다.
+func _ensure_ice_signal() -> void:
+	if kind != Kind.ICE or landmarks.is_empty():
+		return
+	for landmark in landmarks:
+		if String(landmark["kind"]) == ICE_SIGNAL_KIND:
+			return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain_seed * 71 + 13
+	landmarks[rng.randi_range(0, landmarks.size() - 1)]["kind"] = ICE_SIGNAL_KIND
+
+
+## R12: 우주 화면에서 신호 위치를 그리기 위한 저비용 준비.
+## 표면 높이 샘플(256개)·질감·노드는 만들지 않는다.
+func ensure_ice_signal_preview() -> void:
+	if kind != Kind.ICE or _signal_preview_ready:
+		return
+	_signal_preview_ready = true
+	if biomes.is_empty():
+		_generate_biomes()
+	if landmarks.is_empty():
+		_generate_landmarks()
+	_ensure_ice_signal()
+
+
+## 얼음 신호의 각도. 얼음 행성이 아니면 -1.
+func ice_signal_angle() -> float:
+	if kind != Kind.ICE:
+		return -1.0
+	ensure_ice_signal_preview()
+	for landmark in landmarks:
+		if String(landmark["kind"]) == ICE_SIGNAL_KIND:
+			return float(landmark["angle"])
+	return -1.0
+
+
+func has_ice_signal() -> bool:
+	return ice_signal_angle() >= 0.0
 
 
 func _generate_nodes() -> void:
@@ -560,6 +607,9 @@ func _apply_landmark_profiles() -> void:
 				_add_crater_profile(angle, 0.04 * landmark_size, 0.13)
 			"anomaly":
 				_add_bump(angle, 0.09 * landmark_size, 0.10)
+			"underice_signal":
+				# 얼음 아래 균열: 지표가 살짝 꺼지고 가장자리가 벌어진다.
+				_add_crater_profile(angle, 0.05 * landmark_size, 0.06)
 
 
 func _add_cliff(angle: float, amount: float, width: float) -> void:
