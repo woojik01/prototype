@@ -1333,6 +1333,7 @@ func _setup_input_actions() -> void:
 	_add_key_action("craft", [KEY_C])
 	_add_key_action("toggle_drive", [KEY_Q])
 	_add_key_action("nav_target", [KEY_T])
+	_add_key_action("sprint", [KEY_SHIFT])
 
 
 func _add_key_action(action: StringName, keys: Array) -> void:

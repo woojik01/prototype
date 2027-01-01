@@ -28,7 +28,7 @@ const TEXTS := {
 	FLIGHT_CONTROLS: "WASD·조이스틱 추진 · Space 브레이크",
 	BRAKE: "접근이 빠릅니다 · Space 브레이크",
 	NAV_CYCLE: "T · 안내 대상을 바꿉니다",
-	LANDING_CONTROLS: "A/D 이동 · Space 점프 · E 이륙",
+	LANDING_CONTROLS: "A/D · Shift 대시 · Space 점프 · E 이륙",
 	MINING: "F · 누르고 있는 동안 채굴",
 	CRAFTING: "C · 제작 패널 (우주선 곁에서)",
 }

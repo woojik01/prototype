@@ -21,6 +21,8 @@ var height := 0.0
 var radial_velocity := 0.0
 var gravity := Tuning.BASE_GRAVITY
 var walk_speed := Tuning.WALK_SPEED
+## R13 대시: 입력이 누르고 있는 동안에만 곱해진다. 기본 보행 속도 계약은 그대로다.
+var sprint_scale := 1.0
 var jump_speed := Tuning.JUMP_SPEED
 var move_axis := 0.0
 var jump_requested := false
@@ -47,12 +49,18 @@ func set_polar_state(angle: float) -> void:
 	move_axis = 0.0
 	jump_requested = false
 	velocity = Vector2.ZERO
+	sprint_scale = 1.0
 	mining_pose = false
 	drill_target = Vector2.ZERO
 	_walk_phase = 0.0
 	_air_time = 0.0
 	_update_transform()
 	queue_redraw()
+
+
+## 지금 적용되는 표면 이동 속도. 대시가 켜지면 기본 보행 속도의 배수가 된다.
+func current_speed() -> float:
+	return walk_speed * maxf(sprint_scale, 1.0)
 
 
 func request_jump() -> void:
@@ -93,7 +101,7 @@ func _physics_process(delta: float) -> void:
 		_drill_phase += delta * 48.0
 	var previous_theta := theta
 	if absf(move_axis) > 0.001:
-		theta = fposmod(theta + move_axis * walk_speed / maxf(surface_radius, 1.0) * delta, TAU)
+		theta = fposmod(theta + move_axis * current_speed() / maxf(surface_radius, 1.0) * delta, TAU)
 		_facing = -1 if move_axis < 0.0 else 1
 	if jump_requested:
 		jump_requested = false
@@ -119,7 +127,7 @@ func _physics_process(delta: float) -> void:
 	elif on_floor and absf(move_axis) <= 0.001:
 		_walk_phase = 0.0
 	var direction := Vector2.from_angle(theta)
-	velocity = Vector2.from_angle(theta + PI * 0.5) * move_axis * walk_speed + direction * radial_velocity
+	velocity = Vector2.from_angle(theta + PI * 0.5) * move_axis * current_speed() + direction * radial_velocity
 	_update_transform()
 	queue_redraw()
 
