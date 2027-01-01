@@ -316,7 +316,10 @@ func _draw_near_miss_feedback(w: float) -> void:
 	if near_miss_time <= 0.0 or near_miss_text.is_empty():
 		return
 	var alpha := clampf(near_miss_time / NEAR_MISS_FEEDBACK_TIME, 0.0, 1.0)
-	var rect := Rect2((w - 420.0) * 0.5, 176.0, 420.0, 58.0)
+	# 우측 항해 계기(최대 y=194)와 겹치지 않게 그 아래에 배치하고,
+	# 좁은 모바일 화면에서는 좌우 여백 16px만 남긴다.
+	var panel_width := minf(420.0, maxf(w - 32.0, 1.0))
+	var rect := Rect2((w - panel_width) * 0.5, 214.0, panel_width, 58.0)
 	UIStyle.draw_panel(self, rect, 14, Color(0.02, 0.10, 0.16, 0.90 * alpha), Color(0.40, 0.88, 1.0, 0.72 * alpha))
 	UIStyle.draw_text(self, _font, rect.position + Vector2(0, 25), near_miss_text, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 23, Color(0.70, 0.94, 1.0, alpha))
 	UIStyle.draw_text(self, _font, rect.position + Vector2(0, 47), near_miss_subtext, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 14, Color(0.72, 0.86, 0.96, alpha))

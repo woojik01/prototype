@@ -39,6 +39,10 @@ func state_count() -> int:
 	return _states.size()
 
 
+func has_state(body_id: String) -> bool:
+	return _states.has(body_id)
+
+
 ## 기존 충돌 응답이 판정한 접촉을 알려 체인과 해당 통과 상태를 닫는다.
 func register_collision(body_id: String) -> bool:
 	var had_chain := chain > 0
@@ -95,6 +99,12 @@ func update(delta: float, ship_from: Vector2, ship_to: Vector2, ship_velocity: V
 		var hit_radius := maxf(float(sample.get("hit_radius", 0.0)), 0.01)
 		var relative_from := ship_from - body_from
 		var relative_to := ship_to - body_to
+		# 추적 중이 아닌 천체는 선분이 충돌 반경+Near-Miss gap 밖이면
+		# swept Dictionary와 record를 만들지 않는다. 추적 중인 천체는 이탈·재무장
+		# 상태까지 진행해야 하므로 원거리라도 검사에서 제외하지 않는다.
+		var broad_radius := hit_radius + Tuning.NEAR_MISS_GAP
+		if not _states.has(body_id) and segment_distance_squared(relative_from, relative_to, Vector2.ZERO) > broad_radius * broad_radius:
+			continue
 		var swept: Dictionary = segment_hits_circle(relative_from, relative_to, Vector2.ZERO, hit_radius)
 		var start_distance := relative_from.length()
 		var end_distance := relative_to.length()
@@ -262,6 +272,16 @@ func update(delta: float, ship_from: Vector2, ship_to: Vector2, ship_velocity: V
 		"chain_broken": false,
 		"best_chain": best_chain,
 	}
+
+
+## 광역 단계에서만 쓰는 할당 없는 선분-원 중심 거리 계산.
+static func segment_distance_squared(from: Vector2, to: Vector2, center: Vector2) -> float:
+	var segment := to - from
+	var length_squared := segment.length_squared()
+	if length_squared <= 0.0001:
+		return from.distance_squared_to(center)
+	var closest_t := clampf((center - from).dot(segment) / length_squared, 0.0, 1.0)
+	return (from + segment * closest_t).distance_squared_to(center)
 
 
 ## 이전→현재 선분과 원의 최소 거리. t는 선분 위의 최근접 지점이다.

@@ -26,6 +26,7 @@ func _run() -> void:
 	_test_reward_and_save()
 	_test_audio_waveform()
 	await _test_scene_relative_sweep()
+	await _test_scene_near_miss_integration()
 	_gs.reset_progress()
 	if _failures.is_empty():
 		print("Near-Miss navigation tests passed")
@@ -147,7 +148,8 @@ func _test_sweep_contact_and_atomic_reward() -> void:
 
 	var far_system = NearMissSystemScript.new()
 	far_system.update(0.1, Vector2(1000.0, 1000.0), Vector2(1100.0, 1000.0), Vector2(1000.0, 0.0), [_body("far")])
-	_check(far_system.state_count() == 0, "멀리 있는 천체는 매 프레임 판정 상태를 할당하지 않는다")
+	_check(far_system.state_count() == 0 and not far_system.has_state("far"), "멀리 있는 천체는 광역 단계에서 제외하고 판정 상태도 할당하지 않는다")
+	_check(NearMissSystemScript.segment_distance_squared(Vector2(-1000.0, 40.0), Vector2(1000.0, 40.0), Vector2.ZERO) == 1600.0, "광역 거리도 프레임 사이를 관통하는 선분의 최소 거리를 사용한다")
 
 
 func _test_reward_and_save() -> void:
@@ -199,18 +201,21 @@ func _test_scene_relative_sweep() -> void:
 	scene.set_process(false)
 	scene.set_physics_process(false)
 	var asteroid = null
+	var star = null
 	for node in scene._body_nodes:
 		if String(node.data.id) == "starting_asteroid_0":
 			asteroid = node
-			break
+		elif String(node.data.id) == "starting_star":
+			star = node
 	_check(asteroid != null, "씬 상대 swept 테스트용 소행성이 있다")
+	_check(star != null, "항성 진입 법선 테스트용 시작 항성이 있다")
 	if asteroid != null:
 		# 다른 천체의 응답이 결과를 가리지 않도록 대상 하나만 남긴다.
 		scene._body_nodes = [asteroid]
 		scene._planets = []
 		var minimum: float = asteroid.data.radius + ShipScript.SHIP_RADIUS
-		var previous := asteroid.position + Vector2(-1000.0, 0.0)
-		var intended := asteroid.position + Vector2(1000.0, 0.0)
+		var previous: Vector2 = asteroid.position + Vector2(-1000.0, 0.0)
+		var intended: Vector2 = asteroid.position + Vector2(1000.0, 0.0)
 		scene.ship.reset(previous)
 		scene.ship.velocity = Vector2(20000.0, 0.0)
 		scene.ship.position = intended
@@ -218,7 +223,19 @@ func _test_scene_relative_sweep() -> void:
 		scene._motion_previous_body_positions = {String(asteroid.data.id): asteroid.position}
 		scene._check_obstacle_collisions(previous)
 		_check(scene.ship.hull < ShipScript.MAX_HULL, "실제 우주 씬에서도 고속 관통 충돌이 응답한다")
-		_check(scene.ship.position.distance_to(asteroid.position) <= minimum + Tuning.COLLISION_SKIN + 0.1, "충돌 응답이 관통한 우주선을 표면 밖으로 되돌린다")
+		var resolved_distance: float = scene.ship.position.distance_to(asteroid.position)
+		_check(resolved_distance >= minimum and resolved_distance <= minimum + Tuning.COLLISION_SKIN + 0.1, "충돌 응답이 관통한 우주선을 표면 밖으로 되돌린다")
+
+		# 반대쪽 '내부'에서 끝나도 출구 법선이 아니라 진입 법선으로 되돌려야 한다.
+		var inside_intended: Vector2 = asteroid.position + Vector2(minimum * 0.5, 0.0)
+		scene.ship.reset(previous)
+		scene.ship.velocity = Vector2(20000.0, 0.0)
+		scene.ship.position = inside_intended
+		scene._motion_collision_observed = false
+		scene._motion_previous_body_positions = {String(asteroid.data.id): asteroid.position}
+		scene._check_obstacle_collisions(previous)
+		_check(scene.ship.position.x < asteroid.position.x, "반대쪽 내부에서 끝난 고속 충돌도 진입 방향으로 되돌린다")
+
 		# 같은 헬퍼에 이동 천체의 이전 위치를 넣으면 상대 충돌이 보인다.
 		var moving_previous := Vector2(0.0, -100.0)
 		var moving_current := Vector2(0.0, 100.0)
@@ -227,6 +244,78 @@ func _test_scene_relative_sweep() -> void:
 		scene._motion_previous_body_positions = {String(asteroid.data.id): moving_previous}
 		var swept: Dictionary = scene._sweep_body_circle(String(asteroid.data.id), moving_current, Vector2(-200.0, 0.0), minimum)
 		_check(bool(swept["hit"]), "씬 헬퍼도 이동 천체의 상대 충돌을 검출한다")
-		scene._motion_active = false
+	if star != null:
+		var star_minimum: float = star.data.radius + ShipScript.SHIP_RADIUS + 8.0
+		var star_previous: Vector2 = star.position + Vector2(-1000.0, 0.0)
+		var star_inside: Vector2 = star.position + Vector2(star_minimum * 0.5, 0.0)
+		scene.ship.reset(star_previous)
+		scene.ship.velocity = Vector2(20000.0, 0.0)
+		scene.ship.position = star_inside
+		scene._motion_active = true
+		scene._motion_previous_body_positions = {String(star.data.id): star.position}
+		scene._constrain_star_body(star.data, star.position, star_previous)
+		_check(scene.ship.position.x < star.position.x, "항성도 반대쪽 내부에서 끝난 충돌을 진입 방향으로 되돌린다")
+	scene._motion_active = false
+	scene._motion_collision_observed = false
+	scene._motion_previous_body_positions.clear()
+	scene.queue_free()
+	await process_frame
+
+
+func _test_scene_near_miss_integration() -> void:
+	_gs.generate_procedural_universe(4242)
+	_gs.reset_progress()
+	var scene = load("res://scenes/space_scene.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	scene.set_process(false)
+	scene.set_physics_process(false)
+	var asteroid = null
+	for node in scene._body_nodes:
+		if String(node.data.id) == "starting_asteroid_0":
+			asteroid = node
+			break
+	_check(asteroid != null, "Near-Miss 씬 통합 테스트용 소행성이 있다")
+	if asteroid != null:
+		scene._body_nodes = [asteroid]
+		scene._planets = []
+		var body_id := String(asteroid.data.id)
+		var previous: Vector2 = asteroid.position + Vector2(-200.0, 40.0)
+		var intended: Vector2 = asteroid.position + Vector2(200.0, 40.0)
+		scene.ship.reset(previous)
+		scene.ship.velocity = Vector2(4000.0, 0.0)
+		scene.ship.position = intended
+		scene._motion_active = true
+		scene._motion_collision_observed = false
+		scene._motion_previous_body_positions = {body_id: asteroid.position}
+		scene._update_near_miss(previous, intended, Vector2(4000.0, 0.0), 0.1, false)
+		_check(_gs.near_miss_count == 1 and scene._near_miss.get_chain() == 1, "실제 우주 씬의 근접 통과가 보상과 chain에 연결된다")
+		_check(scene.hud.near_miss_time > 0.0 and scene.hud.near_miss_chain == 1, "실제 HUD에 Near-Miss 성공과 항해 흐름이 표시된다")
+
+		scene._update_near_miss(previous, intended, Vector2(4000.0, 0.0), 0.1, false)
+		_check(_gs.near_miss_count == 1, "같은 씬 통과를 재생해도 보상이 중복되지 않는다")
+		# 추적 상태는 원거리 광역 단계에서도 살아 있어 두 번의 먼 관찰 후 재무장한다.
+		var far_first: Vector2 = asteroid.position + Vector2(400.0, 40.0)
+		var far_second: Vector2 = asteroid.position + Vector2(600.0, 40.0)
+		scene._update_near_miss(intended, far_first, Vector2(2000.0, 0.0), 0.1, false)
+		scene._update_near_miss(far_first, far_second, Vector2(2000.0, 0.0), 0.1, false)
+		scene._update_near_miss(previous, intended, Vector2(4000.0, 0.0), 0.1, false)
+		_check(_gs.near_miss_count == 2 and scene._near_miss.get_chain() == 2, "씬에서도 충분한 이탈 후 새 통과와 연속 chain이 다시 판정된다")
+
+		# 실제 충돌 응답이 끝난 프레임을 통합 경로에 전달하면 보상이 커밋되지 않는다.
+		var hit_previous: Vector2 = asteroid.position + Vector2(-200.0, 0.0)
+		var hit_intended: Vector2 = asteroid.position + Vector2(200.0, 0.0)
+		scene.ship.reset(hit_previous)
+		scene.ship.velocity = Vector2(4000.0, 0.0)
+		scene.ship.position = hit_intended
+		scene._motion_collision_observed = false
+		scene._motion_previous_body_positions = {body_id: asteroid.position}
+		scene._check_obstacle_collisions(hit_previous)
+		scene._update_near_miss(hit_previous, hit_intended, Vector2(4000.0, 0.0), 0.1, scene._motion_collision_observed)
+		_check(_gs.near_miss_count == 2 and scene._near_miss.get_chain() == 0, "실제 씬 충돌은 Near-Miss 보상을 남기지 않고 chain을 닫는다")
+		_check(scene.hud.near_miss_chain == 0, "충돌 후 HUD의 항해 흐름도 닫힌다")
+	scene._motion_active = false
+	scene._motion_collision_observed = false
+	scene._motion_previous_body_positions.clear()
 	scene.queue_free()
 	await process_frame

@@ -658,10 +658,17 @@ func _update_near_miss(previous: Vector2, intended: Vector2, intended_velocity: 
 			var hit_radius := float(body.radius) + Ship.SHIP_RADIUS
 			if body.body_type == "star":
 				hit_radius += 8.0
+			var body_id := String(body.id)
+			var body_from: Vector2 = _motion_previous_body_positions.get(body_id, node.position)
+			var broad_radius := hit_radius + Tuning.NEAR_MISS_GAP
+			# 활성 천체가 많아도 원거리에는 샘플 Dictionary를 할당하지 않는다.
+			# 상태가 있는 천체는 이탈 확인과 재무장을 위해 계속 전달한다.
+			if not _near_miss.has_state(body_id) and NearMissSystemScript.segment_distance_squared(previous - body_from, intended - node.position, Vector2.ZERO) > broad_radius * broad_radius:
+				continue
 			samples.append({
-				"id": String(body.id),
+				"id": body_id,
 				"position": node.position,
-				"previous_position": _motion_previous_body_positions.get(String(body.id), node.position),
+				"previous_position": body_from,
 				"hit_radius": hit_radius,
 				"velocity": body.velocity,
 				"display_name": body.display_name,
@@ -851,13 +858,15 @@ func _constrain_star_body(body: PlanetData, star_position: Vector2, previous: Ve
 	var end_distance := float(swept["end_distance"])
 	if float(swept.get("contact_t", swept["t"])) <= 0.001 and prev_distance >= minimum - 0.01 and end_distance >= minimum - 0.01:
 		return
-	var normal := offset.normalized()
-	if distance > minimum:
-		var contact_normal := Vector2(swept.get("contact_normal", Vector2.ZERO))
-		if contact_normal.length_squared() > 0.0001:
-			normal = contact_normal.normalized()
-	if distance <= 0.001:
-		normal = -ship.velocity.normalized() if ship.velocity.length_squared() > 0.0001 else Vector2.RIGHT
+	var normal := offset.normalized() if distance > 0.001 else Vector2.RIGHT
+	# 진입 법선은 현재 위치가 원 안쪽인지 바깥쪽인지와 무관하게 보존한다.
+	# 반대쪽 내부에서 끝난 고속 이동을 현재 offset 법선으로 밀어내면 오히려
+	# 항성을 관통시킨 채 반대편 표면에 놓는 결과가 되기 때문이다.
+	var contact_normal := Vector2(swept.get("contact_normal", Vector2.ZERO))
+	if contact_normal.length_squared() > 0.0001:
+		normal = contact_normal.normalized()
+	elif distance <= 0.001 or distance > minimum:
+		normal = -ship.velocity.normalized() if ship.velocity.length_squared() > 0.0001 else normal
 	_register_near_miss_collision(String(body.id))
 	# 고속에서도 관통하지 않도록 접촉 지점 바깥(스킨 포함)으로 밀어낸다.
 	ship.position = star_position + normal * (minimum + Tuning.STAR_COLLISION_SKIN)
@@ -900,15 +909,13 @@ func _check_obstacle_collisions(previous: Vector2 = Vector2.INF) -> void:
 		if float(swept.get("contact_t", swept["t"])) <= 0.001 and prev_distance >= minimum - 0.01 and end_distance >= minimum - 0.01:
 			continue
 		var normal: Vector2 = offset.normalized() if distance > 0.001 else Vector2.RIGHT
-		if distance > minimum:
-			# 관통했다면 최소 거리점이 아니라 실제 원 진입점의 법선으로 되돌린다.
-			# 정중앙 관통처럼 법선이 퇴화하면 온 방향의 반대로 튕겨낸다.
-			var point_normal := Vector2(swept.get("contact_normal", Vector2.ZERO))
-			if point_normal.length_squared() > 0.0001:
-				normal = point_normal.normalized()
-			elif ship.velocity.length_squared() > 0.0001:
-				normal = -ship.velocity.normalized()
-		elif distance <= 0.001 and ship.velocity.length_squared() > 0.0001:
+		# 최소 거리점이 아니라 실제 원 진입점의 법선으로 되돌린다. 현재 위치가
+		# 반대쪽 내부에 있어도 같은 규칙을 적용해 고속 관통을 출구로 밀어내지 않는다.
+		# 정중앙 관통처럼 법선이 퇴화하면 온 방향의 반대로 튕겨낸다.
+		var point_normal := Vector2(swept.get("contact_normal", Vector2.ZERO))
+		if point_normal.length_squared() > 0.0001:
+			normal = point_normal.normalized()
+		elif (distance <= 0.001 or distance > minimum) and ship.velocity.length_squared() > 0.0001:
 			normal = -ship.velocity.normalized()
 		_register_near_miss_collision(String(body_data.id))
 		# 스킨만큼 바깥에 놓아 다음 프레임의 swept가 "떠나는 중"으로 판정되게 한다.
