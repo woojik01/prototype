@@ -95,6 +95,11 @@ var high_speed_seconds := 0.0
 var high_speed_entries := 0
 var nav_gates_cleared := 0
 var nav_gates_missed := 0
+## Near-Miss 누적 기록과 일시적 탐사 스캔 보상. 활성 chain은 우주 씬이 소유한다.
+var near_miss_count := 0
+var near_miss_best_chain := 0
+var near_miss_scan_boost := 0.0
+var near_miss_scan_bonus := 0.0
 var rescue_count := 0
 var run_elapsed := 0.0
 ## R7 설정. 값 자체는 GameSettings 파일이 보관하고, 여기에는 적용된 결과만 둔다.
@@ -139,6 +144,22 @@ var ending_seen := false
 const DISCOVERY_SYSTEM_RADIUS := 4500.0
 const DISCOVERY_PLANET_RADIUS := 1400.0
 const DISCOVERY_CHECK_INTERVAL := 0.25
+## 위험한 항로를 통과한 지역마다 하나씩만 남기는 짧은 탐사 단서.
+## 기존 랜드마크 카테고리를 재사용해 저장 스키마와 일지 화면을 바꾸지 않는다.
+const NEAR_MISS_CLUES := {
+	"home": "항해 기록 · 가까운 궤적에서 스캐너의 위상이 잠깐 정렬된다",
+	"outer": "항해 기록 · 잔해의 궤적이 같은 방향을 가리킨다",
+	"fringe": "항해 기록 · 성운 밖에서 들리던 신호가 여기서 더 선명하다",
+	"abyss": "항해 기록 · 항법 잡음 속에 규칙적인 간격이 있다",
+	"edge": "항해 기록 · 경계 너머의 좌표가 응답한다",
+}
+const NEAR_MISS_ZONE_NAMES := {
+	"home": "정착권",
+	"outer": "외곽",
+	"fringe": "성운 경계",
+	"abyss": "심우주",
+	"edge": "우주 끝",
+}
 const AUTOSAVE_INTERVAL := 30.0
 const AUTOSAVE_DEBOUNCE := 2.0
 var _autosave_pending := 0.0
@@ -189,7 +210,70 @@ func _sync_procedural_bodies() -> void:
 	ship_start = procedural.ship_start
 
 
-func update_exploration(player_position: Vector2, direction: Vector2, delta: float) -> Dictionary:
+## 공전과 스트리밍의 시간 진행을 분리한다. 충돌 판정이 같은 프레임의
+## 이전/현재 천체 위치를 모두 볼 수 있도록 우주 씬이 먼저 호출한다.
+func advance_orbit(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	orbit_time += delta * maxf(orbit_rate, 0.0)
+	procedural.set_orbit_time(orbit_time)
+
+
+## Near-Miss 보상은 자원 대신 일시적인 발견 거리 강화와 지역 탐사 기록이다.
+func on_near_miss(event: Dictionary) -> Dictionary:
+	near_miss_count += 1
+	var chain_value := maxi(int(event.get("chain", 1)), 1)
+	near_miss_best_chain = maxi(near_miss_best_chain, chain_value)
+	var duration := Tuning.NEAR_MISS_SCAN_BOOST_DURATION + minf(float(chain_value - 1) * Tuning.NEAR_MISS_SCAN_CHAIN_DURATION, Tuning.NEAR_MISS_SCAN_CHAIN_DURATION_MAX)
+	var bonus := minf(Tuning.NEAR_MISS_SCAN_BOOST_SCALE + float(chain_value - 1) * Tuning.NEAR_MISS_SCAN_CHAIN_SCALE, Tuning.NEAR_MISS_SCAN_BOOST_SCALE_MAX)
+	near_miss_scan_boost = maxf(near_miss_scan_boost, duration)
+	near_miss_scan_bonus = maxf(near_miss_scan_bonus, bonus)
+	var position: Vector2 = event.get("position", player_position)
+	var distance := float(event.get("distance", position.length()))
+	var zone := String(event.get("zone", ""))
+	if not NEAR_MISS_CLUES.has(zone):
+		zone = CosmicField.zone_of(distance)
+	var clue := ""
+	var key := "near_miss:" + zone
+	var zone_name := String(NEAR_MISS_ZONE_NAMES.get(zone, zone))
+	var label := "근접 항해 · " + zone_name
+	if discovery.record(DiscoveryLogScript.CATEGORY_LANDMARK, key, label, String(NEAR_MISS_CLUES.get(zone, "")), zone, distance):
+		clue = String(NEAR_MISS_CLUES.get(zone, ""))
+		discovery_logged.emit(DiscoveryLogScript.CATEGORY_LANDMARK, label)
+	telemetry_event("near_miss", {
+		"body_id": String(event.get("body_id", "")),
+		"body_type": String(event.get("body_type", "")),
+		"gap": snappedf(float(event.get("gap", 0.0)), 0.1),
+		"speed": snappedf(float(event.get("speed", 0.0)), 0.1),
+		"chain": chain_value,
+		"zone": zone,
+	})
+	stats_changed.emit()
+	core_loop_changed.emit()
+	return {"clue": clue, "zone": zone, "label": label, "scan_bonus": near_miss_scan_bonus, "scan_boost": near_miss_scan_boost}
+
+
+func tick_near_miss_scan(delta: float) -> void:
+	if near_miss_scan_boost <= 0.0:
+		return
+	near_miss_scan_boost = maxf(near_miss_scan_boost - maxf(delta, 0.0), 0.0)
+	if near_miss_scan_boost <= 0.0:
+		near_miss_scan_bonus = 0.0
+		stats_changed.emit()
+
+
+func near_miss_scan_scale() -> float:
+	return 1.0 + near_miss_scan_bonus if near_miss_scan_boost > 0.0 else 1.0
+
+
+func clear_near_miss_transient() -> void:
+	near_miss_scan_boost = 0.0
+	near_miss_scan_bonus = 0.0
+
+
+func update_exploration(player_position: Vector2, direction: Vector2, delta: float, advance_orbit_clock: bool = true) -> Dictionary:
+	# 스캔 boost는 탐험 업데이트의 단일 소유자에서만 감소한다.
+	tick_near_miss_scan(delta)
 	var needs := {
 		"oxygen": oxygen,
 		"fuel": fuel,
@@ -203,8 +287,13 @@ func update_exploration(player_position: Vector2, direction: Vector2, delta: flo
 	}
 	var result: Dictionary = procedural.update_exploration(player_position, direction, delta, needs)
 	# R11: 공전 시각을 진행시킨 뒤 위치를 다시 계산한다. 노드는 다시 만들지 않는다.
-	if delta > 0.0:
-		orbit_time += delta * maxf(orbit_rate, 0.0)
+	# 우주 씬은 충돌 전 상대 이동 선분을 만들기 위해 advance_orbit_clock=false로 호출한다.
+	if advance_orbit_clock:
+		advance_orbit(delta)
+	elif bool(result.get("changed", false)):
+		# 스트리밍이 새 청크·항성계를 만든 경우에도 현재 공전 시각을 적용한다.
+		# 그렇지 않으면 새 천체가 한 프레임 동안 초기 위상에 있다가 다음 프레임에
+		# 긴 swept 선분으로 튀어 보여 충돌 판정이 불공정해진다.
 		procedural.set_orbit_time(orbit_time)
 	_sync_procedural_bodies()
 	_observe_discoveries(player_position, delta)
@@ -420,6 +509,8 @@ func run_summary() -> Dictionary:
 		"high_speed_entries": high_speed_entries,
 		"nav_gates_cleared": nav_gates_cleared,
 		"nav_gates_missed": nav_gates_missed,
+		"near_misses": near_miss_count,
+		"near_miss_best_chain": near_miss_best_chain,
 		"rescues": rescue_count,
 		"resources": resource_counts.duplicate(),
 	}
@@ -429,10 +520,13 @@ func run_summary_text() -> String:
 	var summary := run_summary()
 	var seconds := float(summary["elapsed"])
 	var time_text := "%d:%02d" % [int(seconds / 60.0), int(seconds) % 60]
-	return "플레이 %s · 착륙 %d · 채굴 %d · 제작 %d · 고속 항해 %.0f초 · 지구 거리 %d m" % [
+	var base := "플레이 %s · 착륙 %d · 채굴 %d · 제작 %d · 고속 항해 %.0f초 · 지구 거리 %d m" % [
 		time_text, int(summary["landings"]), int(summary["mined"]), int(summary["crafts"]),
 		float(summary["high_speed_seconds"]), int(max_distance_from_earth),
 	]
+	if int(summary["near_misses"]) > 0:
+		base += " · Near-Miss %d(최고 %d)" % [int(summary["near_misses"]), int(summary["near_miss_best_chain"])]
+	return base
 
 
 func _current_planet_id() -> String:
@@ -492,6 +586,10 @@ func reset_progress() -> void:
 	high_speed_entries = 0
 	nav_gates_cleared = 0
 	nav_gates_missed = 0
+	near_miss_count = 0
+	near_miss_best_chain = 0
+	near_miss_scan_boost = 0.0
+	near_miss_scan_bonus = 0.0
 	rescue_count = 0
 	run_elapsed = 0.0
 	_milestones.clear()
@@ -823,7 +921,7 @@ func required_drill_grade(resource_id: String) -> int:
 
 ## 스캐너 등급에 따른 발견 판정 거리 배율. 기준 거리는 DISCOVERY_SYSTEM_RADIUS/PLANET_RADIUS.
 func discovery_reach_scale() -> float:
-	return equipment.discovery_reach_scale()
+	return equipment.discovery_reach_scale() * near_miss_scan_scale()
 
 
 func equipment_summary_text() -> String:
@@ -1022,6 +1120,8 @@ func snapshot() -> Dictionary:
 			"landing_count": landing_count,
 			"mining_count": mining_count,
 			"craft_count": craft_count,
+			"near_miss_count": near_miss_count,
+			"near_miss_best_chain": near_miss_best_chain,
 			"equipment": equipment.to_dict(),
 		},
 		"bodies": {"claimed": claimed, "nodes": nodes},
@@ -1054,6 +1154,9 @@ func restore_from(data: Dictionary) -> bool:
 	procedural.set_orbit_time(orbit_time)
 
 	# 2) 상태 기본값 정리(지식·수집 상태를 지우지 않도록 reset_progress를 쓰지 않는다)
+	# 일시 Near-Miss 보상과 활성 chain은 복원하지 않고 새 항해 구간으로 시작한다.
+	near_miss_scan_boost = 0.0
+	near_miss_scan_bonus = 0.0
 	story.reset_progress()
 	earth_launch_pending = false
 	drive_active = false
@@ -1113,6 +1216,8 @@ func restore_from(data: Dictionary) -> bool:
 	landing_count = int(progress.get("landing_count", 0))
 	mining_count = int(progress.get("mining_count", 0))
 	craft_count = int(progress.get("craft_count", 0))
+	near_miss_count = int(progress.get("near_miss_count", 0))
+	near_miss_best_chain = int(progress.get("near_miss_best_chain", 0))
 	run_elapsed = float(data.get("play_seconds", 0.0))
 
 	# 5) 천체 상태. 활성 청크와 아직 생성되지 않은 청크 모두에 적용한다.

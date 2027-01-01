@@ -32,6 +32,17 @@ var _damage_entry: Dictionary = {}
 var _damage_time := 0.0
 var _hull_flash := 0.0
 const DAMAGE_NOTICE_TIME := 5.0
+const NEAR_MISS_FEEDBACK_TIME := 1.15
+const NEAR_MISS_FLASH_TIME := 0.32
+
+var near_miss_text := ""
+var near_miss_subtext := ""
+var near_miss_time := 0.0
+var near_miss_flash := 0.0
+var near_miss_chain := 0
+var near_miss_chain_remaining := 0.0
+var near_miss_scan_boost := 0.0
+var near_miss_scan_bonus := 0.0
 
 var _font: Font
 
@@ -158,6 +169,38 @@ func show_notice(message: String) -> void:
 	notice_time = Tuning.ZONE_NOTICE_DURATION
 
 
+## 근접 통과 성공을 일반 공지와 분리해 짧고 강하게 보여준다.
+func show_near_miss(event: Dictionary) -> void:
+	var gap := int(roundf(float(event.get("gap", 0.0))))
+	var chain_value := int(event.get("chain", 1))
+	near_miss_text = "NEAR MISS · %d m" % gap
+	near_miss_subtext = "연속 회피 x%d · 탐사 스캔 +%d%%" % [chain_value, int(roundf(GameState.near_miss_scan_bonus * 100.0))]
+	near_miss_time = NEAR_MISS_FEEDBACK_TIME
+	near_miss_flash = NEAR_MISS_FLASH_TIME
+	near_miss_chain = chain_value
+	near_miss_chain_remaining = float(event.get("chain_remaining", Tuning.NEAR_MISS_CHAIN_WINDOW))
+	queue_redraw()
+
+
+func set_near_miss_flow(chain_value: int, remaining: float, scan_boost: float, scan_bonus: float) -> void:
+	near_miss_chain = chain_value
+	near_miss_chain_remaining = remaining
+	near_miss_scan_boost = scan_boost
+	near_miss_scan_bonus = scan_bonus
+
+
+func clear_near_miss() -> void:
+	near_miss_text = ""
+	near_miss_subtext = ""
+	near_miss_time = 0.0
+	near_miss_flash = 0.0
+	near_miss_chain = 0
+	near_miss_chain_remaining = 0.0
+	near_miss_scan_boost = 0.0
+	near_miss_scan_bonus = 0.0
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
 	hint_time = maxf(hint_time - delta, 0.0)
 	_nav_refresh = maxf(_nav_refresh - delta, 0.0)
@@ -167,6 +210,8 @@ func _process(delta: float) -> void:
 	notice_time = maxf(notice_time - delta, 0.0)
 	_damage_time = maxf(_damage_time - delta, 0.0)
 	_hull_flash = maxf(_hull_flash - delta, 0.0)
+	near_miss_time = maxf(near_miss_time - delta, 0.0)
+	near_miss_flash = maxf(near_miss_flash - delta, 0.0)
 	queue_redraw()
 
 
@@ -196,6 +241,9 @@ func _draw() -> void:
 	var viewport_size := get_viewport_rect().size
 	var w := size.x if size.x > 0.0 else viewport_size.x
 	var h := size.y if size.y > 0.0 else viewport_size.y
+	if near_miss_flash > 0.0:
+		var flash_alpha := clampf(near_miss_flash / NEAR_MISS_FLASH_TIME, 0.0, 1.0) * 0.10
+		draw_rect(Rect2(Vector2.ZERO, Vector2(w, h)), Color(0.40, 0.82, 1.0, flash_alpha), true)
 	UIStyle.draw_panel(self, Rect2(8, 8, BAR_WIDTH + 16, STAT_PANEL_HEIGHT), 14)
 	var link_color := UIStyle.MUTED_TEXT
 	match GameState.story.earth_link:
@@ -224,6 +272,7 @@ func _draw() -> void:
 		UIStyle.draw_panel(self, notice_rect, 14, Color(0.025, 0.045, 0.10, 0.90), Color(0.72, 0.82, 0.95, 0.30))
 		UIStyle.draw_text(self, _font, notice_rect.position + Vector2(0, 26), notice_text, HORIZONTAL_ALIGNMENT_CENTER, notice_rect.size.x, 18)
 	_draw_damage_feedback(w)
+	_draw_near_miss_feedback(w)
 	_draw_hint(w, h)
 	_draw_voyage_status(w)
 	if not show_navigation:
@@ -263,6 +312,16 @@ func _draw_damage_feedback(w: float) -> void:
 		UIStyle.draw_text(self, _font, rect.position + Vector2(0, 43), advice, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 13, _fade(UIStyle.MUTED_TEXT, alpha))
 
 
+func _draw_near_miss_feedback(w: float) -> void:
+	if near_miss_time <= 0.0 or near_miss_text.is_empty():
+		return
+	var alpha := clampf(near_miss_time / NEAR_MISS_FEEDBACK_TIME, 0.0, 1.0)
+	var rect := Rect2((w - 420.0) * 0.5, 176.0, 420.0, 58.0)
+	UIStyle.draw_panel(self, rect, 14, Color(0.02, 0.10, 0.16, 0.90 * alpha), Color(0.40, 0.88, 1.0, 0.72 * alpha))
+	UIStyle.draw_text(self, _font, rect.position + Vector2(0, 25), near_miss_text, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 23, Color(0.70, 0.94, 1.0, alpha))
+	UIStyle.draw_text(self, _font, rect.position + Vector2(0, 47), near_miss_subtext, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 14, Color(0.72, 0.86, 0.96, alpha))
+
+
 func _draw_voyage_status(w: float) -> void:
 	# 개방형 항해: 방향을 지시하는 목표/관문/진행도 표시는 두지 않는다.
 	# 계기(지구 거리·속도)만 남겨 플레이어가 환경을 스스로 읽게 한다.
@@ -279,6 +338,12 @@ func _draw_voyage_status(w: float) -> void:
 	var noise := CosmicField.nav_noise(GameState.distance_from_earth)
 	var noise_color := UIStyle.MUTED_TEXT if noise < 0.25 else Color(0.94, 0.68, 0.42) if noise < 0.6 else Color(0.86, 0.56, 1.0)
 	UIStyle.draw_text(self, _font, Vector2(x, 142.0), "항법 잡음 · %.2f" % noise, HORIZONTAL_ALIGNMENT_RIGHT, block_width, 15, noise_color)
+	if near_miss_chain > 0:
+		UIStyle.draw_text(self, _font, Vector2(x, 166.0), "항해 흐름 x%d · %.1fs" % [near_miss_chain, near_miss_chain_remaining], HORIZONTAL_ALIGNMENT_RIGHT, block_width, 16, Color(0.56, 0.90, 1.0))
+		var flow_ratio := clampf(near_miss_chain_remaining / maxf(Tuning.NEAR_MISS_CHAIN_WINDOW, 0.01), 0.0, 1.0)
+		draw_rect(Rect2(Vector2(x + block_width - 150.0, 173.0), Vector2(150.0 * flow_ratio, 3.0)), Color(0.40, 0.82, 1.0, 0.72), true)
+	if near_miss_scan_boost > 0.0:
+		UIStyle.draw_text(self, _font, Vector2(x, 194.0), "탐사 스캔 +%d%% · %.1fs" % [int(roundf(near_miss_scan_bonus * 100.0)), near_miss_scan_boost], HORIZONTAL_ALIGNMENT_RIGHT, block_width, 14, Color(0.62, 0.86, 0.78))
 
 
 ## R12: 현재값만 적으면 최대치를 알 수 없어 회복량 설명과 어긋난다. "현재 / 최대"로 적는다.

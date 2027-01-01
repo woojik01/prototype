@@ -2,6 +2,17 @@
 
 우주 끝까지 항해하는 게임의 프로토타입입니다. 프롤로그와 지구 이륙으로 시작해, 고정 지도 없이 진행 방향에 펼쳐지는 절차적 우주를 항해합니다. 행성 착륙·원주 탐험·채굴과 산소·연료·선체 제작은 유지하고, 미지 물질 엑시움으로 경계 드라이브를 만들어 우주 끝에 도달합니다.
 
+## Near-Miss Navigation (고속 근접 회피)
+
+기존 절차적 소행성·잔해·항성과 공전 궤도를 재사용해 **빠르게 지나가다가 아주 가까운 거리에서 충돌을 피하는 순간의 피드백**을 추가했습니다.
+
+- **상대 swept 판정**: 우주선뿐 아니라 장애물의 이전/현재 위치까지 같은 시간 구간의 선분으로 계산합니다. 고속 터널링과 이동 천체와의 충돌을 놓치지 않으며, 실제 접촉은 Near-Miss에서 제외합니다.
+- **한 번의 통과, 한 번의 보상**: 최소 속도 700, 표면 gap 30px 안에서 접근 후 이탈해야 합니다. 저속 체류·감속 꼼수·같은 프레임 재생·근접 구역 안 spawn은 보상하지 않고, 충분히 이탈한 뒤의 새 통과만 다시 인정합니다.
+- **항해 흐름**: 4초 안에 다음 근접 통과를 성공하면 chain이 이어지고, 충돌하거나 시간이 지나면 종료합니다. 최고 chain과 누적 횟수만 저장하며 일시 boost와 활성 chain은 불러올 때 초기화합니다.
+- **탐험과 연결된 보상**: 자원을 주지 않고 일정 시간 동안 발견 판정 거리를 넓힙니다. 구역별 짧은 탐사 단서는 기존 `landmarks` 일지에 `near_miss:<zone>`으로 한 번만 기록합니다.
+- **조작·피드백**: 드라이브 ON에서 기수 응답만 1.35배로 높이고 관성은 유지합니다. 근접 링, 짧은 화면 섬광·궤적, chain/스캔 계기, 절차적 PCM 효과음을 제공하며 외부 에셋은 추가하지 않았습니다.
+- **검증**: `tests/near_miss_runner.gd`가 저속 반복 차단, 고속 근접·터널링, 실제 충돌 제외, 중복 보상 차단, 이동 장애물 상대 판정, chain 유지·종료, 저장 왕복, 효과음 파형과 실제 우주 씬의 상대 swept 응답을 검사합니다.
+
 ## 리디자인 진행 상황 (R1~R7 완료)
 
 강제 퀘스트 체인을 없애고 개방형 탐험으로 전환하는 중입니다. 전체 설계는 [`docs/REDESIGN_SPEC.md`](docs/REDESIGN_SPEC.md)를 봅니다.
@@ -298,7 +309,7 @@ M8.1은 새 콘텐츠를 추가하지 않고 "우주선을 항상 보고 조종�
 
 - **아티팩트 내용 검증**: `package.yml`과 같은 방식(`git ls-files | zip`)으로 만든 zip에 **162개 파일**(`project.godot`, `scenes/`, `scripts/` 90개, `tests/`, `docs/`)이 들어 있고 `.godot`·`.git`은 빠져 있습니다. 즉 받은 zip을 Godot 4.8로 바로 열 수 있습니다.
 - **웹 데모**: 저장소 홈페이지 주소(`https://prototype-ruddy-delta.vercel.app`)는 **HTTP 404**를 돌려줍니다(`/index.html`도 404). Vercel의 GitHub 검사 자체는 success로 표시되지만, 저장소에 `index.html`도 웹 빌드 산출물도 없어 실제로 제공되는 화면이 없습니다. 저장소에는 Vercel 설정도, Web/PC 내보내기 프리셋도 없습니다(`export_presets.cfg`에는 Android 프리셋만 있고 패키지 이름이 `com.example.$genname` 자리표시자입니다). 그래서 R12는 **PC(소스 + Godot 4.8) 경로 하나**를 공식 경로로 둡니다. 웹 빌드는 기술 구조가 지원하지 않아 이번 범위에 넣지 않았습니다.
-- **실행 확인**: 이 저장소에서 24개 스위트를 Godot 4.8-stable headless로 실행해 전부 통과했습니다(아래 테스트 절). GPU 실기기 FPS와 렌더 창에서의 수동 플레이는 별도 환경이 필요합니다.
+- **실행 확인**: 이 저장소에서 25개 스위트를 Godot 4.8-stable headless로 실행하도록 구성했습니다(아래 테스트 절). Near-Miss 스위트의 실제 실행 결과는 커밋 보고서에 구분해 기록합니다. GPU 실기기 FPS와 렌더 창에서의 수동 플레이는 별도 환경이 필요합니다.
 - **외부 테스터 준비물**: [`docs/R12_PLAYTEST.md`](docs/R12_PLAYTEST.md)에 10~15명 테스트 절차·측정 표·기록 양식이 있습니다.
 
 ## 실행 방법
@@ -391,11 +402,12 @@ M8.1은 새 콘텐츠를 추가하지 않고 "우주선을 항상 보고 조종�
 
 ## 테스트
 
-Godot 4.8에서 다음을 실행합니다. PR을 올리면 `.github/workflows/godot-tests.yml`이 **같은 24개 스위트**를 Godot 4.8-stable headless로 실행하고, 하나라도 실패하면 워크플로가 실패합니다. 같은 워크플로의 두 번째 작업(`render-perf`)은 Xvfb + 소프트웨어 GL로 `fps_runner`를 돌려 **공전 ON/OFF 프레임을 실측**합니다(`package.yml`의 ZIP 패키징은 그대로 유지).
+Godot 4.8에서 다음을 실행합니다. PR을 올리면 `.github/workflows/godot-tests.yml`이 **같은 25개 스위트**를 Godot 4.8-stable headless로 실행하고, 하나라도 실패하면 워크플로가 실패합니다. 같은 워크플로의 두 번째 작업(`render-perf`)은 Xvfb + 소프트웨어 GL로 `fps_runner`를 돌려 **공전 ON/OFF 프레임을 실측**합니다(`package.yml`의 ZIP 패키징은 그대로 유지).
 
 ```bash
 godot --headless --path . --import
 godot --headless --path . --script res://tests/test_runner.gd
+godot --headless --path . --script res://tests/near_miss_runner.gd
 godot --headless --path . --script res://tests/mining_runner.gd
 godot --headless --path . --script res://tests/scene_mining_runner.gd
 godot --headless --path . --script res://tests/transition_runner.gd
@@ -488,6 +500,8 @@ scripts/mining_controller.gd 채굴 입력 판정·진행도·노드당 수집 �
 scripts/mining_effect.gd     드릴 파편과 배낭으로 날아가는 수집 효과
 scripts/resource_hud.gd      우주·행성 공통 자원 개수 HUD
 scripts/space_scene.gd       지구 이륙·방향 스트리밍·우주 물리·착륙 판정
+scripts/near_miss_system.gd  상대 swept Near-Miss 판정·chain 상태 기계
+scripts/near_miss_audio.gd   외부 파일 없는 절차적 Near-Miss 효과음
 scripts/planet_scene.gd      고정 극좌표 표면, 보행 카메라, 이륙
 scripts/planet.gd            우주 축소판과 착륙 판정·대기 저항
 scripts/astronaut.gd         각도·반지름 높이·반지름 속도 보행 물리
@@ -496,6 +510,7 @@ scripts/planet_sky.gd        디더링 대기 셰이더
 scripts/starfield.gd         별 배경(거리 기반 밀도·색온도)
 scripts/story_state.gd       지구 통신 4단계(거리 기반 환경 단서)
 tests/test_runner.gd         헤드리스 로직 테스트
+tests/near_miss_runner.gd    Near-Miss 판정·보상·저장·씬 충돌 테스트
 tests/mining_runner.gd       헤드리스 M3 채굴·상태 테스트
 tests/scene_mining_runner.gd 헤드리스 M3 장면 통합 테스트
 tests/transition_runner.gd   헤드리스 전환·framing 테스트

@@ -32,6 +32,8 @@ var fuel_burn_rate := Tuning.FUEL_BURN_RATE
 var cap_pull_rate := Tuning.SOFT_CAP_PULL
 ## R2: 경계 지역 조향 관성 이상 계수(1.0 = 평범). 우주 씬이 거리에 따라 갱신한다.
 var turn_rate_scale := 1.0
+## 경계 드라이브의 조종 응답 배율. 추진력과 관성에는 곱하지 않는다.
+var drive_turn_scale := 1.0
 
 var _flame_time := 0.0
 
@@ -53,6 +55,7 @@ func reset(start_position: Vector2) -> void:
 	fuel_burn_rate = Tuning.FUEL_BURN_RATE
 	cap_pull_rate = Tuning.SOFT_CAP_PULL
 	turn_rate_scale = 1.0
+	drive_turn_scale = 1.0
 	_flame_time = 0.0
 	sync_fuel_capacity()
 	queue_redraw()
@@ -111,7 +114,7 @@ func _update_heading(delta: float) -> void:
 		target = velocity.angle() + PI
 	elif stick_input.length_squared() > 0.0001:
 		target = stick_input.angle()
-	heading = rotate_toward_angle(heading, target, Tuning.MAX_TURN_SPEED * clampf(turn_rate_scale, 0.1, 1.0) * delta)
+	heading = rotate_toward_angle(heading, target, Tuning.MAX_TURN_SPEED * clampf(turn_rate_scale, 0.1, 1.0) * maxf(drive_turn_scale, 0.1) * delta)
 
 
 static func rotate_toward_angle(from: float, to: float, max_step: float) -> float:
