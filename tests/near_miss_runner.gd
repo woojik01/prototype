@@ -5,6 +5,7 @@ extends SceneTree
 
 const NearMissSystemScript = preload("res://scripts/near_miss_system.gd")
 const NearMissAudioScript = preload("res://scripts/near_miss_audio.gd")
+const EndingScreenScript = preload("res://scripts/ending_screen.gd")
 const ShipScript = preload("res://scripts/ship.gd")
 
 var _failures: Array[String] = []
@@ -24,9 +25,11 @@ func _run() -> void:
 	_test_relative_motion()
 	_test_sweep_contact_and_atomic_reward()
 	_test_reward_and_save()
+	_test_edge_discovery_and_save()
 	_test_audio_waveform()
 	await _test_scene_relative_sweep()
 	await _test_scene_near_miss_integration()
+	await _test_scene_edge_ending()
 	_gs.reset_progress()
 	if _failures.is_empty():
 		print("Near-Miss navigation tests passed")
@@ -186,6 +189,42 @@ func _test_reward_and_save() -> void:
 	_check(_gs.discovery.has("landmarks", "near_miss:home"), "탐사 단서도 기존 발견 저장에 함께 왕복한다")
 
 
+func _test_edge_discovery_and_save() -> void:
+	_gs.generate_procedural_universe(4242)
+	_gs.reset_progress()
+	_gs.player_position = Vector2(Tuning.UNIVERSE_EDGE_DISTANCE + 250.0, 0.0)
+	_gs.distance_from_earth = _gs.player_position.length()
+	_gs.near_miss_count = 7
+	_gs.near_miss_best_chain = 4
+	var first: Dictionary = _gs.record_edge_discovery()
+	_check(bool(first.get("added", false)), "우주 끝 도달은 새로운 탐사 발견을 남긴다")
+	_check(_gs.discovery.has("landmarks", "edge_crossing"), "경계 발견은 기존 landmarks 일지에 기록된다")
+	var entry: Dictionary = _gs.discovery.entry("landmarks", "edge_crossing")
+	_check(String(entry.get("zone", "")) == "edge" and int(entry.get("distance", 0)) == int(Tuning.UNIVERSE_EDGE_DISTANCE + 250.0), "경계 발견의 구역과 도달 거리가 보존된다")
+	var landmark_count: int = _gs.discovery.count("landmarks")
+	var second: Dictionary = _gs.record_edge_discovery()
+	_check(not bool(second.get("added", true)) and _gs.discovery.count("landmarks") == landmark_count, "같은 우주 끝 발견은 중복 기록되지 않는다")
+
+	var screen = EndingScreenScript.new()
+	screen.discovery_text = "새 발견 · " + String(first.get("label", ""))
+	var ending_texts: Array = []
+	for line in screen.lines():
+		ending_texts.append(String(line["text"]))
+	_check(ending_texts.has("항법 좌표: 잔상 기록") and ending_texts.has(screen.discovery_text), "엔딩은 일반 좌표 없음 문구 대신 경계 발견을 보여준다")
+	screen.discovery_text = ""
+	ending_texts.clear()
+	for line in screen.lines():
+		ending_texts.append(String(line["text"]))
+	_check(ending_texts.has("항법 좌표: 없음") and not ending_texts.has("항법 좌표: 잔상 기록"), "발견이 없는 기존 엔딩 문구는 그대로 유지된다")
+	screen.free()
+
+	var saved: Dictionary = _gs.snapshot()
+	_gs.discovery.reset()
+	_check(_gs.restore_from(saved), "경계 발견이 포함된 저장을 복원한다")
+	_check(_gs.discovery.has("landmarks", "edge_crossing"), "경계 발견도 저장 후 불러오기에 유지된다")
+	_check(_gs.near_miss_count == 7 and _gs.near_miss_best_chain == 4, "경계 발견과 Near-Miss 런 기록이 함께 왕복한다")
+
+
 func _test_audio_waveform() -> void:
 	var stream: AudioStreamWAV = NearMissAudioScript.make_stream()
 	_check(stream != null and stream.data.size() > 0, "외부 파일 없이 Near-Miss 효과음 파형이 생성된다")
@@ -319,3 +358,36 @@ func _test_scene_near_miss_integration() -> void:
 	scene._motion_previous_body_positions.clear()
 	scene.queue_free()
 	await process_frame
+
+
+func _test_scene_edge_ending() -> void:
+	_gs.generate_procedural_universe(4242)
+	_gs.reset_progress()
+	var previous_save_enabled: bool = _gs.save_enabled
+	_gs.save_enabled = false
+	_gs.drive_ready = true
+	_gs.near_miss_count = 7
+	_gs.near_miss_best_chain = 4
+	var scene = load("res://scenes/space_scene.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	scene.set_process(false)
+	scene.set_physics_process(false)
+	_gs.player_position = Vector2(Tuning.UNIVERSE_EDGE_DISTANCE + 250.0, 0.0)
+	_gs.distance_from_earth = _gs.player_position.length()
+	scene._phase = scene.Phase.PLAYING
+	scene._begin_edge_ending()
+	_check(scene._phase == scene.Phase.ENDING, "실제 우주 씬의 경계 도달이 엔딩으로 연결된다")
+	_check(_gs.discovery.has("landmarks", "edge_crossing"), "경계 엔딩 진입 전에 발견이 기록된다")
+	var first_text: String = scene._ending_screen.discovery_text
+	_check(first_text.begins_with("새 발견"), "첫 경계 도달은 새 발견으로 엔딩에 표시된다")
+	_check(scene._ending_screen.summary_text.contains("Near-Miss 7"), "엔딩 요약에 Near-Miss 기록이 유지된다")
+	var landmark_count: int = _gs.discovery.count("landmarks")
+	scene._phase = scene.Phase.PLAYING
+	scene._begin_edge_ending()
+	var second_text: String = scene._ending_screen.discovery_text
+	_check(second_text.begins_with("항해 일지"), "같은 경계의 재도달은 중복 발견 대신 기존 일지로 표시된다")
+	_check(_gs.discovery.count("landmarks") == landmark_count, "경계 엔딩을 다시 진입해도 발견이 중복되지 않는다")
+	scene.queue_free()
+	await process_frame
+	_gs.save_enabled = previous_save_enabled

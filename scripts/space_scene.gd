@@ -243,10 +243,10 @@ func _build_ending_screen() -> void:
 func _begin_edge_ending() -> void:
 	if _phase != Phase.PLAYING or not GameState.begin_edge_crossing():
 		return
-	_begin_ending()
+	_begin_ending(GameState.record_edge_discovery())
 
 
-func _begin_ending() -> void:
+func _begin_ending(edge_discovery: Dictionary = {}) -> void:
 	# 고속 항해 시간을 엔딩 진입 시점에 확정한다(런 요약에 반영).
 	if _cruising:
 		_cruising = false
@@ -256,6 +256,10 @@ func _begin_ending() -> void:
 	GameState.telemetry_event("ending", GameState.run_summary())
 	if _ending_screen != null:
 		_ending_screen.summary_text = GameState.run_summary_text()
+		_ending_screen.discovery_text = ""
+		if not edge_discovery.is_empty():
+			var prefix := "새 발견" if bool(edge_discovery.get("added", false)) else "항해 일지"
+			_ending_screen.discovery_text = "%s · %s" % [prefix, String(edge_discovery.get("label", "경계 항법 잔상"))]
 	_phase = Phase.ENDING
 	ship.velocity = Vector2.ZERO
 	ship.control_enabled = false

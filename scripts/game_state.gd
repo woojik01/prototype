@@ -343,6 +343,24 @@ func begin_edge_crossing() -> bool:
 	return drive_ready
 
 
+## 우주 끝 도달 자체를 기존 항해 일지의 한 번뿐인 발견으로 남긴다.
+## 긴 대화나 반복 보상을 추가하지 않고, 경계 너머에 대한 짧은 관측 단서만 보존한다.
+func record_edge_discovery() -> Dictionary:
+	var distance := maxf(distance_from_earth, player_position.length())
+	var label := "경계 항법 잔상"
+	var detail := "지구 응답이 없는 좌표에서 이전 항적들이 하나의 별자리로 정렬된다. 경계 너머에도 항법 격자가 계속된다."
+	var added: bool = discovery.record(DiscoveryLogScript.CATEGORY_LANDMARK, "edge_crossing", label, detail, CosmicField.ZONE_EDGE, distance)
+	if added:
+		discovery_logged.emit(DiscoveryLogScript.CATEGORY_LANDMARK, label)
+	telemetry_event("edge_discovery", {
+		"added": added,
+		"distance": snappedf(distance, 0.1),
+		"near_misses": near_miss_count,
+		"near_miss_best_chain": near_miss_best_chain,
+	})
+	return {"added": added, "label": label, "detail": detail, "distance": distance}
+
+
 ## M8.1 경계 드라이브 실시간 토글. 제작된 상태에서만 켤 수 있고,
 ## 켜고 끌 때마다 로컬 계측(opt-in)에 속도·연료·선체·관문 진행도를 남긴다.
 ## 장면(우주 씬)이 PLAYING/모달 여부를 먼저 검사한 뒤 호출한다.
