@@ -12,8 +12,9 @@
 - **한 번의 통과, 한 번의 보상**: 최소 속도 700, 표면 gap 30px 안에서 접근 후 이탈해야 합니다. 저속 체류·감속 꼼수·같은 프레임 재생·근접 구역 안 spawn은 보상하지 않고, 충분히 이탈한 뒤의 새 통과만 다시 인정합니다.
 - **항해 흐름**: 4초 안에 다음 근접 통과를 성공하면 chain이 이어지고, 충돌하거나 시간이 지나면 종료합니다. 최고 chain과 누적 횟수만 저장하며 일시 boost와 활성 chain은 불러올 때 초기화합니다.
 - **탐험과 연결된 보상**: 자원을 주지 않고 일정 시간 동안 발견 판정 거리를 넓힙니다. 구역별 짧은 탐사 단서는 기존 `landmarks` 일지에 `near_miss:<zone>`으로 한 번만 기록합니다.
+- **우주 끝 발견**: 경계에 도달하면 기존 `landmarks` 일지에 `edge_crossing`을 한 번만 기록하고 짧은 관측 단서를 저장합니다. 엔딩에는 첫 도달이면 `새 발견`, 재도달이면 `항해 일지`로 표시하며 반복 보상은 없습니다.
 - **조작·피드백**: 드라이브 ON에서 기수 응답만 1.35배로 높이고 관성은 유지합니다. 근접 링, 짧은 화면 섬광·궤적, chain/스캔 계기, 절차적 PCM 효과음을 제공하며 외부 에셋은 추가하지 않았습니다.
-- **검증**: `tests/near_miss_runner.gd`가 저속 반복 차단, 고속 근접·터널링, 실제 충돌 제외, 중복 보상 차단, 이동 장애물 상대 판정, chain 유지·종료, 저장 왕복, 효과음 파형, 원거리 광역 단계와 진입 법선을 검사합니다. 실제 우주 씬에서는 상대 swept 응답, Near-Miss 보상·HUD·chain 연결, 재무장과 충돌 프레임의 보상 억제까지 확인합니다.
+- **검증**: `tests/near_miss_runner.gd`가 저속 반복 차단, 고속 근접·터널링, 실제 충돌 제외, 중복 보상 차단, 이동 장애물 상대 판정, chain 유지·종료, 저장 왕복, 효과음 파형, 원거리 광역 단계와 진입 법선을 검사합니다. 실제 우주 씬에서는 상대 swept 응답, Near-Miss 보상·HUD·chain 연결, 재무장과 충돌 프레임의 보상 억제까지 확인합니다. 우주 끝 발견의 중복 차단·저장 왕복·엔딩 문구와 실제 씬의 경계→발견 기록→엔딩 연결도 검사합니다.
 
 ## 리디자인 진행 상황 (R1~R7 완료)
 
@@ -311,7 +312,7 @@ M8.1은 새 콘텐츠를 추가하지 않고 "우주선을 항상 보고 조종�
 
 - **아티팩트 내용 검증**: `package.yml`과 같은 방식(`git ls-files | zip`)으로 만든 zip에 **162개 파일**(`project.godot`, `scenes/`, `scripts/` 90개, `tests/`, `docs/`)이 들어 있고 `.godot`·`.git`은 빠져 있습니다. 즉 받은 zip을 Godot 4.8로 바로 열 수 있습니다.
 - **웹 데모**: 저장소 홈페이지 주소(`https://prototype-ruddy-delta.vercel.app`)는 **HTTP 404**를 돌려줍니다(`/index.html`도 404). Vercel의 GitHub 검사 자체는 success로 표시되지만, 저장소에 `index.html`도 웹 빌드 산출물도 없어 실제로 제공되는 화면이 없습니다. 저장소에는 Vercel 설정도, Web/PC 내보내기 프리셋도 없습니다(`export_presets.cfg`에는 Android 프리셋만 있고 패키지 이름이 `com.example.$genname` 자리표시자입니다). 그래서 R12는 **PC(소스 + Godot 4.8) 경로 하나**를 공식 경로로 둡니다. 웹 빌드는 기술 구조가 지원하지 않아 이번 범위에 넣지 않았습니다.
-- **실행 확인**: Near-Miss 코드 변경본 `952730b`의 [Godot workflow #13](https://github.com/woojik01/prototype/actions?query=952730b)이 성공했습니다. workflow는 25개 Godot 4.8-stable headless 스위트가 모두 `tests passed`를 출력하고 종료 코드 0이어야 통과하며, 별도 Xvfb 작업도 `render perf PASSED`를 확인합니다. 로컬의 정적 구조 검사와 Python 모델 검사는 보완 자료일 뿐 엔진 테스트를 대체하지 않습니다. GPU 실기기 FPS와 실제 입력을 사용한 수동 플레이테스트는 아직 진행하지 않았습니다.
+- **실행 확인**: Near-Miss·우주 끝 발견 코드 변경본 `36884f65`의 [Godot workflow #15](https://github.com/woojik01/prototype/actions?query=36884f65)와 Package workflow #29가 성공했습니다. Godot workflow는 25개 Godot 4.8-stable headless 스위트가 모두 `tests passed`를 출력하고 종료 코드 0이어야 통과하며, 별도 Xvfb 작업도 `render perf PASSED`를 확인합니다. 로컬의 정적 구조 검사와 Python 모델 검사는 보완 자료일 뿐 엔진 테스트를 대체하지 않습니다. GPU 실기기 FPS와 실제 입력을 사용한 수동 플레이테스트는 아직 진행하지 않았습니다.
 - **외부 테스터 준비물**: [`docs/R12_PLAYTEST.md`](docs/R12_PLAYTEST.md)에 10~15명 테스트 절차·측정 표·기록 양식이 있습니다.
 
 ## 실행 방법
@@ -512,7 +513,7 @@ scripts/planet_sky.gd        디더링 대기 셰이더
 scripts/starfield.gd         별 배경(거리 기반 밀도·색온도)
 scripts/story_state.gd       지구 통신 4단계(거리 기반 환경 단서)
 tests/test_runner.gd         헤드리스 로직 테스트
-tests/near_miss_runner.gd    Near-Miss 판정·보상·저장·씬 충돌 테스트
+tests/near_miss_runner.gd    Near-Miss 판정·보상·저장·씬 충돌·경계 엔딩 테스트
 tests/mining_runner.gd       헤드리스 M3 채굴·상태 테스트
 tests/scene_mining_runner.gd 헤드리스 M3 장면 통합 테스트
 tests/transition_runner.gd   헤드리스 전환·framing 테스트
