@@ -10,6 +10,9 @@ concurrency:
   group: godot-tests-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 env:
   GODOT_VERSION: 4.8-stable
   GODOT_BIN: Godot_v4.8-stable_linux.x86_64
@@ -57,6 +60,8 @@ jobs:
         run: |
           set -u
           GODOT="$HOME/godot/$GODOT_BIN"
+          diag="diag-tests.log"
+          : > "$diag"
           failed=()
           passed=0
           # 순서는 README와 같다. m8_telemetry_flag_runner만 --m8-telemetry 인자가 필요하다.
@@ -95,29 +100,59 @@ jobs:
               args+=(--m8-telemetry)
             fi
             log="$(mktemp)"
+            started=$(date +%s)
             # 스위트가 멈추면 잡 전체(30분)를 기다리지 않고 그 스위트만 실패로 남긴다.
-            if timeout 240 "$GODOT" "${args[@]}" >"$log" 2>&1; then
+            if timeout 150 "$GODOT" "${args[@]}" >"$log" 2>&1; then
               status=0
             else
               status=$?
             fi
+            elapsed=$(( $(date +%s) - started ))
             if [ "$status" -ne 0 ] || ! grep -qi "tests passed" "$log"; then
-              echo "::error title=${suite}::실패 (exit ${status})"
-              grep -E "ERROR|SCRIPT ERROR|tests passed|R14 step" "$log" | head -40 || true
-              tail -5 "$log" || true
+              echo "::error title=${suite}::실패 (exit ${status}, ${elapsed}s)"
+              {
+                echo "FAIL ${suite} exit=${status} ${elapsed}s"
+                grep -E "ERROR|SCRIPT ERROR|tests passed|R14 step" "$log" | head -60 || true
+                echo "--- tail ---"
+                tail -40 "$log" || true
+                echo;
+              } >> "$diag"
               failed+=("$suite")
             else
               passed=$((passed + 1))
-              echo "PASS ${suite}"
+              echo "PASS ${suite} (${elapsed}s)"
+              echo "PASS ${suite} ${elapsed}s" >> "$diag"
+              grep -E "R14 surface build|R14 render|render perf" "$log" >> "$diag" || true
             fi
             rm -f "$log"
           done
           echo "----"
           echo "passed: ${passed} / ${#suites[@]}"
+          echo "passed: ${passed} / ${#suites[@]}" >> "$diag"
           if [ "${#failed[@]}" -ne 0 ]; then
             echo "failed: ${failed[*]}"
+            echo "failed: ${failed[*]}" >> "$diag"
             exit 1
           fi
+
+      - name: Publish suite log to ci-log-tests branch
+        if: always()
+        continue-on-error: true
+        run: |
+          set -u
+          mkdir -p .ci
+          {
+            echo "job: headless suites"
+            echo "run: ${{ github.run_number }} sha: ${{ github.sha }}"
+            echo "date: $(date -u +%FT%TZ)"
+            echo;
+            cat diag-tests.log 2>/dev/null || true
+          } > .ci/tests.log
+          git config user.name "edgeward-ci"
+          git config user.email "ci@edgeward.local"
+          git add -f .ci/tests.log
+          git commit -m "CI: 헤드리스 스위트 로그" -- .ci/tests.log || true
+          git push -f origin HEAD:ci-log-tests || true
 
   render-perf:
     name: Rendered frame measurement (Xvfb)
@@ -158,7 +193,7 @@ jobs:
           "$HOME/godot/$GODOT_BIN" --headless --path . --import
 
       - name: Measure rendered frames (orbit on vs off)
-        id: fps
+        continue-on-error: true
         shell: bash
         run: |
           set -u
@@ -168,13 +203,19 @@ jobs:
             --rendering-driver opengl3 >"$log" 2>&1
           status=$?
           grep -E "render perf" "$log" || true
+          {
+            echo "--- fps_runner (exit ${status}) ---"
+            grep -E "render perf" "$log" || true
+            tail -20 "$log" || true
+          } >> diag-render.log
           if [ "$status" -ne 0 ] || ! grep -q "render perf PASSED" "$log"; then
             echo "::error title=fps_runner::실패 (exit ${status})"
             tail -40 "$log"
-            exit 1
+            echo "fps failed" > render-failed
           fi
 
       - name: Check R14 surface rendering (planet kinds look different)
+        continue-on-error: true
         shell: bash
         run: |
           set -u
@@ -184,8 +225,41 @@ jobs:
             --rendering-driver opengl3 >"$log" 2>&1
           status=$?
           grep -E "R14 render" "$log" || true
+          {
+            echo "--- r14_render_check_runner (exit ${status}) ---"
+            grep -E "R14 render|ERROR|SCRIPT ERROR" "$log" || true
+            tail -30 "$log" || true
+          } >> diag-render.log
           if [ "$status" -ne 0 ] || ! grep -q "R14 render check tests passed\|R14 render check: SKIP\|SKIP (no framebuffer)" "$log"; then
             echo "::error title=r14_render_check_runner::실패 (exit ${status})"
             tail -60 "$log"
+            echo "r14 render failed" > render-failed
+          fi
+
+      - name: Report render results
+        run: |
+          cat diag-render.log || true
+          if [ -f render-failed ]; then
+            echo "::error title=render::렌더 검증 실패"
             exit 1
           fi
+
+      - name: Publish render log to ci-log-render branch
+        if: always()
+        continue-on-error: true
+        run: |
+          set -u
+          mkdir -p .ci
+          {
+            echo "job: render-perf"
+            echo "run: ${{ github.run_number }} sha: ${{ github.sha }}"
+            echo "date: $(date -u +%FT%TZ)"
+            echo;
+            cat diag-render.log 2>/dev/null || true
+          } > .ci/render.log
+          git config user.name "edgeward-ci"
+          git config user.email "ci@edgeward.local"
+          git add -f .ci/render.log
+          git commit -m "CI: 렌더 측정 로그" -- .ci/render.log || true
+          git push -f origin HEAD:ci-log-render || true
+
