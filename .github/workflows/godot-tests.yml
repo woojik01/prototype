@@ -112,7 +112,7 @@ jobs:
               echo "::error title=${suite}::실패 (exit ${status}, ${elapsed}s)"
               {
                 echo "FAIL ${suite} exit=${status} ${elapsed}s"
-                grep -E "ERROR|SCRIPT ERROR|tests passed|R14 step" "$log" | head -60 || true
+                grep -E "ERROR|SCRIPT ERROR|tests passed|R14 step|at: |Compile Error" "$log" | head -80 || true
                 echo "--- tail ---"
                 tail -40 "$log" || true
                 echo;

@@ -14,6 +14,7 @@ var render_zoom := 1.0
 var landmark_scale := 1.0
 
 var _lod := -1
+var _state_node: Node = null
 
 
 func setup(planet_data: PlanetData) -> void:
@@ -239,13 +240,25 @@ func _draw_biome_bands(r: float) -> void:
 			Color(definition["accent"], 0.10), r * 0.16)
 
 
+## 오토로드 식별자를 직접 쓰면 --script 실행에서 프리로드 체인이 컴파일되지 않는다
+## (프리로드 단계에서는 오토로드가 아직 등록되지 않는다). 그래서 트리에서 찾아 쓴다.
+func _game_state_node() -> Node:
+	if _state_node != null and is_instance_valid(_state_node):
+		return _state_node
+	var loop := Engine.get_main_loop() as SceneTree
+	if loop == null or loop.root == null:
+		return null
+	_state_node = loop.root.get_node_or_null("GameState")
+	return _state_node
+
 ## R14: 조사 지점의 위치가 궤도에서도 보인다. 아직 조사하지 않은 지점은 깜박인다.
 func _draw_site_beacons(r: float) -> void:
 	if data.sites.is_empty():
 		return
 	var pulse_time := Time.get_ticks_msec() * 0.0016
 	for site in data.sites:
-		var investigated := GameState.site_investigated(String(site["id"]))
+		var state := _game_state_node()
+		var investigated: bool = state != null and state.site_investigated(String(site["id"]))
 		var angle := float(site["angle"])
 		var at := Vector2.from_angle(angle) * r * 0.90
 		var color := SiteCatalog.color(String(site["kind"]))

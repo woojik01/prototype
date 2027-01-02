@@ -260,7 +260,7 @@ func _test_scene_sites() -> void:
 	scene.set_physics_process(false)
 	scene._finish_landing()
 	_check(scene._sites.size() == data.sites.size(), "장면이 행성의 모든 조사 지점을 세운다 (%d/%d)" % [scene._sites.size(), data.sites.size()])
-	var sites_node := scene.get_node_or_null("Sites")
+	var sites_node: Node = scene.get_node_or_null("Sites")
 	_check(sites_node != null, "지점 노드가 씬에 추가된다")
 	if sites_node != null:
 		_check(sites_node.get_index() == 0, "지점 노드는 지형 뒤(첫 자식)에 그려진다")
@@ -275,7 +275,7 @@ func _test_scene_sites() -> void:
 	for candidate in data.sites:
 		var clear := true
 		for landmark in data.landmarks:
-			var apart := absf(data.angle_delta(float(candidate["angle"]), float(landmark["angle"]))) * data.surface_radius
+			var apart: float = absf(float(data.angle_delta(float(candidate["angle"]), float(landmark["angle"])))) * float(data.surface_radius)
 			if apart < 240.0:
 				clear = false
 				break
@@ -301,7 +301,7 @@ func _test_scene_sites() -> void:
 		"지점 위에서는 무엇을 조사하는지 안내가 나온다 (%s)" % scene._prompt.text.replace("\n", " | ")
 	)
 	# 길게 눌러 관측한다(관측 시간만큼 누르고 있으면 완료).
-	var hold := scene._site_hold_duration(int(site["index"]))
+	var hold: float = float(scene._site_hold_duration(int(site["index"])))
 	scene._mining_input = 1.0
 	scene._update_site_interaction(hold * 0.5)
 	_check(scene._site_progress > 0.0, "길게 누르면 관측이 진행된다 (%.2f)" % scene._site_progress)
@@ -344,7 +344,7 @@ func _test_scene_backdrop() -> void:
 		if String(biome["id"]) != first_biome:
 			other_angle = float(biome["start"]) + float(biome["span"]) * 0.5
 			break
-	var before_layers := backdrop._layers.size()
+	var before_layers: int = backdrop._layers.size()
 	scene.astronaut.set_polar_state(other_angle)
 	scene._focus_angle = other_angle
 	scene._update_backdrop(0.016)
