@@ -1,0 +1,75 @@
+job: render-perf
+run: 28 sha: d6d0e160b3190ad5c53ceddc8853f6f40f1e468a
+date: 2027-01-02T08:50:24Z
+
+--- fps_runner (exit 0) ---
+R11 render perf: driver=X11 renderer=llvmpipe (LLVM 22.1.2, 256 bits) size=(1280, 720)
+R11 render perf: bodies=156 active_cells=9
+R11 render perf: orbit_on=44.4fps (samples [44.2459534781895, 44.6216477458349])
+R11 render perf: orbit_off=45.4fps (samples [44.60675902324, 46.1858087237239])
+R11 render perf: orbit_cost=2.1% (양수면 공전이 더 느림)
+R11 render perf PASSED
+ALSA lib confmisc.c:422:(snd_func_concat) [error.core] error evaluating strings
+ALSA lib conf.c:5211:(_snd_config_evaluate) [error.core] function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) [error.core] error evaluating name
+ALSA lib conf.c:5211:(_snd_config_evaluate) [error.core] function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5734:(snd_config_expand) [error.core] Evaluate error: No such file or directory
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) [error.pcm] Unknown PCM default
+ERROR: Condition "status < 0" is true. Returning: ERR_CANT_OPEN
+   at: init_output_device (drivers/alsa/audio_driver_alsa.cpp:97)
+WARNING: All audio drivers failed, falling back to the dummy driver.
+     at: initialize (servers/audio/audio_driver.cpp:244)
+
+EDGEWARD PROCEDURAL_SEED=1336826610
+EDGEWARD PROCEDURAL_SEED=1336826610
+EDGEWARD PROCEDURAL_SEED=424242
+R11 render perf: driver=X11 renderer=llvmpipe (LLVM 22.1.2, 256 bits) size=(1280, 720)
+R11 render perf: bodies=156 active_cells=9
+R11 render perf: orbit_on=44.4fps (samples [44.2459534781895, 44.6216477458349])
+R11 render perf: orbit_off=45.4fps (samples [44.60675902324, 46.1858087237239])
+R11 render perf: orbit_cost=2.1% (양수면 공전이 더 느림)
+R11 render perf PASSED
+--- r14_render_check_runner (exit 0) ---
+ERROR: Condition "status < 0" is true. Returning: ERR_CANT_OPEN
+R14 render check: driver=X11 renderer=llvmpipe (LLVM 22.1.2, 256 bits) size=(1280, 720)
+R14 render kind=0 mean=(0.302,0.493,0.597) colors=167 contrast=0.936 samples=20160
+R14 render kind=3 mean=(0.394,0.438,0.418) colors=144 contrast=0.927 samples=20160
+R14 render kind=6 mean=(0.432,0.306,0.234) colors=115 contrast=0.928 samples=20160
+R14 render kind=4 mean=(0.385,0.310,0.281) colors=155 contrast=0.929 samples=20160
+R14 render pair 0-3 color distance=0.209
+R14 render pair 0-6 color distance=0.428
+R14 render pair 0-4 color distance=0.374
+R14 render pair 3-6 color distance=0.229
+R14 render pair 3-4 color distance=0.188
+R14 render pair 6-4 color distance=0.067
+R14 render check tests passed
+libpulse.so.0: cannot open shared object file: No such file or directory
+libpulse.so.0: cannot open shared object file: No such file or directory
+ALSA lib confmisc.c:855:(parse_card) [error.core] cannot find card '0'
+ALSA lib conf.c:5211:(_snd_config_evaluate) [error.core] function snd_func_card_inum returned error: No such file or directory
+ALSA lib confmisc.c:422:(snd_func_concat) [error.core] error evaluating strings
+ALSA lib conf.c:5211:(_snd_config_evaluate) [error.core] function snd_func_concat returned error: No such file or directory
+ALSA lib confmisc.c:1342:(snd_func_refer) [error.core] error evaluating name
+ALSA lib conf.c:5211:(_snd_config_evaluate) [error.core] function snd_func_refer returned error: No such file or directory
+ALSA lib conf.c:5734:(snd_config_expand) [error.core] Evaluate error: No such file or directory
+ALSA lib pcm.c:2722:(snd_pcm_open_noupdate) [error.pcm] Unknown PCM default
+ERROR: Condition "status < 0" is true. Returning: ERR_CANT_OPEN
+   at: init_output_device (drivers/alsa/audio_driver_alsa.cpp:97)
+WARNING: All audio drivers failed, falling back to the dummy driver.
+     at: initialize (servers/audio/audio_driver.cpp:244)
+
+EDGEWARD PROCEDURAL_SEED=1863283304
+EDGEWARD PROCEDURAL_SEED=1863283304
+EDGEWARD PROCEDURAL_SEED=2027
+R14 render check: driver=X11 renderer=llvmpipe (LLVM 22.1.2, 256 bits) size=(1280, 720)
+R14 render kind=0 mean=(0.302,0.493,0.597) colors=167 contrast=0.936 samples=20160
+R14 render kind=3 mean=(0.394,0.438,0.418) colors=144 contrast=0.927 samples=20160
+R14 render kind=6 mean=(0.432,0.306,0.234) colors=115 contrast=0.928 samples=20160
+R14 render kind=4 mean=(0.385,0.310,0.281) colors=155 contrast=0.929 samples=20160
+R14 render pair 0-3 color distance=0.209
+R14 render pair 0-6 color distance=0.428
+R14 render pair 0-4 color distance=0.374
+R14 render pair 3-6 color distance=0.229
+R14 render pair 3-4 color distance=0.188
+R14 render pair 6-4 color distance=0.067
+R14 render check tests passed
