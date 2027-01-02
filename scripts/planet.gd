@@ -141,9 +141,12 @@ func _draw() -> void:
 	# 먼 거리에서는 원과 대기만 그린다. 표면 디테일은 가까이 왔을 때(LOD 1+) 만든다.
 	if _lod >= 1:
 		data.ensure_surface()
+		_draw_biome_bands(r)
 		_draw_space_surface(r)
 		for landmark in data.landmarks:
 			_draw_landmark(landmark)
+		_draw_site_beacons(r)
+		_draw_terminator(r)
 	draw_arc(Vector2.ZERO, r, 0.0, TAU, 128, Color(data.surface_color.darkened(0.42), 0.72), 4.0 * inverse_zoom)
 	draw_arc(Vector2.ZERO, r - 1.5 * inverse_zoom, 0.0, TAU, 128, Color(data.surface_color2, 0.72), 1.6 * inverse_zoom)
 	# M8.2: 두꺼운 대기권 링 두 개가 행성 바깥에 "겹친 원"처럼 보이던 것을
@@ -213,3 +216,54 @@ func _draw_landmark(landmark: Dictionary) -> void:
 	draw_arc(Vector2.ZERO, 15.0 * landmark_size, PI, TAU, 20, Color(dark, 0.28), 2.0 / maxf(render_zoom, 0.001))
 	draw_arc(Vector2.ZERO, 10.0 * landmark_size, 0.0, PI, 16, Color(data.surface_color2, 0.20), 1.2 / maxf(render_zoom, 0.001))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## R14: 우주에서 보는 행성 표면은 착륙 뒤 만나는 바이옴 구성과 같다.
+## 바이옴마다 다른 띠가 표면에 드러나, 착륙 전에 "무엇이 있는 행성인가"가 보인다.
+func _draw_biome_bands(r: float) -> void:
+	if data.biomes.is_empty():
+		return
+	for biome in data.biomes:
+		var span := float(biome["span"])
+		if span <= 0.01:
+			continue
+		var start := float(biome["start"])
+		var biome_id := String(biome["id"])
+		var definition := Biome.definition(biome_id)
+		var band_color: Color = definition["surface"]
+		# 표면 결: 바이옴마다 다른 두께·반지름의 띠를 겹쳐 색만 다른 원이 되지 않게 한다.
+		draw_arc(Vector2.ZERO, r * 0.74, start, start + span, 48, Color(band_color, 0.20), r * 0.30)
+		draw_arc(Vector2.ZERO, r * 0.90, start + span * 0.06, start + span * 0.94, 48,
+			Color(definition["surface2"], 0.16), r * 0.13)
+		draw_arc(Vector2.ZERO, r * 0.57, start + span * 0.12, start + span * 0.88, 40,
+			Color(definition["accent"], 0.10), r * 0.16)
+
+
+## R14: 조사 지점의 위치가 궤도에서도 보인다. 아직 조사하지 않은 지점은 깜박인다.
+func _draw_site_beacons(r: float) -> void:
+	if data.sites.is_empty():
+		return
+	var pulse_time := Time.get_ticks_msec() * 0.0016
+	for site in data.sites:
+		var investigated := GameState.site_investigated(String(site["id"]))
+		var angle := float(site["angle"])
+		var at := Vector2.from_angle(angle) * r * 0.90
+		var color := SiteCatalog.color(String(site["kind"]))
+		if investigated:
+			draw_circle(at, r * 0.014, Color(color.darkened(0.55), 0.30))
+			continue
+		var pulse := 0.5 + 0.5 * sin(pulse_time + float(site["index"]) * 1.7)
+		draw_circle(at, r * (0.028 + 0.010 * pulse), Color(color, 0.16 + 0.06 * pulse))
+		draw_circle(at, r * 0.011, Color(color.lightened(0.35), 0.80))
+
+
+## R14: 한쪽이 그늘진 행성은 표면 띠도 함께 어두워져 입체감이 생긴다.
+## 밝은 쪽과 어두운 쪽의 경계가 행성 종류와 무관하게 같은 방향을 유지한다.
+func _draw_terminator(r: float) -> void:
+	var shadow := PackedVector2Array()
+	var steps := 40
+	for i in steps + 1:
+		var angle := PI * 0.5 + PI * float(i) / float(steps)
+		shadow.append(Vector2(cos(angle), sin(angle)) * r)
+	draw_colored_polygon(shadow, Color(0.02, 0.03, 0.06, 0.20))
+	draw_arc(Vector2.ZERO, r * 0.997, PI * 1.5, PI * 0.5, 40, Color(0.02, 0.03, 0.06, 0.12), r * 0.06)

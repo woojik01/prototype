@@ -217,10 +217,24 @@ R9·R10에서 확보한 "겹침 0 · 셀 이탈 0"을 유지한 채, 우주를 �
 - **플레이 입구를 열었습니다**: `export_presets.cfg`에 **Web 프리셋**을 추가하고(`variant/thread_support=false`라 COOP/COEP 헤더 없이 동작), `.github/workflows/web-demo.yml`이 main 푸시마다 웹 빌드를 만들어 **GitHub Pages**에 올립니다. 빌드 산출물은 `build/web`이며 `.gitignore`에 넣었습니다. R12까지의 공식 경로는 "소스 zip + Godot 4.8" 하나뿐이었습니다.
 - **검증**: 신규 `tests/first_ten_minutes_runner.gd` + 기존 25개(Near-Miss 포함) = **26개 스위트 전부 통과**(Godot 4.8-stable headless). 테스트는 대시 배율과 기본 속도 불변, Shift 매핑, 0.1초 이동 거리의 배수 관계, 흔들림의 크기·감쇠·카메라 offset 반영, 타이틀 배경 별 수와 시간 진행, 숫자 키 시작(빈 슬롯=새 게임·기록 있음=이어하기·새로하기 확인), 조각 경로 문구와 표시 조건을 직접 확인합니다. 웹 내보내기는 같은 4.8-stable 템플릿으로 로컬에서 `build/web/index.html` 생성까지 확인했습니다.
 
-### 다음 단계: R14 우주 끝 너머 (계획)
+### R14 표면 탐험 재설계 (완료)
 
-R1~R13으로 개방형 구조·행성 다양성·항성계·기록·장비 등급·첫 플레이 경험·플레이 입구를 확보했습니다. 남은 것은 **경계 너머**입니다. 분석과 계획은 [`docs/EXPLORATION_SPEC.md`](docs/EXPLORATION_SPEC.md)에 있습니다.
-- **R14 우주 끝 너머**: 300,000은 엔딩이 아니라 통과 가능한 경계. 지금은 경계 도달을 `edge_crossing`으로 일지에 남기는 단계까지 와 있고(Near-Miss 절 참고), 너머에서 탐험이 계속되는 구조는 남아 있습니다.
+착륙 뒤의 경험을 "원주를 돌며 색이 다른 지면을 본다"에서 "행성마다 다른 풍경을 걸어 다니며 조사한다"로 바꿨습니다. 기존 시스템(절차적 우주·항성계·바이옴·원주 이동·채굴·발견형 제작·장비 트리·항해 일지·자동 저장·경계 드라이브·Near-Miss·엔딩)은 그대로 두고, 그 위에 표면 경험을 얹었습니다.
+
+- **원경이 생겼습니다**: 화면 공간에 `scripts/surface_backdrop.gd`가 지평선 뒤로 **시차를 두는 능선 2~3층과 대기 띠, 흐르는 입자**를 그립니다. 능선 모양은 바이옴이 정합니다(빙벽·화산 원뿔·메사·수정 첨탑·해식 기둥·사구 곡선 등 14종). 각 층은 한 바퀴에 정수 타일만큼 흐르도록 정규화해 **각도가 0으로 돌아올 때 이음매가 보이지 않습니다**. 바이옴 경계를 넘을 때만 다시 만들기 때문에 매 프레임 비용은 시차 이동뿐입니다.
+- **바이옴 15종이 네 축으로 갈립니다**: `scripts/surface_visuals.gd`가 바이옴마다 **지면 결(pattern)·원경(backdrop)·대기 입자(ambient)·중경 오브젝트(objects)** 를 따로 정의합니다. 색만 바꾸는 차별화를 피하려고 네 축을 각각 분리했고, 15종의 서명(signature)이 모두 다르다는 것을 테스트가 확인합니다. 지면 결 15종(얼음 결·균열선·늪 고리·수정 면·분화구 밭·층리 띠·파편 지대·유리 물결·용암 균열·재 퇴적·파도선·소금 균열·사구 물결·협곡 층·자갈)을 실제로 그립니다.
+- **중경 오브젝트 19종**: 얼음 첨탑·얼음판·얼음 바위·갈대·가스 분출구·수정 군락·돌·바위·암편·파편·유리 파편·사구 둔덕·현무암 조각·용암석·재 더미·해식 기둥·소금 결정·메사 돌이 바이옴별 밀도로 배치됩니다(`SurfaceVisuals.object_placements`, 시드 결정론). 랜드마크는 크기를 **1.45~2.25배**로 키우고, 희귀 랜드마크에는 **빛기둥**을 세워 일반 소품과 구분했습니다.
+- **조사 지점 6종**: `scripts/site_catalog.gd` + `scripts/exploration_site.gd`. 행성마다 **6~14개**가 표면 반지름에 맞춰 배치되고, 종류는 행성 종류별 풀에서 나옵니다. **고대 탐사 장비(자원+조각) · 외계 구조물(조각 2+희귀 자원) · 지표 이상 현상(엑시움+탐사 스캔 증폭) · 희귀 광물 군락(드릴 II 필요, 바이옴 자원 대량) · 버려진 탐사선(연료+조각) · 특수 신호 추적(다음 지점 방향)** 여섯 가지는 관측 시간·보상·연출이 모두 다릅니다. 멀리서는 **빛기둥**으로 보이고, 620px 안으로 들어오면 세부 형상과 조사 링이 드러나며, 조사가 끝난 지점은 힘을 잃은 모습으로 남습니다.
+- **관측은 길게 누르기**: 채굴 대상이 없고 랜드마크가 사거리에 없을 때 `F`(터치에서는 채굴 버튼)를 누르고 있으면 진행률이 차오르고, 다 채우면 보상·고리·파편·화면 흔들림이 한 번에 터집니다. 프롬프트는 `[F] 길게 눌러 조사 · 외계 구조물`처럼 **무엇을 조사하는지**를 적고, 진행 중에는 퍼센트로 바뀝니다. 얼음 아래의 신호와 랜드마크 조사는 기존대로 우선합니다.
+- **채굴 손맛**: 채굴을 시작하는 순간 대상에서 **불똥**이 튀고 화면이 살짝 흔들립니다. 캐낸 자리에는 **지표 흔적**(파인 자리+파편+자원색 잔광)이 남아 지나온 길이 보입니다. 희귀 자원은 **고리 연출 + 1.7배 흔들림 + 전용 알림**으로 구분됩니다.
+- **우주와 표면이 이어집니다**: 궤도에서 보는 행성에 **바이옴 띠**(바이옴 정의의 색을 그대로 사용)와 **조사 지점 표식**(미조사는 깜박임)이 그려지고, 한쪽이 그늘지는 명암이 더해집니다. 착륙 전에 "이 행성에 무엇이 있는지"가 보이고, 착륙하면 같은 바이옴·같은 지점을 만납니다.
+- **저장 v4**: `progress.sites`(조사한 지점)가 추가됐습니다. v1~v3 저장은 그대로 열리고, 없던 절은 빈 목록으로 채워집니다(`SaveSystem._migrate`).
+- **검증**: 신규 `tests/r14_surface_redesign_runner.gd` + 기존 26개 = **27개 스위트**. 렌더 작업에는 신규 `tests/r14_render_check_runner.gd`가 붙어, Xvfb + 소프트웨어 GL에서 **행성 종류를 바꿔 가며 실제 화면의 지면 평균색·색 가짓수·명암 폭**을 재고 행성끼리 비교합니다(헤드리스에서는 측정 불가를 알리고 끝납니다).
+
+### 다음 단계: 경계 너머와 세션 구조 (계획)
+
+R1~R14으로 개방형 구조·행성 다양성·항성계·기록·장비 등급·첫 플레이 경험·플레이 입구·표면 탐험을 확보했습니다. 남은 것은 **경계 너머**입니다. 분석과 계획은 [`docs/EXPLORATION_SPEC.md`](docs/EXPLORATION_SPEC.md)에 있습니다.
+- **경계 너머**: 300,000은 엔딩이 아니라 통과 가능한 경계. 지금은 경계 도달을 `edge_crossing`으로 일지에 남기는 단계까지 와 있고(Near-Miss 절 참고), 너머에서 탐험이 계속되는 구조는 남아 있습니다.
 - **리뷰에서 남긴 것**: 우주선 도색 같은 코스메틱(수익화 씨앗), 15~20분 완결형 세션 구조, 항해 일지 공유 카드는 콘텐츠 설계가 필요해 R13 범위에서 제외했습니다.
 
 아래 M8~M8.2 절은 이력 기록입니다. 위 항목과 충돌하는 설명(필수 순서, 다음 목표, 해독기, 관문 3회)은 더 이상 현재 동작이 아닙니다.
@@ -420,7 +434,7 @@ M8.1은 새 콘텐츠를 추가하지 않고 "우주선을 항상 보고 조종�
 
 ## 테스트
 
-Godot 4.8에서 다음을 실행합니다. `main`에 푸시하거나 PR을 올리면 `.github/workflows/godot-tests.yml`이 **같은 26개 스위트**를 Godot 4.8-stable headless로 실행하고, 하나라도 실패하면 워크플로가 실패합니다. 같은 워크플로의 두 번째 작업(`render-perf`)은 Xvfb + 소프트웨어 GL로 `fps_runner`를 돌려 **공전 ON/OFF 프레임을 실측**합니다(`package.yml`의 ZIP 패키징은 그대로 유지).
+Godot 4.8에서 다음을 실행합니다. `main`에 푸시하거나 PR을 올리면 `.github/workflows/godot-tests.yml`이 **같은 27개 스위트**를 Godot 4.8-stable headless로 실행하고, 하나라도 실패하면 워크플로가 실패합니다. 같은 워크플로의 두 번째 작업(`render-perf`)은 Xvfb + 소프트웨어 GL로 `fps_runner`를 돌려 **공전 ON/OFF 프레임을 실측**합니다(`package.yml`의 ZIP 패키징은 그대로 유지).
 
 ```bash
 godot --headless --path . --import
@@ -449,10 +463,14 @@ godot --headless --path . --script res://tests/orbit_runner.gd
 godot --headless --path . --script res://tests/perf_runner.gd
 godot --headless --path . --script res://tests/m8_telemetry_flag_runner.gd --m8-telemetry
 godot --headless --path . --script res://tests/r12_first_expedition_runner.gd
+godot --headless --path . --script res://tests/r14_surface_redesign_runner.gd
 godot --headless --path . --script res://tests/first_ten_minutes_runner.gd
 
 # 렌더 프레임 측정(헤드리스에는 렌더가 없어 실제 표시 장치 또는 Xvfb가 필요합니다)
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --script res://tests/fps_runner.gd --rendering-driver opengl3
+
+# R14 표면 실제 렌더 확인(행성 종류별 지면 색·색 가짓수·명암 폭)
+xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --script res://tests/r14_render_check_runner.gd --rendering-driver opengl3
 ```
 
 `open_world_runner`는 R1 개방화를 검증합니다: (1) 어떤 제작도 다른 제작을 선행 조건으로 요구하지 않음, (2) 엑시움 신호를 착륙·채굴·조사 없이 즉시 회수, (3) 관문 0회로 엔딩 도달, (4) 관문 이탈이 선체 손상·선체 파손을 만들지 않음, (5) 목표 지시 UI(다음 목표·미충족·목표 화살표·관문 진행)의 부재, (6) 강제 온보딩 문구 부재, (7) 아르고가 특별 취급 없는 일반 폐우주선 보상만 지급. `m8_telemetry_flag_runner`는 계측이 `--m8-telemetry` 인자로만 켜지고 개인 식별 필드를 남기지 않는지 확인합니다.
@@ -513,6 +531,10 @@ scripts/crafting_card.gd     레시피 카드·아이콘·미니 게이지 그�
 scripts/resource_icons.gd    자원 HUD와 카드가 공유하는 도형 아이콘
 scripts/planet_data.gd       바이옴 구간·높이 샘플·랜드마크·노드 자원·지면 질감
 scripts/biome.gd            R9 바이옴 15종 정의(파형·색·자원·랜드마크 풀)와 구간 가중치
+scripts/surface_visuals.gd  R14 바이옴별 시각 프로필(지면 결·원경·대기·중경 오브젝트·능선)
+scripts/surface_backdrop.gd R14 화면 공간 원경(시차 능선·대기 띠·입자)
+scripts/site_catalog.gd     R14 조사 지점 6종 정의·결정론 배치·보상 계산
+scripts/exploration_site.gd R14 조사 지점 표면 표현(빛기둥·형상·조사 링·완료 상태)
 scripts/resource_catalog.gd  자원 7종 ID·표시 이름·대표색·행성 종류 매핑
 scripts/resource_node.gd     시드 기반 노드 배치·남은 개수·채굴 시각
 scripts/mining_controller.gd 채굴 입력 판정·진행도·노드당 수집 로직

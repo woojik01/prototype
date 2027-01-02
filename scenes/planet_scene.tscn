@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/planet_scene.gd" id="1_planet_scene"]
 [ext_resource type="Script" path="res://scripts/planet_sky.gd" id="2_sky"]
@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://scripts/virtual_joystick.gd" id="5_joy"]
 [ext_resource type="Script" path="res://scripts/starfield.gd" id="6_stars"]
 [ext_resource type="Script" path="res://scripts/resource_hud.gd" id="7_resource_hud"]
+[ext_resource type="Script" path="res://scripts/surface_backdrop.gd" id="8_backdrop"]
 
 [node name="PlanetScene" type="Node2D"]
 script = ExtResource("1_planet_scene")
@@ -24,6 +25,14 @@ script = ExtResource("6_stars")
 
 [node name="SkyLayer" type="CanvasLayer" parent="."]
 layer = -1
+
+[node name="Backdrop" type="Control" parent="SkyLayer"]
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("8_backdrop")
 
 [node name="Sky" type="Control" parent="SkyLayer"]
 anchor_right = 1.0

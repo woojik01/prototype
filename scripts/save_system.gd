@@ -8,8 +8,9 @@ extends RefCounted
 
 ## v2(R10): 항성계 발견 상태와 항해 일지가 추가됐다.
 ## v3(R11): 장비 등급(`progress.equipment`)이 추가됐다.
-## v1·v2 파일은 그대로 읽고, 없던 값은 그때의 플래그에서 이관한다.
-const VERSION := 3
+## v4(R14): 표면 조사 지점(`progress.sites`)이 추가됐다.
+## v1~v3 파일은 그대로 읽고, 없던 값은 기본값(빈 목록)으로 채운다.
+const VERSION := 4
 const SLOT_COUNT := 3
 const SLOT_PREFIX := "user://edgeward_slot"
 const SLOT_SUFFIX := ".json"
@@ -174,6 +175,9 @@ static func _migrate(data: Dictionary) -> Dictionary:
 		migrated["discovery"] = _discovery_from_v1(migrated)
 	# R11 v3: 장비 등급 절은 만들지 않는다. 없으면 `GameState.restore_from`이 당시의
 	# 불리언 플래그에서 등급을 이관하므로, 여기서 빈 절을 넣으면 그 정보를 덮어쓴다.
+	# R14 v4: 조사 지점 목록. v1~v3에는 없으므로 빈 목록으로 시작한다(진행 손실 없음).
+	if not migrated["progress"].has("sites") or typeof(migrated["progress"]["sites"]) != TYPE_ARRAY:
+		migrated["progress"]["sites"] = []
 	return migrated
 
 

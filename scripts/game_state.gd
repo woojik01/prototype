@@ -80,6 +80,8 @@ var equipment = EquipmentScript.new()
 var investigated_landmarks: Dictionary = {}
 ## R12: 조사한 얼음 신호("planet_id:index"). 같은 신호의 보상은 한 번만 지급한다.
 var ice_signals: Dictionary = {}
+## R14: 조사한 지점("planet_id:site:index"). 같은 지점의 보상은 한 번만 지급한다.
+var investigated_sites: Dictionary = {}
 ## M8.1: 제작 여부(drive_ready)와 현재 가동 여부(drive_active)를 분리한다.
 ## 제작 직후에도 자동으로 켜지지 않고, 플레이어가 Q 키/모바일 버튼으로 토글한다.
 var drive_active := false
@@ -594,6 +596,7 @@ func reset_progress() -> void:
 	discovery.reset()
 	investigated_landmarks.clear()
 	ice_signals.clear()
+	investigated_sites.clear()
 	drive_active = false
 	distance_from_earth = 0.0
 	max_distance_from_earth = 0.0
@@ -1030,6 +1033,54 @@ func _ice_signal_reward(key: String) -> Dictionary:
 	}
 
 
+## R14 표면 조사 지점. 종류마다 보상이 다르고, 같은 지점은 한 번만 보상한다.
+func site_investigated(site_id: String) -> bool:
+	return investigated_sites.has(site_id)
+
+
+func investigate_site(planet_id: String, site_index: int, site_kind: String, biome_resource: String) -> Dictionary:
+	var key := "%s:site:%d" % [planet_id, site_index]
+	var reward := SiteCatalog.reward(site_kind, biome_resource)
+	if investigated_sites.has(key):
+		return {"first": false, "label": String(reward["label"])}
+	investigated_sites[key] = true
+	var planet_name := planet_id
+	var planet_index := get_landable_index(planet_id)
+	if planet_index >= 0:
+		planet_name = String(landable_bodies[planet_index].display_name)
+	# 자원 보상
+	var resources: Dictionary = reward["resources"]
+	for resource_id in resources:
+		gain_resource(String(resource_id), int(resources[resource_id]), "site")
+	# 엑시움
+	if int(reward["exium"]) > 0:
+		gain_resource(ResourceCatalogScript.EXIUM, int(reward["exium"]), "site")
+	# 연료
+	if float(reward["fuel"]) > 0.0:
+		fuel = clampf(fuel + float(reward["fuel"]), 0.0, fuel_max())
+		stats_changed.emit()
+	# 지식 조각
+	for i in int(reward["fragments"]):
+		acquire_fragment(KnowledgeScript.SOURCE_LANDMARK, "%s:frag%d" % [key, i])
+	# 탐사 스캔 증폭(우주로 돌아가면 발견 거리가 실제로 넓어진다)
+	if float(reward["scan"]) > 0.0:
+		near_miss_scan_boost = maxf(near_miss_scan_boost, float(reward["scan"]))
+		near_miss_scan_bonus = maxf(near_miss_scan_bonus, Tuning.NEAR_MISS_SCAN_BOOST_SCALE)
+	if discovery.record_landmark(key, String(reward["label"]), planet_name, distance_from_earth):
+		discovery_logged.emit(DiscoveryLogScript.CATEGORY_LANDMARK, String(reward["label"]))
+	telemetry_event("site_investigated", {
+		"planet": planet_id, "kind": site_kind, "index": site_index,
+	})
+	core_loop_changed.emit()
+	return {
+		"first": true,
+		"label": String(reward["label"]),
+		"detail": String(reward["detail"]),
+		"text": SiteCatalog.reward_text(reward),
+		"reveals": bool(reward["reveals"]),
+	}
+
+
 ## 일지 요약. 타이틀·일시정지가 같은 문구를 쓴다.
 func discovery_summary_text() -> String:
 	return "항해 일지 · %d건" % discovery.total_count()
@@ -1135,6 +1186,7 @@ func snapshot() -> Dictionary:
 			"max_distance_from_earth": int(max_distance_from_earth),
 			"knowledge_known": knowledge.known_count(),
 			"knowledge_total": knowledge.total_count(),
+			"sites": investigated_sites.keys(),
 			"landing_count": landing_count,
 			"mining_count": mining_count,
 			"craft_count": craft_count,
@@ -1211,6 +1263,12 @@ func restore_from(data: Dictionary) -> bool:
 	investigated_landmarks.clear()
 	for key in knowledge_data.get("landmarks_investigated", []):
 		investigated_landmarks[String(key)] = true
+
+	# 4b) R14 조사 지점. v3 이전 저장에는 없으므로 빈 상태로 시작한다.
+	var progress_sites: Dictionary = data.get("progress", {})
+	investigated_sites.clear()
+	for key in progress_sites.get("sites", []):
+		investigated_sites[String(key)] = true
 
 	var progress: Dictionary = data.get("progress", {})
 	# 5b) R11 장비 등급. v1·v2 저장에는 없으므로 그때의 불리언 플래그를 등급으로 흡수한다.

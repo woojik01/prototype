@@ -17,6 +17,11 @@ const FEATURE_CRYSTAL := "crystal"
 const FEATURE_CRATER := "crater"
 const FEATURE_ROCK := "rock"
 const FEATURE_VENT := "vent"
+## R14: 바이옴별 소품. 지면 위에 서는 작은 지형물의 종류가 바이옴마다 다르다.
+const FEATURE_SPIKE := "spike"
+const FEATURE_SHARD := "shard"
+const FEATURE_MOUND := "mound"
+const FEATURE_BASALT := "basalt"
 
 const NODE_MIN_GAP_RATIO := 0.55
 const NODE_SPACING := 180.0
@@ -150,6 +155,10 @@ var node_states: Dictionary = {}
 var guaranteed := false
 var height_samples := PackedFloat32Array()
 var features: Array = []
+## R14: 바이옴별 중경 오브젝트(얼음 첨탑·수정 군락·바위·사구 ...). 배치만 저장한다.
+var surface_objects: Array = []
+## R14: 조사 지점. 각도·종류·보상이 행성 시드에서 결정론적으로 나온다.
+var sites: Array = []
 var landmarks: Array = []
 ## R12: 우주 화면에서 신호 위치만 알기 위한 저비용 준비가 끝났는지(높이·질감·노드는 만들지 않는다).
 var _signal_preview_ready := false
@@ -229,6 +238,8 @@ func ensure_surface() -> void:
 	_generate_height_samples()
 	_generate_features()
 	_generate_textures()
+	_generate_objects()
+	_generate_sites()
 	_generate_surface_details()
 	_generate_nodes()
 	node_count = node_angles.size()
@@ -480,7 +491,8 @@ func _generate_landmarks() -> void:
 		landmarks.append({
 			"angle": angle,
 			"kind": landmark_id,
-			"size": rng.randf_range(0.85, 1.35),
+			# R14: 랜드마크를 배경 장식이 아니라 "멀리서도 보이는 구조물"로 키운다.
+			"size": rng.randf_range(1.45, 2.25),
 		})
 
 
@@ -693,6 +705,62 @@ func _generate_textures() -> void:
 			"kind": String(pool[i % pool.size()]),
 			"size": rng.randf_range(0.55, 1.0),
 		})
+
+
+## R14 중경 오브젝트. 바이옴마다 오브젝트 풀과 밀도가 다르다.
+func _generate_objects() -> void:
+	surface_objects.clear()
+	if biomes.is_empty():
+		return
+	var circumference := TAU * surface_radius
+	for biome in biomes:
+		var biome_id := String(biome["id"])
+		var placements: Array = SurfaceVisuals.object_placements(biome_id, terrain_seed, circumference)
+		for placement in placements:
+			if not _biome_contains(biome_id, float(placement["angle"])):
+				continue
+			surface_objects.append(placement)
+	surface_objects.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["angle"]) < float(b["angle"])
+	)
+
+
+## 바이옴 구간 안쪽인지(경계는 이웃 바이옴과 겹쳐도 된다).
+func _biome_contains(biome_id: String, angle: float) -> bool:
+	for biome in biomes:
+		if String(biome["id"]) != biome_id:
+			continue
+		if Biome.segment_weight(angle, float(biome["start"]), float(biome["span"])) > 0.35:
+			return true
+	return false
+
+
+## R14 조사 지점. 행성 종류별 풀에서 종류를 섞어 배치한다.
+func _generate_sites() -> void:
+	sites = SiteCatalog.sites_for(id, terrain_seed, kind, surface_radius)
+
+
+## 각도에서 가장 가까운 조사 지점. 없으면 빈 사전.
+func nearest_site(angle: float) -> Dictionary:
+	if sites.is_empty():
+		return {}
+	var best := {}
+	var best_arc := INF
+	for site in sites:
+		var arc := absf(angle_delta(float(site["angle"]), angle)) * surface_radius
+		if arc < best_arc:
+			best_arc = arc
+			best = site
+	if best.is_empty():
+		return {}
+	var copy := best.duplicate()
+	copy["arc"] = best_arc
+	return copy
+
+
+## 조사 지점의 표시 이름. 일지·알림이 같은 문구를 쓴다.
+func site_label(site: Dictionary) -> String:
+	return SiteCatalog.label(String(site.get("kind", SiteCatalog.SURVEY_BEACON)))
 
 
 func _generate_surface_details() -> void:
