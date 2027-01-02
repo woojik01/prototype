@@ -33,15 +33,25 @@ func _initialize() -> void:
 func _run() -> void:
 	_gs = root.get_node("GameState")
 	_gs.auto_change_scenes = false
+	print("R14 step: _test_surface_visuals")
 	_test_surface_visuals()
+	print("R14 step: _test_site_catalog")
 	_test_site_catalog()
+	print("R14 step: _test_surface_generation")
 	_test_surface_generation()
+	print("R14 step: _test_site_rewards")
 	_test_site_rewards()
+	print("R14 step: _test_save_v4_roundtrip")
 	_test_save_v4_roundtrip()
+	print("R14 step: _test_scene_sites")
 	await _test_scene_sites()
+	print("R14 step: _test_scene_backdrop")
 	await _test_scene_backdrop()
+	print("R14 step: _test_mining_feedback")
 	await _test_mining_feedback()
+	print("R14 step: _test_space_consistency")
 	_test_space_consistency()
+	print("R14 step: _test_surface_build_cost")
 	_test_surface_build_cost()
 	if _failures.is_empty():
 		print("R14 surface redesign tests passed")
@@ -175,6 +185,9 @@ func _test_site_rewards() -> void:
 	var data = _gs.landable_bodies[index]
 	data.ensure_surface()
 	_check(not data.sites.is_empty(), "착륙 가능한 행성에 조사 지점이 있다")
+	if data.sites.is_empty():
+		_check(false, "조사 지점이 없어 보상 검사를 진행할 수 없다")
+		return
 	var site: Dictionary = data.sites[0]
 	var key := String(site["id"])
 	_check(not _gs.site_investigated(key), "처음에는 조사하지 않은 지점이다")
@@ -210,6 +223,9 @@ func _test_save_v4_roundtrip() -> void:
 	_check(progress.has("sites"), "저장에 조사 지점 절이 있다")
 	var stored: Array = progress.get("sites", [])
 	_check(stored.size() >= 1, "조사한 지점이 저장된다 (%d)" % stored.size())
+	if stored.is_empty():
+		_gs.reset_progress()
+		return
 	var key := String(stored[0])
 	_gs.investigated_sites.clear()
 	_check(_gs.restore_from(snapshot.duplicate(true)), "R14 저장 복원에 성공한다")
@@ -244,8 +260,16 @@ func _test_scene_sites() -> void:
 	scene.set_physics_process(false)
 	scene._finish_landing()
 	_check(scene._sites.size() == data.sites.size(), "장면이 행성의 모든 조사 지점을 세운다 (%d/%d)" % [scene._sites.size(), data.sites.size()])
-	_check(scene.get_node_or_null("Sites") != null, "지점 노드가 씬에 추가된다")
-	_check(scene.get_node_or_null("Sites").get_index() == 0, "지점 노드는 지형 뒤(첫 자식)에 그려진다")
+	var sites_node := scene.get_node_or_null("Sites")
+	_check(sites_node != null, "지점 노드가 씬에 추가된다")
+	if sites_node != null:
+		_check(sites_node.get_index() == 0, "지점 노드는 지형 뒤(첫 자식)에 그려진다")
+	if data.sites.is_empty():
+		_check(false, "행성에 조사 지점이 없어 장면 검사를 진행할 수 없다")
+		scene.queue_free()
+		await process_frame
+		_gs.reset_progress()
+		return
 	# 랜드마크와 겹치지 않는 지점을 골라(조사 우선순위가 섞이지 않게) 그 위로 걸어간다.
 	var site: Dictionary = {}
 	for candidate in data.sites:
@@ -350,6 +374,11 @@ func _test_mining_feedback() -> void:
 	scene.set_physics_process(false)
 	scene._finish_landing()
 	_check(scene._resource_nodes.size() > 0, "자원 노드가 있다")
+	if scene._resource_nodes.is_empty():
+		scene.queue_free()
+		await process_frame
+		_gs.reset_progress()
+		return
 	var node = scene._resource_nodes[0]
 	node.remaining = 4
 	var particles_before: int = scene._mining_effect._particles.size()
