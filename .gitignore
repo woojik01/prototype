@@ -3,3 +3,6 @@
 
 # Build artifacts (release zips are attached to GitHub Releases, not committed)
 *.zip
+
+# Web demo export output (.github/workflows/web-demo.yml)
+build/

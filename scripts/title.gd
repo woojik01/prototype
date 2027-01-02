@@ -10,6 +10,7 @@ const SaveSystemScript = preload("res://scripts/save_system.gd")
 const UIStyleScript = preload("res://scripts/ui_style.gd")
 const SettingsPanelScript = preload("res://scripts/settings_panel.gd")
 const JournalPanelScript = preload("res://scripts/journal_panel.gd")
+const TitleBackdropScript = preload("res://scripts/title_backdrop.gd")
 
 const PROLOGUE_SCENE_PATH := "res://scenes/prologue.tscn"
 const SPACE_SCENE_PATH := "res://scenes/space_scene.tscn"
@@ -32,6 +33,7 @@ var _journal_panel: Control
 var _confirm_root: Control
 var _confirm_label: Label
 var _confirm_slot := 0
+var _backdrop: Control
 
 
 func _ready() -> void:
@@ -65,7 +67,11 @@ func _input(event: InputEvent) -> void:
 	if event.keycode < KEY_1 or event.keycode > KEY_3:
 		return
 	var slot := int(event.keycode) - KEY_0
-	if _current_panel == PANEL_PLAY and SaveSystemScript.has_slot(slot):
+	if _current_panel == PANEL_MAIN:
+		# R13: 메인에서 숫자 하나로 바로 들어간다(플레이 → 새로하기 → 슬롯 3단계를 건너뛴다).
+		quick_start_slot(slot)
+		get_viewport().set_input_as_handled()
+	elif _current_panel == PANEL_PLAY and SaveSystemScript.has_slot(slot):
 		_continue_slot(slot)
 		get_viewport().set_input_as_handled()
 	elif _current_panel == PANEL_SLOTS:
@@ -109,6 +115,15 @@ func show_settings() -> void:
 	show_panel(PANEL_SETTINGS)
 
 
+## 메인 화면에서 숫자 하나로 시작한다. 기록이 있는 슬롯은 이어하기, 빈 슬롯은 새 게임이다.
+## 덮어쓰기 확인은 그대로 둔다(기록이 있는 슬롯을 새로 시작할 때만 뜬다).
+func quick_start_slot(slot: int) -> void:
+	if SaveSystemScript.has_slot(slot):
+		_continue_slot(slot)
+		return
+	_start_new_game(slot)
+
+
 ## 저장 상태를 다시 읽어 플레이 목록(이어하기)과 슬롯 목록(새로하기)을 갱신한다.
 func refresh_slots() -> void:
 	_rebuild_continue_rows()
@@ -141,7 +156,7 @@ func continue_slots() -> Array:
 func _hint_text(panel: String) -> String:
 	match panel:
 		PANEL_MAIN:
-			return "Enter 없이 클릭/터치로 선택합니다."
+			return "숫자 1~3 으로 바로 시작 · 기록이 있으면 이어하기"
 		PANEL_PLAY:
 			return "숫자 1~3 으로 이어하기 · Esc 뒤로"
 		PANEL_SLOTS:
@@ -222,11 +237,20 @@ func _format_number(value: int) -> String:
 
 
 func _build_background() -> void:
-	var background := ColorRect.new()
-	background.color = Color(0.0196, 0.0353, 0.0784)
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(background)
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# R13: 검은 화면 대신 움직이는 우주 장면을 깐다. 글자가 읽히도록 어두운 막을 한 겹 덮는다.
+	_backdrop = TitleBackdropScript.new()
+	add_child(_backdrop)
+	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var scrim := ColorRect.new()
+	scrim.color = Color(0.008, 0.016, 0.040, 0.45)
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(scrim)
+	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+## 테스트·연출 확인용. 타이틀 배경 장면은 이 노드가 그린다.
+func backdrop() -> Control:
+	return _backdrop
 
 
 func _new_panel() -> Control:

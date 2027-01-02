@@ -17,6 +17,7 @@ var _visible_recipes: Array = []
 var _page := 0
 var _feedback_label: Label
 var _objective_label: Label
+var _fragment_hint: Label
 var _page_label: Label
 var _scroll: ScrollContainer
 var _built := false
@@ -74,6 +75,12 @@ func _build() -> void:
 	_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_objective_label.custom_minimum_size = Vector2(760, 0)
 	box.add_child(_objective_label)
+	# R13: 지식 4/19 같은 숫자만 있으면 나머지를 어디서 얻는지 알 수 없다. 획득 경로를 적는다.
+	_fragment_hint = UIStyle.make_label(Knowledge.FRAGMENT_SOURCES_TEXT, _font, UIStyle.FONT_SMALL)
+	_fragment_hint.add_theme_color_override("font_color", UIStyle.MUTED_TEXT)
+	_fragment_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_fragment_hint.custom_minimum_size = Vector2(760, 0)
+	box.add_child(_fragment_hint)
 	# 카드가 화면보다 길어지므로 목록만 스크롤한다.
 	_scroll = ScrollContainer.new()
 	_scroll.custom_minimum_size = Vector2(790, 460)
@@ -207,6 +214,8 @@ func refresh() -> void:
 	if _objective_label != null:
 		_objective_label.text = _objective_text()
 		_objective_label.add_theme_color_override("font_color", UIStyle.MUTED_TEXT)
+	if _fragment_hint != null:
+		_fragment_hint.visible = GameState.knowledge.known_count() < Knowledge.RECIPES.size()
 	var first_visible := _page * MAX_SHORTCUTS
 	var last_visible := first_visible + MAX_SHORTCUTS
 	for i in _rows.size():

@@ -79,6 +79,10 @@ var _pickup_duration := 1.0
 var _wreck_timer := 0.0
 ## R12: 얼음 신호 연출용 시간. 그리기만 쓰고 게임 상태에는 영향이 없다.
 var _visual_time := 0.0
+## R13 채집 타격감: 남은 흔들림 시간과 세기. 카메라 offset만 건드린다.
+var _shake_time := 0.0
+var _shake_duration := Tuning.MINING_SHAKE_DURATION
+var _shake_strength := 0.0
 
 
 func _ready() -> void:
@@ -257,8 +261,10 @@ func _set_camera_for_focus(focus_angle: float, zoom_value: float) -> void:
 	camera.rotation = focus_angle + PI * 0.5
 	camera.zoom = Vector2.ONE * zoom_value
 	camera.position = _surface_point(focus_angle)
+	camera.offset = Vector2.ZERO
 	camera.force_update_scroll()
 	_anchor_contact(_surface_point(focus_angle), _contact_screen)
+	camera.offset = _shake_offset()
 
 
 func _anchor_contact(point: Vector2, desired_screen: Vector2) -> void:
@@ -268,6 +274,21 @@ func _anchor_contact(point: Vector2, desired_screen: Vector2) -> void:
 	var basis := Transform2D(canvas.x, canvas.y, Vector2.ZERO)
 	camera.position += basis.affine_inverse() * (current_screen - desired_screen)
 	camera.force_update_scroll()
+
+
+## R13 채집 타격감: 짧게 흔들리고 빠르게 잦아든다. 게임 상태에는 영향이 없다.
+func _add_camera_shake(strength: float, duration: float = Tuning.MINING_SHAKE_DURATION) -> void:
+	_shake_strength = maxf(_shake_strength, strength)
+	_shake_duration = maxf(duration, 0.01)
+	_shake_time = _shake_duration
+
+
+func _shake_offset() -> Vector2:
+	if _shake_time <= 0.0 or _shake_strength <= 0.0:
+		return Vector2.ZERO
+	var falloff := _shake_time / maxf(_shake_duration, 0.001)
+	var amplitude := _shake_strength * falloff * falloff
+	return Vector2(sin(_visual_time * 96.0), cos(_visual_time * 71.0)) * amplitude
 
 
 func _space_zoom() -> float:
@@ -316,6 +337,9 @@ func _oxygen_drain_active() -> bool:
 
 func _process(delta: float) -> void:
 	_visual_time += delta
+	_shake_time = maxf(_shake_time - delta, 0.0)
+	if _shake_time <= 0.0:
+		_shake_strength = 0.0
 	GameState.current_scene_kind = "planet"
 	GameState.surface_angle = _focus_angle
 	var drain_active := _oxygen_drain_active()
@@ -395,12 +419,15 @@ func _physics_process(delta: float) -> void:
 	if _is_crafting_open():
 		_mining_input = 0.0
 		astronaut.move_axis = 0.0
+		astronaut.sprint_scale = 1.0
 		_jump_button_requested = false
 		return
 	if _phase != Phase.EXPLORE:
 		_mining_input = 0.0
+		astronaut.sprint_scale = 1.0
 		return
 	var move_axis := _read_move_axis()
+	astronaut.sprint_scale = Tuning.SURFACE_SPRINT_SCALE if _sprint_pressed(move_axis) else 1.0
 	var jump_pressed := Input.is_action_just_pressed("jump") or _jump_button_requested
 	_jump_button_requested = false
 	if Input.is_action_just_pressed("interact"):
@@ -421,6 +448,16 @@ func _read_move_axis() -> float:
 	if absf(joystick.direction.x) > 0.01:
 		axis = joystick.direction.x
 	return axis
+
+
+## R13 대시: 눌러야 빨라진다. 기본 보행 속도는 건드리지 않는다.
+## 터치에서는 조이스틱을 끝까지 미는 것으로 같은 효과를 낸다.
+func _sprint_pressed(move_axis: float) -> bool:
+	if absf(move_axis) < Tuning.INPUT_DEADZONE:
+		return false
+	if Input.is_action_pressed("sprint"):
+		return true
+	return joystick.direction.length() >= Tuning.SURFACE_SPRINT_JOYSTICK_THRESHOLD
 
 
 func _is_crafting_open() -> bool:
@@ -713,6 +750,7 @@ func _on_resource_collected(node: ResourceNode, _resource_id: String) -> void:
 	_pickup_time = 1.0
 	_pickup_duration = 1.0
 	_pickup_label.visible = true
+	_add_camera_shake(Tuning.MINING_SHAKE_STRENGTH)
 	GameState.request_autosave("mining")
 	_update_prompt()
 	_update_pickup(0.0)

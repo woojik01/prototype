@@ -194,7 +194,7 @@ R9·R10에서 확보한 "겹침 0 · 셀 이탈 0"을 유지한 채, 우주를 �
 
 콘텐츠를 늘리는 대신, 처음 실행한 플레이어가 **첫 비행 → 첫 착륙 → 첫 채집 → 첫 제작 → 첫 발견**까지 스스로 도달하도록 기존 시스템을 다듬었습니다. 새 시스템은 세 개뿐입니다: `nav_guide`(항로 안내), `flight_hints`(조작 안내), `damage_report`(피해 피드백).
 
-- **첫 비행 온보딩**: 목표를 지시하지 않고 "지금 조작 가능한 것"만 한 줄로 보여 줍니다. 첫 비행 시작 `WASD·조이스틱 추진 · Space 브레이크`, 접근이 빠를 때 `접근이 빠릅니다 · Space 브레이크`, 첫 착륙 뒤 `A/D 이동 · Space 점프 · E 이륙`, 노드 앞 `F · 누르고 있는 동안 채굴`, 우주선 곁 `C · 제작 패널`. 한 번 본 안내는 다시 나오지 않고 `flags.hints_seen`에 남습니다. 게임을 멈추지 않고 화면 가운데를 가리지 않습니다(좌하단 한 줄, 7초). 설정의 **조작 안내**로 끌 수 있습니다.
+- **첫 비행 온보딩**: 목표를 지시하지 않고 "지금 조작 가능한 것"만 한 줄로 보여 줍니다. 첫 비행 시작 `WASD·조이스틱 추진 · Space 브레이크`, 접근이 빠를 때 `접근이 빠릅니다 · Space 브레이크`, 첫 착륙 뒤 `A/D · Shift 대시 · Space 점프 · E 이륙`(R13에서 대시 추가), 노드 앞 `F · 누르고 있는 동안 채굴`, 우주선 곁 `C · 제작 패널`. 한 번 본 안내는 다시 나오지 않고 `flags.hints_seen`에 남습니다. 게임을 멈추지 않고 화면 가운데를 가리지 않습니다(좌하단 한 줄, 7초). 설정의 **조작 안내**로 끌 수 있습니다.
 - **첫 비행 난도 보정**: 아직 착륙하지 않은 구간에서만 충돌 손상을 **최대 3**으로 제한하고(`Tuning.FIRST_FLIGHT_IMPACT_DAMAGE_MAX`), **첫 착륙은 손상 0**입니다(착륙 판정·연출·계기는 그대로). 두 번째 착륙부터는 기존 표(거친 4~10 · 충돌 12~28 · 400 초과 파손)를 그대로 씁니다. 우주선 물리 상수(추력·브레이크·관성)는 바꾸지 않았습니다.
 - **피해 피드백**: 피해가 생기면 **원인 · 실제 감소량 · 선체 변화 · 회피 방법**을 한 블록으로 5초 보여 주고 선체 게이지가 깜빡입니다. 원인은 7종(`소행성 충돌 · 장애물 충돌 · 거친 착륙 · 착륙 충돌 · 첫 착륙 보정 · 표면 충돌 · 구조 비용`)이며, 실제로 피해를 만든 코드가 원인 문자열을 넘깁니다. 이전에는 소행성 충돌과 거친 착륙이 **아무 표시 없이** 선체를 8 깎았고(재현 확인), 이것이 "짧은 비행에 100 → 92"의 정체였습니다.
 - **항로 안내**: 착륙 가능 천체를 먼저, 회수 대상을 그다음으로 가까운 순서로 안내합니다. 화면 밖 대상은 가장자리 화살표(여백 78px)와 거리, 화면 안 대상은 그 자리에 링과 `착륙`/`회수` 구분으로 표시합니다. `T`로 대상을 바꾸며, 목적지를 강제하지 않습니다(관문·목표 문구 없음). 설정의 **항로 안내**로 끌 수 있습니다.
@@ -205,10 +205,23 @@ R9·R10에서 확보한 "겹침 0 · 셀 이탈 0"을 유지한 채, 우주를 �
 - **저장**: 새 키 두 개(`flags.hints_seen`, `flags.ice_signals`)만 늘었고 v1·v2·v3 파일을 그대로 읽습니다.
 - **검증**: 신규 `tests/r12_first_expedition_runner.gd` + 기존 23개 = **24개 스위트 전부 통과**(Godot 4.8 headless). 테스트는 위 항목을 직접 확인합니다(첫 비행 손상 상한·첫 착륙 0·착륙 뒤 기존 표·피해 문구와 감소량 일치·항로 후보 순서와 화면 밖 화살표·안내 1회성과 저장·등급 델타와 실제 효과 일치·산소 286초/현재·최대 표기·얼음 신호 1개와 보상·재조사 차단·저장 왕복·구버전 저장 호환).
 
-### 다음 단계: R13 우주 끝 너머 (계획)
+### R13 첫 화면과 손맛 (완료)
 
-R1~R12로 개방형 구조·행성 다양성·항성계·기록·장비 등급·첫 플레이 경험을 확보했습니다. 남은 것은 **경계 너머**입니다. 분석과 계획은 [`docs/EXPLORATION_SPEC.md`](docs/EXPLORATION_SPEC.md)에 있습니다.
-- **R13 우주 끝 너머**: 300,000은 엔딩이 아니라 통과 가능한 경계. 너머에서 탐험이 계속됩니다.
+외부 플레이 리뷰의 지적 중 **코드로 고칠 수 있는 것**만 처리했습니다. 리뷰의 우선순위는 "첫 10분 템포 → 눈에 보이는 차별점 → 짧은 완결형 세션 → 수익화"였고, R13은 그중 첫 화면·표면 템포·채집 손맛·플레이 입구를 다룹니다. 목표 지시 UI와 강제 순서는 R1 결정대로 넣지 않았습니다.
+
+- **타이틀에 장면이 생겼습니다**: 검은 배경 + 버튼 3개였던 메인 화면이 **움직이는 우주 장면** 위에 놓입니다(`scripts/title_backdrop.gd`). 별 222개가 세 층으로 흐르고, 성운 세 덩이가 깔리고, 행성 하나가 화면 오른쪽 아래를 채우며, **게임에 나오는 그 우주선**이 추진 화염을 깜빡이며 34초에 한 번 화면 위쪽을 가로지릅니다(`Ship` 노드를 그대로 띄우므로 타이틀과 실제 기체 그림이 같습니다). 텍스처·셰이더 없이 도형만 쓰고 시드는 고정이라, 같은 장면이 웹 빌드에서도 그대로 나옵니다. 글자가 읽히도록 어두운 막(`scrim`)을 한 겹 덮습니다.
+- **메뉴 3단계를 1단계로**: 메인에서 **숫자 1~3**을 누르면 바로 들어갑니다. 기록이 있는 슬롯은 **이어하기**, 빈 슬롯은 **새 게임**입니다(`title.quick_start_slot()`). 실수로 덮어쓰지 않도록, 기록이 있는 슬롯의 **새로하기**는 기존처럼 확인을 거칩니다.
+- **표면 대시**: 이동 중 `Shift`(터치에서는 조이스틱을 끝까지 밀기)를 누르면 **1.6배**로 빨라집니다(`Tuning.SURFACE_SPRINT_SCALE`). 기본 보행 속도는 **150 그대로** 두어 "한 바퀴 55~140초" 계약과 기존 튜닝 근거를 건드리지 않았습니다. R12 실측에서 가장 먼 착륙 지점도 노드까지 742px이었으므로, 첫 자원까지 **4.9초 → 3.1초**가 됩니다. 대시는 상태를 새로 세우면(착륙·이륙·제작 패널) 자동으로 풀립니다.
+- **채집 손맛**: 자원을 얻는 순간 카메라가 **7px, 0.22초** 흔들리고 빠르게 잦아듭니다(`Tuning.MINING_SHAKE_STRENGTH`·`MINING_SHAKE_DURATION`). 흔들림은 `Camera2D.offset`만 건드리므로 위치·판정·저장에 영향이 없고, 카메라가 따라가는 기준점 계산에서도 빠집니다.
+- **지식 4/19의 나머지 15개를 어디서 얻는지 표시**: 제작 패널 상단이 `지식 조각 · 폐우주선 도킹 · 엑시움 신호 회수 · 표면 랜드마크 조사 · 성단·성운 관측` 한 줄을 적고, 모든 레시피를 알게 되면 사라집니다(`Knowledge.FRAGMENT_SOURCES_TEXT`). 숫자만 있던 자리입니다.
+- **플레이 입구를 열었습니다**: `export_presets.cfg`에 **Web 프리셋**을 추가하고(`variant/thread_support=false`라 COOP/COEP 헤더 없이 동작), `.github/workflows/web-demo.yml`이 main 푸시마다 웹 빌드를 만들어 **GitHub Pages**에 올립니다. 빌드 산출물은 `build/web`이며 `.gitignore`에 넣었습니다. R12까지의 공식 경로는 "소스 zip + Godot 4.8" 하나뿐이었습니다.
+- **검증**: 신규 `tests/first_ten_minutes_runner.gd` + 기존 25개(Near-Miss 포함) = **26개 스위트 전부 통과**(Godot 4.8-stable headless). 테스트는 대시 배율과 기본 속도 불변, Shift 매핑, 0.1초 이동 거리의 배수 관계, 흔들림의 크기·감쇠·카메라 offset 반영, 타이틀 배경 별 수와 시간 진행, 숫자 키 시작(빈 슬롯=새 게임·기록 있음=이어하기·새로하기 확인), 조각 경로 문구와 표시 조건을 직접 확인합니다. 웹 내보내기는 같은 4.8-stable 템플릿으로 로컬에서 `build/web/index.html` 생성까지 확인했습니다.
+
+### 다음 단계: R14 우주 끝 너머 (계획)
+
+R1~R13으로 개방형 구조·행성 다양성·항성계·기록·장비 등급·첫 플레이 경험·플레이 입구를 확보했습니다. 남은 것은 **경계 너머**입니다. 분석과 계획은 [`docs/EXPLORATION_SPEC.md`](docs/EXPLORATION_SPEC.md)에 있습니다.
+- **R14 우주 끝 너머**: 300,000은 엔딩이 아니라 통과 가능한 경계. 지금은 경계 도달을 `edge_crossing`으로 일지에 남기는 단계까지 와 있고(Near-Miss 절 참고), 너머에서 탐험이 계속되는 구조는 남아 있습니다.
+- **리뷰에서 남긴 것**: 우주선 도색 같은 코스메틱(수익화 씨앗), 15~20분 완결형 세션 구조, 항해 일지 공유 카드는 콘텐츠 설계가 필요해 R13 범위에서 제외했습니다.
 
 아래 M8~M8.2 절은 이력 기록입니다. 위 항목과 충돌하는 설명(필수 순서, 다음 목표, 해독기, 관문 3회)은 더 이상 현재 동작이 아닙니다.
 
@@ -305,14 +318,15 @@ M8.1은 새 콘텐츠를 추가하지 않고 "우주선을 항상 보고 조종�
 
 ## 다운로드
 
+- **웹에서 바로 플레이**: [woojik01.github.io/prototype](https://woojik01.github.io/prototype/) — main 푸시마다 `.github/workflows/web-demo.yml`이 웹 빌드를 만들어 올립니다. 저장소 설정의 **Settings > Pages > Build and deployment > Source**가 **GitHub Actions**여야 배포됩니다(최초 1회).
 - **Actions 아티팩트**: [Actions 탭](https://github.com/woojik01/prototype/actions)의 최신 `Package EDGEWARD prototype` 실행에서 `prototype-m7.zip` 아티팩트를 내려받습니다. main 푸시할 때마다 자동 생성됩니다. 프로젝트 파일이 포함되고 `.git`과 `.godot` 캐시는 제외됩니다.
 - **main 소스 zip**: [main.zip](https://github.com/woojik01/prototype/archive/refs/heads/main.zip)에서 받습니다. (GitHub 로그인 필요)
 
 ### 배포 경로 점검 (R12)
 
 - **아티팩트 내용 검증**: `package.yml`과 같은 방식(`git ls-files | zip`)으로 만든 zip에 **162개 파일**(`project.godot`, `scenes/`, `scripts/` 90개, `tests/`, `docs/`)이 들어 있고 `.godot`·`.git`은 빠져 있습니다. 즉 받은 zip을 Godot 4.8로 바로 열 수 있습니다.
-- **웹 데모**: 저장소 홈페이지 주소(`https://prototype-ruddy-delta.vercel.app`)는 **HTTP 404**를 돌려줍니다(`/index.html`도 404). Vercel의 GitHub 검사 자체는 success로 표시되지만, 저장소에 `index.html`도 웹 빌드 산출물도 없어 실제로 제공되는 화면이 없습니다. 저장소에는 Vercel 설정도, Web/PC 내보내기 프리셋도 없습니다(`export_presets.cfg`에는 Android 프리셋만 있고 패키지 이름이 `com.example.$genname` 자리표시자입니다). 그래서 R12는 **PC(소스 + Godot 4.8) 경로 하나**를 공식 경로로 둡니다. 웹 빌드는 기술 구조가 지원하지 않아 이번 범위에 넣지 않았습니다.
-- **실행 확인**: Near-Miss·우주 끝 발견 코드 변경본 `36884f65`의 [Godot workflow #15](https://github.com/woojik01/prototype/actions?query=36884f65)와 Package workflow #29가 성공했습니다. Godot workflow는 25개 Godot 4.8-stable headless 스위트가 모두 `tests passed`를 출력하고 종료 코드 0이어야 통과하며, 별도 Xvfb 작업도 `render perf PASSED`를 확인합니다. 로컬의 정적 구조 검사와 Python 모델 검사는 보완 자료일 뿐 엔진 테스트를 대체하지 않습니다. GPU 실기기 FPS와 실제 입력을 사용한 수동 플레이테스트는 아직 진행하지 않았습니다.
+- **웹 데모**: R12까지는 저장소 홈페이지(`https://prototype-ruddy-delta.vercel.app`)가 **HTTP 404**였고, 저장소에 웹 빌드 산출물도 Web 프리셋도 없었습니다. **R13에서 Web 프리셋과 Pages 배포 워크플로를 넣었습니다**(`export_presets.cfg`의 `preset.1` = "Web", `.github/workflows/web-demo.yml`). 내보내기 결과는 `build/web/index.html` + `.pck` + `.wasm`(약 32MB)이고, `thread_support=false`라 별도 헤더 설정 없이 정적 호스팅에서 동작합니다. 구 홈페이지 주소(Vercel)는 그대로 두면 여전히 404이므로, 공식 플레이 주소는 Pages 주소입니다.
+- **실행 확인**: Near-Miss·우주 끝 발견 코드 변경본 `36884f65`의 [Godot workflow #15](https://github.com/woojik01/prototype/actions?query=36884f65)와 Package workflow #29가 성공했습니다. Godot workflow는 **26개** Godot 4.8-stable headless 스위트가 모두 `tests passed`를 출력하고 종료 코드 0이어야 통과하며, 별도 Xvfb 작업도 `render perf PASSED`를 확인합니다. 로컬의 정적 구조 검사와 Python 모델 검사는 보완 자료일 뿐 엔진 테스트를 대체하지 않습니다. GPU 실기기 FPS와 실제 입력을 사용한 수동 플레이테스트는 아직 진행하지 않았습니다.
 - **외부 테스터 준비물**: [`docs/R12_PLAYTEST.md`](docs/R12_PLAYTEST.md)에 10~15명 테스트 절차·측정 표·기록 양식이 있습니다.
 
 ## 실행 방법
@@ -356,11 +370,12 @@ M8.1은 새 콘텐츠를 추가하지 않고 "우주선을 항상 보고 조종�
 | --- | --- |
 | PC 이동 | A/D 또는 왼쪽/오른쪽 방향키 |
 | PC 점프 | Space 또는 W |
+| PC 대시 | 이동 중 Shift (R13, 1.6배) |
 | PC 이륙 | E |
 | PC 채굴 | 자원 노드 근처에서 F 키를 0.9초 길게 누르기 |
 | PC 제작 | 우주선 근처에서 C 키 (숫자 1~9·0 또는 클릭, Tab으로 단축키 페이지 전환, Esc로 닫기) |
 | 모바일 제작 | 우주선 근처의 오른쪽 "제작" 버튼 |
-| 모바일 이동 | 왼쪽 아래 가상 조이스틱 x축 |
+| 모바일 이동 | 왼쪽 아래 가상 조이스틱 x축 (끝까지 밀면 대시) |
 | 모바일 점프 | 오른쪽 아래 "점프" 버튼 |
 | 모바일 이륙 | 오른쪽 "이륙" 버튼 |
 | 모바일 채굴 | 노드 근처에 나타난 오른쪽 "채굴" 버튼을 0.9초 누르기 |
@@ -405,7 +420,7 @@ M8.1은 새 콘텐츠를 추가하지 않고 "우주선을 항상 보고 조종�
 
 ## 테스트
 
-Godot 4.8에서 다음을 실행합니다. `main`에 푸시하거나 PR을 올리면 `.github/workflows/godot-tests.yml`이 **같은 25개 스위트**를 Godot 4.8-stable headless로 실행하고, 하나라도 실패하면 워크플로가 실패합니다. 같은 워크플로의 두 번째 작업(`render-perf`)은 Xvfb + 소프트웨어 GL로 `fps_runner`를 돌려 **공전 ON/OFF 프레임을 실측**합니다(`package.yml`의 ZIP 패키징은 그대로 유지).
+Godot 4.8에서 다음을 실행합니다. `main`에 푸시하거나 PR을 올리면 `.github/workflows/godot-tests.yml`이 **같은 26개 스위트**를 Godot 4.8-stable headless로 실행하고, 하나라도 실패하면 워크플로가 실패합니다. 같은 워크플로의 두 번째 작업(`render-perf`)은 Xvfb + 소프트웨어 GL로 `fps_runner`를 돌려 **공전 ON/OFF 프레임을 실측**합니다(`package.yml`의 ZIP 패키징은 그대로 유지).
 
 ```bash
 godot --headless --path . --import
@@ -434,6 +449,7 @@ godot --headless --path . --script res://tests/orbit_runner.gd
 godot --headless --path . --script res://tests/perf_runner.gd
 godot --headless --path . --script res://tests/m8_telemetry_flag_runner.gd --m8-telemetry
 godot --headless --path . --script res://tests/r12_first_expedition_runner.gd
+godot --headless --path . --script res://tests/first_ten_minutes_runner.gd
 
 # 렌더 프레임 측정(헤드리스에는 렌더가 없어 실제 표시 장치 또는 Xvfb가 필요합니다)
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --script res://tests/fps_runner.gd --rendering-driver opengl3
@@ -522,6 +538,7 @@ tests/progression_runner.gd  헤드리스 자원 채굴·제작·행성 이동 �
 tests/crafting_panel_runner.gd 헤드리스 제작 카드 UI 테스트
 tests/procedural_voyage_runner.gd M7 생성·프롤로그·드라이브·엔딩 통합 테스트
 scripts/title.gd            R7 타이틀(플레이/설정/종료·새로하기·이어하기·덮어쓰기)
+scripts/title_backdrop.gd   R13 타이틀 배경 장면(별·성운·행성·지나가는 우주선, 도형만)
 scripts/settings_panel.gd   R7 공용 설정 패널(도움 모드·터치 조작·자동 저장)
 scripts/game_settings.gd    R7 설정 파일(user://edgeward_settings.json) 읽기·쓰기·정규화
 scripts/pause_menu.gd       R7 일시정지 메뉴(계속/설정/타이틀로/종료, PROCESS_MODE_ALWAYS)
@@ -549,5 +566,6 @@ tests/menu_runner.gd        R7 타이틀 메뉴·설정 저장·일시정지 테
 tests/m8_1_camera_drive_runner.gd M8.1 드라이브 토글·카메라·갇힘 회귀·온보딩 테스트
 tests/m8_telemetry_flag_runner.gd M8 계측 opt-in 테스트
 tests/r12_first_expedition_runner.gd R12 첫 탐험(피해 피드백·첫 착륙 보정·항로 안내·조작 안내·등급 델타·얼음 신호) 테스트
+tests/first_ten_minutes_runner.gd R13 첫 화면·표면 대시·채집 흔들림·숫자 시작·조각 경로 안내 테스트
 .github/workflows/package.yml  main 푸시 시 prototype-m7.zip 생성
 ```

@@ -188,6 +188,13 @@ const MAX_HEIGHT_SAMPLE_DELTA := 0.035
 const WALK_SPEED := 150.0
 const JUMP_SPEED := 340.0
 const ASTRO_TANGENT_OFFSET := 60.0
+# R13: 기본 보행 속도는 그대로 두고, 누르고 있는 동안만 빨라지는 대시를 더한다.
+# 한 바퀴 도는 시간(표면 반지름/WALK_SPEED)은 기존 계약을 유지한다.
+const SURFACE_SPRINT_SCALE := 1.6
+const SURFACE_SPRINT_JOYSTICK_THRESHOLD := 0.85
+# R13 채집 타격감: 카메라 흔들림의 세기(px)와 감쇠 시간(초).
+const MINING_SHAKE_STRENGTH := 7.0
+const MINING_SHAKE_DURATION := 0.22
 
 const TRANSITION_DURATION := 1.8
 const TAKEOFF_DURATION := 1.8

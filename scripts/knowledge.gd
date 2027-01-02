@@ -7,6 +7,9 @@ extends RefCounted
 ## 주고, 같은 조각은 두 번 계상되지 않는다. 그래서 같은 잔해를 반복해서 파는 것으로
 ## 해금하는 우회가 성립하지 않는다.
 
+## R13: 제작 패널이 "남은 조각을 어디서 얻는지" 한 줄로 알려준다. 목표 지시가 아니라
+## 세계에서 이미 확인된 획득 경로의 나열이다.
+const FRAGMENT_SOURCES_TEXT := "지식 조각 · 폐우주선 도킹 · 엑시움 신호 회수 · 표면 랜드마크 조사 · 성단·성운 관측"
 const SOURCE_DERELICT := "derelict"
 const SOURCE_CLUSTER := "cluster"
 const SOURCE_SIGNAL := "signal"

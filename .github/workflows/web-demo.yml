@@ -1,0 +1,107 @@
+name: Web demo (GitHub Pages)
+
+## R13: 브라우저에서 바로 플레이할 수 있는 빌드를 만든다.
+## 지금까지 저장소에는 내려받아 Godot으로 여는 zip 아티팩트만 있었고, 외부인이 열 수 있는
+## 입구가 없었다. 이 워크플로는 main 푸시마다 웹 빌드를 만들어 GitHub Pages에 올린다.
+##
+## 준비물(저장소 설정, 최초 1회): Settings > Pages > Build and deployment > Source = GitHub Actions.
+## export preset "Web"은 variant/thread_support=false라서 COOP/COEP 헤더 없이 동작한다.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: web-demo
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.8-stable
+  GODOT_BIN: Godot_v4.8-stable_linux.x86_64
+
+jobs:
+  build:
+    name: Export web build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig1 libgl1 libxcursor1 libxinerama1 libxrandr2 libxi6 unzip
+
+      - name: Cache Godot and web export templates
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-web-${{ env.GODOT_VERSION }}
+
+      - name: Install Godot ${{ env.GODOT_VERSION }}
+        run: |
+          mkdir -p "$HOME/godot"
+          cd "$HOME/godot"
+          if [ ! -x "$GODOT_BIN" ]; then
+            curl -fsSL -o godot.zip \
+              "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${GODOT_BIN}.zip"
+            unzip -o -q godot.zip
+            chmod +x "$GODOT_BIN"
+            rm -f godot.zip
+          fi
+          "$HOME/godot/$GODOT_BIN" --version
+
+      - name: Install export templates (web only)
+        run: |
+          DEST="$HOME/.local/share/godot/export_templates/${GODOT_VERSION/-/.}"
+          mkdir -p "$DEST"
+          if [ ! -f "$DEST/web_release.zip" ]; then
+            cd "$RUNNER_TEMP"
+            curl -fsSL -o templates.tpz \
+              "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+            unzip -o -j templates.tpz "templates/web_*.zip" "templates/version.txt" -d "$DEST"
+            rm -f templates.tpz
+          fi
+          ls "$DEST"
+
+      - name: Import project
+        run: |
+          "$HOME/godot/$GODOT_BIN" --headless --path . --import
+
+      - name: Export web build
+        run: |
+          mkdir -p build/web
+          "$HOME/godot/$GODOT_BIN" --headless --path . --export-release "Web" build/web/index.html
+          touch build/web/.nojekyll
+          ls -la build/web
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

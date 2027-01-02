@@ -16,7 +16,7 @@ env:
 
 jobs:
   test:
-    name: 25 headless suites
+    name: 26 headless suites
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -86,6 +86,7 @@ jobs:
             perf_runner
             m8_telemetry_flag_runner
             r12_first_expedition_runner
+            first_ten_minutes_runner
           )
           for suite in "${suites[@]}"; do
             args=(--headless --path . --script "res://tests/${suite}.gd")
