@@ -1,0 +1,36 @@
+job: headless suites
+run: 28 sha: d6d0e160b3190ad5c53ceddc8853f6f40f1e468a
+date: 2027-01-02T08:50:56Z
+
+PASS test_runner 0s
+PASS near_miss_runner 2s
+PASS mining_runner 1s
+PASS scene_mining_runner 1s
+PASS transition_runner 3s
+PASS systems_runner 2s
+PASS progression_runner 2s
+PASS crafting_panel_runner 2s
+PASS procedural_voyage_runner 5s
+PASS m8_1_camera_drive_runner 6s
+PASS open_world_runner 2s
+PASS cosmic_field_runner 1s
+PASS equipment_runner 2s
+PASS knowledge_runner 2s
+PASS save_load_runner 2s
+PASS prologue_runner 3s
+PASS menu_runner 2s
+PASS relaxation_runner 2s
+PASS biomes_runner 1s
+PASS star_system_runner 1s
+PASS journal_runner 1s
+PASS orbit_runner 1s
+PASS perf_runner 3s
+PASS m8_telemetry_flag_runner 1s
+PASS r12_first_expedition_runner 2s
+PASS r14_surface_redesign_runner 2s
+R14 surface build: kind=0 2.52 ms (objects=67 sites=9)
+R14 surface build: kind=1 2.77 ms (objects=66 sites=13)
+R14 surface build: kind=2 2.71 ms (objects=64 sites=14)
+R14 surface build: kind=3 2.78 ms (objects=66 sites=14)
+PASS first_ten_minutes_runner 2s
+passed: 27 / 27
