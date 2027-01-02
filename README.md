@@ -2,6 +2,20 @@
 
 우주 끝까지 항해하는 게임의 프로토타입입니다. 프롤로그와 지구 이륙으로 시작해, 고정 지도 없이 진행 방향에 펼쳐지는 절차적 우주를 항해합니다. 행성 착륙·원주 탐험·채굴과 산소·연료·선체 제작은 유지하고, 미지 물질 엑시움으로 경계 드라이브를 만들어 우주 끝에 도달합니다.
 
+## Near-Miss Navigation (고속 근접 회피)
+
+기존 절차적 소행성·잔해·항성과 공전 궤도를 재사용해 **빠르게 지나가다가 아주 가까운 거리에서 충돌을 피하는 순간의 피드백**을 추가했습니다.
+
+- **상대 swept 판정**: 우주선뿐 아니라 장애물의 이전/현재 위치까지 같은 시간 구간의 선분으로 계산합니다. 고속 터널링과 이동 천체와의 충돌을 놓치지 않으며, 실제 접촉은 Near-Miss에서 제외합니다.
+- **진입 방향 충돌 응답**: 최소 거리점이 아닌 실제 원 진입점의 법선을 사용합니다. 반대쪽 외부뿐 아니라 반대쪽 내부에서 끝난 고속 이동도 출구가 아닌 진입 방향으로 되돌려 관통 응답을 막습니다.
+- **원거리 광역 단계**: 추적 중이 아닌 천체가 충돌 반경과 Near-Miss gap 밖에 있으면 샘플·swept·상태 Dictionary를 할당하지 않습니다. 접근·이탈·재무장이 필요한 추적 천체는 원거리에서도 계속 검사합니다.
+- **한 번의 통과, 한 번의 보상**: 최소 속도 700, 표면 gap 30px 안에서 접근 후 이탈해야 합니다. 저속 체류·감속 꼼수·같은 프레임 재생·근접 구역 안 spawn은 보상하지 않고, 충분히 이탈한 뒤의 새 통과만 다시 인정합니다.
+- **항해 흐름**: 4초 안에 다음 근접 통과를 성공하면 chain이 이어지고, 충돌하거나 시간이 지나면 종료합니다. 최고 chain과 누적 횟수만 저장하며 일시 boost와 활성 chain은 불러올 때 초기화합니다.
+- **탐험과 연결된 보상**: 자원을 주지 않고 일정 시간 동안 발견 판정 거리를 넓힙니다. 구역별 짧은 탐사 단서는 기존 `landmarks` 일지에 `near_miss:<zone>`으로 한 번만 기록합니다.
+- **우주 끝 발견**: 경계에 도달하면 기존 `landmarks` 일지에 `edge_crossing`을 한 번만 기록하고 짧은 관측 단서를 저장합니다. 엔딩에는 첫 도달이면 `새 발견`, 재도달이면 `항해 일지`로 표시하며 반복 보상은 없습니다.
+- **조작·피드백**: 드라이브 ON에서 기수 응답만 1.35배로 높이고 관성은 유지합니다. 근접 링, 짧은 화면 섬광·궤적, chain/스캔 계기, 절차적 PCM 효과음을 제공하며 외부 에셋은 추가하지 않았습니다.
+- **검증**: `tests/near_miss_runner.gd`가 저속 반복 차단, 고속 근접·터널링, 실제 충돌 제외, 중복 보상 차단, 이동 장애물 상대 판정, chain 유지·종료, 저장 왕복, 효과음 파형, 원거리 광역 단계와 진입 법선을 검사합니다. 실제 우주 씬에서는 상대 swept 응답, Near-Miss 보상·HUD·chain 연결, 재무장과 충돌 프레임의 보상 억제까지 확인합니다. 우주 끝 발견의 중복 차단·저장 왕복·엔딩 문구와 실제 씬의 경계→발견 기록→엔딩 연결도 검사합니다.
+
 ## 리디자인 진행 상황 (R1~R7 완료)
 
 강제 퀘스트 체인을 없애고 개방형 탐험으로 전환하는 중입니다. 전체 설계는 [`docs/REDESIGN_SPEC.md`](docs/REDESIGN_SPEC.md)를 봅니다.
@@ -201,12 +215,12 @@ R9·R10에서 확보한 "겹침 0 · 셀 이탈 0"을 유지한 채, 우주를 �
 - **채집 손맛**: 자원을 얻는 순간 카메라가 **7px, 0.22초** 흔들리고 빠르게 잦아듭니다(`Tuning.MINING_SHAKE_STRENGTH`·`MINING_SHAKE_DURATION`). 흔들림은 `Camera2D.offset`만 건드리므로 위치·판정·저장에 영향이 없고, 카메라가 따라가는 기준점 계산에서도 빠집니다.
 - **지식 4/19의 나머지 15개를 어디서 얻는지 표시**: 제작 패널 상단이 `지식 조각 · 폐우주선 도킹 · 엑시움 신호 회수 · 표면 랜드마크 조사 · 성단·성운 관측` 한 줄을 적고, 모든 레시피를 알게 되면 사라집니다(`Knowledge.FRAGMENT_SOURCES_TEXT`). 숫자만 있던 자리입니다.
 - **플레이 입구를 열었습니다**: `export_presets.cfg`에 **Web 프리셋**을 추가하고(`variant/thread_support=false`라 COOP/COEP 헤더 없이 동작), `.github/workflows/web-demo.yml`이 main 푸시마다 웹 빌드를 만들어 **GitHub Pages**에 올립니다. 빌드 산출물은 `build/web`이며 `.gitignore`에 넣었습니다. R12까지의 공식 경로는 "소스 zip + Godot 4.8" 하나뿐이었습니다.
-- **검증**: 신규 `tests/first_ten_minutes_runner.gd` + 기존 24개 = **25개 스위트 전부 통과**(Godot 4.8-stable headless). 테스트는 대시 배율과 기본 속도 불변, Shift 매핑, 0.1초 이동 거리의 배수 관계, 흔들림의 크기·감쇠·카메라 offset 반영, 타이틀 배경 별 수와 시간 진행, 숫자 키 시작(빈 슬롯=새 게임·기록 있음=이어하기·새로하기 확인), 조각 경로 문구와 표시 조건을 직접 확인합니다. 웹 내보내기는 같은 4.8-stable 템플릿으로 로컬에서 `build/web/index.html` 생성까지 확인했습니다.
+- **검증**: 신규 `tests/first_ten_minutes_runner.gd` + 기존 25개(Near-Miss 포함) = **26개 스위트 전부 통과**(Godot 4.8-stable headless). 테스트는 대시 배율과 기본 속도 불변, Shift 매핑, 0.1초 이동 거리의 배수 관계, 흔들림의 크기·감쇠·카메라 offset 반영, 타이틀 배경 별 수와 시간 진행, 숫자 키 시작(빈 슬롯=새 게임·기록 있음=이어하기·새로하기 확인), 조각 경로 문구와 표시 조건을 직접 확인합니다. 웹 내보내기는 같은 4.8-stable 템플릿으로 로컬에서 `build/web/index.html` 생성까지 확인했습니다.
 
 ### 다음 단계: R14 우주 끝 너머 (계획)
 
 R1~R13으로 개방형 구조·행성 다양성·항성계·기록·장비 등급·첫 플레이 경험·플레이 입구를 확보했습니다. 남은 것은 **경계 너머**입니다. 분석과 계획은 [`docs/EXPLORATION_SPEC.md`](docs/EXPLORATION_SPEC.md)에 있습니다.
-- **R14 우주 끝 너머**: 300,000은 엔딩이 아니라 통과 가능한 경계. 너머에서 탐험이 계속됩니다.
+- **R14 우주 끝 너머**: 300,000은 엔딩이 아니라 통과 가능한 경계. 지금은 경계 도달을 `edge_crossing`으로 일지에 남기는 단계까지 와 있고(Near-Miss 절 참고), 너머에서 탐험이 계속되는 구조는 남아 있습니다.
 - **리뷰에서 남긴 것**: 우주선 도색 같은 코스메틱(수익화 씨앗), 15~20분 완결형 세션 구조, 항해 일지 공유 카드는 콘텐츠 설계가 필요해 R13 범위에서 제외했습니다.
 
 아래 M8~M8.2 절은 이력 기록입니다. 위 항목과 충돌하는 설명(필수 순서, 다음 목표, 해독기, 관문 3회)은 더 이상 현재 동작이 아닙니다.
@@ -312,7 +326,7 @@ M8.1은 새 콘텐츠를 추가하지 않고 "우주선을 항상 보고 조종�
 
 - **아티팩트 내용 검증**: `package.yml`과 같은 방식(`git ls-files | zip`)으로 만든 zip에 **162개 파일**(`project.godot`, `scenes/`, `scripts/` 90개, `tests/`, `docs/`)이 들어 있고 `.godot`·`.git`은 빠져 있습니다. 즉 받은 zip을 Godot 4.8로 바로 열 수 있습니다.
 - **웹 데모**: R12까지는 저장소 홈페이지(`https://prototype-ruddy-delta.vercel.app`)가 **HTTP 404**였고, 저장소에 웹 빌드 산출물도 Web 프리셋도 없었습니다. **R13에서 Web 프리셋과 Pages 배포 워크플로를 넣었습니다**(`export_presets.cfg`의 `preset.1` = "Web", `.github/workflows/web-demo.yml`). 내보내기 결과는 `build/web/index.html` + `.pck` + `.wasm`(약 32MB)이고, `thread_support=false`라 별도 헤더 설정 없이 정적 호스팅에서 동작합니다. 구 홈페이지 주소(Vercel)는 그대로 두면 여전히 404이므로, 공식 플레이 주소는 Pages 주소입니다.
-- **실행 확인**: 이 저장소에서 25개 스위트를 Godot 4.8-stable headless로 실행해 전부 통과했습니다(아래 테스트 절). GPU 실기기 FPS와 렌더 창에서의 수동 플레이는 별도 환경이 필요합니다.
+- **실행 확인**: Near-Miss·우주 끝 발견 코드 변경본 `36884f65`의 [Godot workflow #15](https://github.com/woojik01/prototype/actions?query=36884f65)와 Package workflow #29가 성공했습니다. Godot workflow는 **26개** Godot 4.8-stable headless 스위트가 모두 `tests passed`를 출력하고 종료 코드 0이어야 통과하며, 별도 Xvfb 작업도 `render perf PASSED`를 확인합니다. 로컬의 정적 구조 검사와 Python 모델 검사는 보완 자료일 뿐 엔진 테스트를 대체하지 않습니다. GPU 실기기 FPS와 실제 입력을 사용한 수동 플레이테스트는 아직 진행하지 않았습니다.
 - **외부 테스터 준비물**: [`docs/R12_PLAYTEST.md`](docs/R12_PLAYTEST.md)에 10~15명 테스트 절차·측정 표·기록 양식이 있습니다.
 
 ## 실행 방법
@@ -406,11 +420,12 @@ M8.1은 새 콘텐츠를 추가하지 않고 "우주선을 항상 보고 조종�
 
 ## 테스트
 
-Godot 4.8에서 다음을 실행합니다. PR을 올리면 `.github/workflows/godot-tests.yml`이 **같은 25개 스위트**를 Godot 4.8-stable headless로 실행하고, 하나라도 실패하면 워크플로가 실패합니다. 같은 워크플로의 두 번째 작업(`render-perf`)은 Xvfb + 소프트웨어 GL로 `fps_runner`를 돌려 **공전 ON/OFF 프레임을 실측**합니다(`package.yml`의 ZIP 패키징은 그대로 유지).
+Godot 4.8에서 다음을 실행합니다. `main`에 푸시하거나 PR을 올리면 `.github/workflows/godot-tests.yml`이 **같은 26개 스위트**를 Godot 4.8-stable headless로 실행하고, 하나라도 실패하면 워크플로가 실패합니다. 같은 워크플로의 두 번째 작업(`render-perf`)은 Xvfb + 소프트웨어 GL로 `fps_runner`를 돌려 **공전 ON/OFF 프레임을 실측**합니다(`package.yml`의 ZIP 패키징은 그대로 유지).
 
 ```bash
 godot --headless --path . --import
 godot --headless --path . --script res://tests/test_runner.gd
+godot --headless --path . --script res://tests/near_miss_runner.gd
 godot --headless --path . --script res://tests/mining_runner.gd
 godot --headless --path . --script res://tests/scene_mining_runner.gd
 godot --headless --path . --script res://tests/transition_runner.gd
@@ -504,6 +519,8 @@ scripts/mining_controller.gd 채굴 입력 판정·진행도·노드당 수집 �
 scripts/mining_effect.gd     드릴 파편과 배낭으로 날아가는 수집 효과
 scripts/resource_hud.gd      우주·행성 공통 자원 개수 HUD
 scripts/space_scene.gd       지구 이륙·방향 스트리밍·우주 물리·착륙 판정
+scripts/near_miss_system.gd  상대 swept Near-Miss 판정·chain 상태 기계
+scripts/near_miss_audio.gd   외부 파일 없는 절차적 Near-Miss 효과음
 scripts/planet_scene.gd      고정 극좌표 표면, 보행 카메라, 이륙
 scripts/planet.gd            우주 축소판과 착륙 판정·대기 저항
 scripts/astronaut.gd         각도·반지름 높이·반지름 속도 보행 물리
@@ -512,6 +529,7 @@ scripts/planet_sky.gd        디더링 대기 셰이더
 scripts/starfield.gd         별 배경(거리 기반 밀도·색온도)
 scripts/story_state.gd       지구 통신 4단계(거리 기반 환경 단서)
 tests/test_runner.gd         헤드리스 로직 테스트
+tests/near_miss_runner.gd    Near-Miss 판정·보상·저장·씬 충돌·경계 엔딩 테스트
 tests/mining_runner.gd       헤드리스 M3 채굴·상태 테스트
 tests/scene_mining_runner.gd 헤드리스 M3 장면 통합 테스트
 tests/transition_runner.gd   헤드리스 전환·framing 테스트

@@ -71,6 +71,8 @@ const HIGH_SPEED_SURFACE_SLOW := 0.35
 # --- M8.1 조작 신뢰성·카메라·온보딩 ---------------------------------------
 # 경계 드라이브 실시간 토글. 제작(drive_ready)과 가동(drive_active)은 분리된다.
 const DRIVE_TOGGLE_COOLDOWN := 0.25
+# 고속에서도 미세 회피를 조종할 수 있도록 기수 응답만 높인다. 속도·관성은 유지한다.
+const DRIVE_TURN_RATE_SCALE := 1.35
 # 고속에서 OFF로 전환할 때 적용하는 완만한 감속률. 기존 SOFT_CAP_PULL(3.0)은
 # 4,500→460을 1.5초 만에 끝내 불공정한 충돌을 만들 수 있어, 전환 구간에만
 # 이 값을 사용해 약 4~5초에 걸쳐 자연스럽게 일반 속도 범위로 돌아오게 한다.
@@ -104,6 +106,26 @@ const HIGH_SPEED_IMPACT_SPEED := 900.0
 const TRAP_SUSPECT_SPEED := 8.0
 const TRAP_SUSPECT_TIME := 2.5
 const TRAP_SUSPECT_RANGE := 10.0
+
+# --- Near-Miss Navigation -------------------------------------------------
+# 일반 항해 상한(460)보다 높고 드라이브 순항(900)보다 낮은 속도에서만 판정한다.
+# 거리는 천체 표면과 우주선 충돌 반경 사이의 실제 gap(px)이다.
+const NEAR_MISS_MIN_SPEED := 700.0
+const NEAR_MISS_GAP := 30.0
+const NEAR_MISS_RESET_GAP := 120.0
+const NEAR_MISS_CHAIN_WINDOW := 4.0
+const NEAR_MISS_STALE_TIME := 8.0
+const NEAR_MISS_EFFECT_DURATION := 0.42
+const NEAR_MISS_WARNING_RANGE := 620.0
+const NEAR_MISS_WARNING_LIMIT := 16
+# 재료 파밍 대신 탐험 발견 거리를 일시적으로 넓히는 보상이다. 연속 회피는
+# 작은 폭으로만 강화하며 상한을 둬 아케이드 배율 경쟁으로 변질시키지 않는다.
+const NEAR_MISS_SCAN_BOOST_DURATION := 4.0
+const NEAR_MISS_SCAN_CHAIN_DURATION := 0.75
+const NEAR_MISS_SCAN_CHAIN_DURATION_MAX := 3.0
+const NEAR_MISS_SCAN_BOOST_SCALE := 0.25
+const NEAR_MISS_SCAN_CHAIN_SCALE := 0.05
+const NEAR_MISS_SCAN_BOOST_SCALE_MAX := 0.50
 
 # M8 생존 경제: 기본 모드에서는 위기 자원을 자동 생성하지 않는다.
 const ASSISTED_MODE_DEFAULT := false

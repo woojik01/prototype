@@ -10,6 +10,8 @@ const ResourceCatalogScript = preload("res://scripts/resource_catalog.gd")
 const CameraRigScript = preload("res://scripts/camera_rig.gd")
 const PauseMenuScript = preload("res://scripts/pause_menu.gd")
 const DamageReportScript = preload("res://scripts/damage_report.gd")
+const NearMissSystemScript = preload("res://scripts/near_miss_system.gd")
+const NearMissAudioScript = preload("res://scripts/near_miss_audio.gd")
 const RETURN_GRACE := 2.0
 
 enum Phase {
@@ -82,6 +84,17 @@ var _start_landmark_scale := 1.0
 var _end_landmark_scale := 1.0
 var _impact_effect: Node2D
 
+# Near-Miss Navigation. 판정은 충돌 응답 전의 의도된 이동 선분을 사용한다.
+var _near_miss = NearMissSystemScript.new()
+var _near_miss_audio
+var _motion_active := false
+var _motion_collision_observed := false
+var _motion_previous_body_positions: Dictionary = {}
+var _near_miss_flash := 0.0
+var _near_miss_effect_position := Vector2.ZERO
+var _near_miss_effect_direction := Vector2.RIGHT
+var _near_miss_effect_chain := 0
+
 var _return_t := 0.0
 var _return_planet: Planet
 var _return_angle := 0.0
@@ -99,6 +112,9 @@ var _hint_elapsed := 0.0
 
 
 func _ready() -> void:
+	_near_miss.reset()
+	_near_miss_audio = NearMissAudioScript.new()
+	add_child(_near_miss_audio)
 	if not GameState.discovery_logged.is_connected(_on_discovery_logged):
 		GameState.discovery_logged.connect(_on_discovery_logged)
 	_touch_input_active = GameState.touch_input_enabled()
@@ -198,7 +214,9 @@ func _on_discovery_logged(category: String, display_name: String) -> void:
 		"planets":
 			hud.show_notice("행성 발견 · %s" % display_name)
 		"landmarks":
-			hud.show_notice("랜드마크 조사 · %s" % display_name)
+			# Near-Miss 단서는 성공 피드백 직후에 한 번만 표시한다.
+			if not display_name.begins_with("근접 항해"):
+				hud.show_notice("랜드마크 조사 · %s" % display_name)
 		"resources":
 			hud.show_notice("희귀 자원 발견 · %s" % display_name)
 
@@ -225,10 +243,10 @@ func _build_ending_screen() -> void:
 func _begin_edge_ending() -> void:
 	if _phase != Phase.PLAYING or not GameState.begin_edge_crossing():
 		return
-	_begin_ending()
+	_begin_ending(GameState.record_edge_discovery())
 
 
-func _begin_ending() -> void:
+func _begin_ending(edge_discovery: Dictionary = {}) -> void:
 	# 고속 항해 시간을 엔딩 진입 시점에 확정한다(런 요약에 반영).
 	if _cruising:
 		_cruising = false
@@ -238,6 +256,10 @@ func _begin_ending() -> void:
 	GameState.telemetry_event("ending", GameState.run_summary())
 	if _ending_screen != null:
 		_ending_screen.summary_text = GameState.run_summary_text()
+		_ending_screen.discovery_text = ""
+		if not edge_discovery.is_empty():
+			var prefix := "새 발견" if bool(edge_discovery.get("added", false)) else "항해 일지"
+			_ending_screen.discovery_text = "%s · %s" % [prefix, String(edge_discovery.get("label", "경계 항법 잔상"))]
 	_phase = Phase.ENDING
 	ship.velocity = Vector2.ZERO
 	ship.control_enabled = false
@@ -385,6 +407,7 @@ func _apply_drive_state() -> void:
 	ship.speed_cap = GameState.drive_speed_cap() if active else Tuning.SOFT_SPEED_CAP
 	ship.thrust_acceleration = Tuning.DRIVE_THRUST_ACCEL if active else Tuning.THRUST_ACCEL
 	ship.fuel_burn_rate = GameState.drive_fuel_burn() if active else Tuning.FUEL_BURN_RATE
+	ship.drive_turn_scale = Tuning.DRIVE_TURN_RATE_SCALE if active else 1.0
 	if not active:
 		ship.cap_pull_rate = Tuning.SOFT_CAP_PULL
 
@@ -530,6 +553,7 @@ func _process(delta: float) -> void:
 	GameState.player_velocity = ship.velocity
 	_high_speed_notice_time = maxf(_high_speed_notice_time - delta, 0.0)
 	_drive_toggle_cooldown = maxf(_drive_toggle_cooldown - delta, 0.0)
+	_near_miss_flash = maxf(_near_miss_flash - delta, 0.0)
 	match _phase:
 		Phase.PLAYING:
 			_follow_ship(delta)
@@ -553,7 +577,7 @@ func _process(delta: float) -> void:
 			pass
 	if _phase != Phase.RETURN_TRANSITION and _phase != Phase.ENDING:
 		starfield.focus = camera.position
-	if _gate_lane.begun or _is_drive_cruising() or _nearest_planet_for_ring() != null:
+	if _gate_lane.begun or _is_drive_cruising() or _nearest_planet_for_ring() != null or _near_miss_flash > 0.0 or ship.velocity.length() >= Tuning.NEAR_MISS_MIN_SPEED:
 		queue_redraw()
 
 
@@ -567,7 +591,13 @@ func _physics_process(delta: float) -> void:
 		return
 	_landing_grace = maxf(_landing_grace - delta, 0.0)
 	_collision_invulnerability = maxf(_collision_invulnerability - delta, 0.0)
+	var previous_position := ship.position
+	var previous_body_positions := _capture_body_positions()
+	_motion_collision_observed = false
+	# 천체 이동과 우주선 적분을 같은 시간 구간으로 묶어 상대 swept 선분을 만든다.
 	_advance_comets(delta)
+	GameState.advance_orbit(delta)
+	_sync_orbit_positions()
 	ship.set_stick(_read_input_direction())
 	ship.braking = _read_brake()
 	for planet in _planets:
@@ -577,7 +607,6 @@ func _physics_process(delta: float) -> void:
 	# 조향 관성이 느려진다. 거리 d < 60,000에서는 둘 다 정확히 평범한 값이다.
 	ship.apply_acceleration(CosmicField.gravity_at(ship.position, GameState.universe_seed), delta)
 	ship.turn_rate_scale = lerpf(1.0, CosmicField.turn_scale(GameState.distance_from_earth), 1.0 - GameState.turn_anomaly_relief())
-	var previous_position := ship.position
 	# M8.1: 고속에서 드라이브 OFF로 전환한 구간은 완만한 감속률을 적용해
 	# 일반 속도 범위로 자연스럽게 돌아오게 한다(순간이동·즉사 충돌 방지).
 	if not GameState.drive_active and ship.velocity.length() > Tuning.SOFT_SPEED_CAP * Tuning.DRIVE_OFF_CAP_PULL_EXIT:
@@ -585,18 +614,113 @@ func _physics_process(delta: float) -> void:
 	else:
 		ship.cap_pull_rate = Tuning.SOFT_CAP_PULL
 	ship.integrate(delta)
+	var intended_position := ship.position
+	var intended_velocity := ship.velocity
+	_motion_previous_body_positions = previous_body_positions
+	_motion_active = true
 	# M8: 고속 구간에서도 충돌·항성·착륙 판정을 끄지 않는다.
-	# 이전 위치와 현재 위치를 잇는 swept 판정으로 터널링을 막는다.
+	# 충돌 응답을 먼저 적용한 뒤에도 Near-Miss는 저장해 둔 의도된 이동 선분을 본다.
+	# 따라서 응답으로 바뀐 위치가 근접 거리를 인위적으로 만들거나 없애지 않는다.
 	_constrain_star(previous_position)
 	_check_obstacle_collisions(previous_position)
 	_update_trap_suspect(delta)
 	if _phase == Phase.PLAYING:
 		_check_landing(previous_position)
 	if _phase == Phase.PLAYING:
-		_update_procedural_streaming(delta)
+		_update_near_miss(previous_position, intended_position, intended_velocity, delta, _motion_collision_observed)
+	_motion_active = false
+	_motion_collision_observed = false
+	_motion_previous_body_positions.clear()
+	if _phase == Phase.PLAYING:
+		# 공전 시계는 이 프레임 앞에서 한 번만 전진했다.
+		_update_procedural_streaming(delta, false)
 		_update_high_speed(previous_position, delta)
 	GameState.fuel = ship.fuel
 	GameState.hull = ship.hull
+
+
+func _capture_body_positions() -> Dictionary:
+	var positions: Dictionary = {}
+	for node in _body_nodes:
+		if node != null and is_instance_valid(node) and node.data != null:
+			positions[String(node.data.id)] = node.position
+	return positions
+
+
+## 현재 프레임의 상대 이동을 Near-Miss 판정기에 전달한다.
+## collision_already_handled가 참이면 실제 응답이 끝난 프레임이므로 새 보상을 커밋하지 않는다.
+func _update_near_miss(previous: Vector2, intended: Vector2, intended_velocity: Vector2, delta: float, collision_already_handled: bool = false) -> void:
+	var samples: Array = []
+	if not collision_already_handled:
+		for node in _body_nodes:
+			if node == null or not is_instance_valid(node) or node.data == null or node is Planet:
+				continue
+			var body: PlanetData = node.data
+			# 행성은 기존 착륙 규칙을 유지하고, 실제 충돌체와 항성만 근접 회피 대상이다.
+			if not body.collidable and body.body_type != "star":
+				continue
+			var hit_radius := float(body.radius) + Ship.SHIP_RADIUS
+			if body.body_type == "star":
+				hit_radius += 8.0
+			var body_id := String(body.id)
+			var body_from: Vector2 = _motion_previous_body_positions.get(body_id, node.position)
+			var broad_radius := hit_radius + Tuning.NEAR_MISS_GAP
+			# 활성 천체가 많아도 원거리에는 샘플 Dictionary를 할당하지 않는다.
+			# 상태가 있는 천체는 이탈 확인과 재무장을 위해 계속 전달한다.
+			if not _near_miss.has_state(body_id) and NearMissSystemScript.segment_distance_squared(previous - body_from, intended - node.position, Vector2.ZERO) > broad_radius * broad_radius:
+				continue
+			samples.append({
+				"id": body_id,
+				"position": node.position,
+				"previous_position": body_from,
+				"hit_radius": hit_radius,
+				"velocity": body.velocity,
+				"display_name": body.display_name,
+				"body_type": body.body_type,
+				"zone": body.zone,
+			})
+	var result: Dictionary = _near_miss.update(delta, previous, intended, intended_velocity, samples)
+	for event in result.get("events", []):
+		_handle_near_miss_event(event)
+	if bool(result.get("chain_broken", false)):
+		hud.show_hint("항해 흐름이 끊겼습니다 · 다음 근접 통과에서 다시 시작하세요")
+	hud.set_near_miss_flow(int(result.get("chain", 0)), float(result.get("chain_remaining", 0.0)), GameState.near_miss_scan_boost, GameState.near_miss_scan_bonus)
+
+
+func _handle_near_miss_event(event: Dictionary) -> void:
+	var reward: Dictionary = GameState.on_near_miss(event)
+	hud.show_near_miss(event)
+	_near_miss_audio.play(int(event.get("chain", 1)))
+	_near_miss_flash = Tuning.NEAR_MISS_EFFECT_DURATION
+	_near_miss_effect_position = event.get("position", ship.position)
+	_near_miss_effect_direction = event.get("direction", ship.velocity.normalized())
+	_near_miss_effect_chain = int(event.get("chain", 1))
+	var clue := String(reward.get("clue", ""))
+	if not clue.is_empty():
+		hud.show_notice(clue)
+	queue_redraw()
+
+
+func _clear_near_miss_state() -> void:
+	_near_miss.reset()
+	GameState.clear_near_miss_transient()
+	_near_miss_flash = 0.0
+	_near_miss_effect_chain = 0
+	_motion_active = false
+	_motion_collision_observed = false
+	_motion_previous_body_positions.clear()
+	if hud != null:
+		hud.clear_near_miss()
+
+
+func _register_near_miss_collision(body_id: String) -> void:
+	# 실제 응답이 일어난 접촉만 추가로 등록한다. swept 판정기가 이미 같은
+	# 접촉을 처리했다면 had_chain이 false이므로 안내도 중복하지 않는다.
+	_motion_collision_observed = true
+	var had_chain := _near_miss.register_collision(body_id)
+	if had_chain and hud != null:
+		hud.show_hint("항해 흐름이 끊겼습니다 · 다음 근접 통과에서 다시 시작하세요")
+		hud.set_near_miss_flow(0, 0.0, GameState.near_miss_scan_boost, GameState.near_miss_scan_bonus)
 
 
 func _is_drive_cruising() -> bool:
@@ -654,25 +778,42 @@ func _update_high_speed(previous_position: Vector2, delta: float) -> void:
 
 
 ## M8 swept circle 판정: 이전 위치 → 현재 위치 선분이 원과 겹치는지 검사한다.
+## t/point는 최소 거리 지점, contact_t/contact_point는 충돌 응답의 진입 지점이다.
 static func segment_hits_circle(from: Vector2, to: Vector2, center: Vector2, radius: float) -> Dictionary:
 	var segment := to - from
 	var length_squared := segment.length_squared()
-	var t := 0.0
+	var closest_t := 0.0
 	if length_squared > 0.0001:
-		t = clampf((center - from).dot(segment) / length_squared, 0.0, 1.0)
-	var closest := from + segment * t
+		closest_t = clampf((center - from).dot(segment) / length_squared, 0.0, 1.0)
+	var closest := from + segment * closest_t
 	var distance := closest.distance_to(center)
+	var hit := distance <= radius
+	var contact_t := closest_t
+	var contact_point := closest
+	if hit and length_squared > 0.0001:
+		var offset := from - center
+		var b := 2.0 * offset.dot(segment)
+		var c := offset.length_squared() - radius * radius
+		var discriminant := b * b - 4.0 * length_squared * c
+		if discriminant >= 0.0:
+			var root := sqrt(maxf(discriminant, 0.0))
+			var entry := (-b - root) / (2.0 * length_squared)
+			contact_t = clampf(entry, 0.0, 1.0)
+			contact_point = from + segment * contact_t
 	return {
-		"hit": distance <= radius,
-		"t": t,
+		"hit": hit,
+		"t": closest_t,
+		"closest_t": closest_t,
 		"point": closest,
 		"distance": distance,
+		"contact_t": contact_t,
+		"contact_point": contact_point,
 	}
 
 
-func _update_procedural_streaming(delta: float) -> void:
+func _update_procedural_streaming(delta: float, advance_orbit_clock: bool = true) -> void:
 	var direction := ship.velocity.normalized() if ship.velocity.length_squared() > 1.0 else Vector2.from_angle(ship.heading)
-	var result: Dictionary = GameState.update_exploration(ship.position, direction, delta)
+	var result: Dictionary = GameState.update_exploration(ship.position, direction, delta, advance_orbit_clock)
 	if bool(result.get("changed", false)):
 		_build_planets()
 	_sync_orbit_positions()
@@ -709,8 +850,7 @@ func _constrain_star_body(body: PlanetData, star_position: Vector2, previous: Ve
 	var minimum := body.radius + Ship.SHIP_RADIUS + 8.0
 	var offset := ship.position - star_position
 	var distance := offset.length()
-	var sweep_from := _sweep_origin(previous)
-	var swept := segment_hits_circle(sweep_from, ship.position, star_position, minimum)
+	var swept := _sweep_body_circle(String(body.id), star_position, previous, minimum)
 	if distance < Tuning.STAR_WARNING_DISTANCE + Ship.SHIP_RADIUS or bool(swept["hit"]):
 		hud.star_warning = true
 	if distance >= minimum and not bool(swept["hit"]):
@@ -718,12 +858,20 @@ func _constrain_star_body(body: PlanetData, star_position: Vector2, previous: Ve
 	# M8.1 끼임 방지: 표면에서 막 벗어나는 중이면 응답하지 않는다.
 	# 기존에는 접촉 프레임마다 position을 표면으로 되돌리고 velocity *= 0.72를
 	# 적용해 항성 표면에 영구히 달라붙는 갇힘 버그가 있었다.
-	var prev_distance := sweep_from.distance_to(star_position)
-	if float(swept["t"]) <= 0.001 and prev_distance >= minimum - 0.01 and distance >= minimum - 0.01:
+	var prev_distance := float(swept["start_distance"])
+	var end_distance := float(swept["end_distance"])
+	if float(swept.get("contact_t", swept["t"])) <= 0.001 and prev_distance >= minimum - 0.01 and end_distance >= minimum - 0.01:
 		return
-	var normal := offset.normalized()
-	if distance <= 0.001:
-		normal = -ship.velocity.normalized() if ship.velocity.length_squared() > 0.0001 else Vector2.RIGHT
+	var normal := offset.normalized() if distance > 0.001 else Vector2.RIGHT
+	# 진입 법선은 현재 위치가 원 안쪽인지 바깥쪽인지와 무관하게 보존한다.
+	# 반대쪽 내부에서 끝난 고속 이동을 현재 offset 법선으로 밀어내면 오히려
+	# 항성을 관통시킨 채 반대편 표면에 놓는 결과가 되기 때문이다.
+	var contact_normal := Vector2(swept.get("contact_normal", Vector2.ZERO))
+	if contact_normal.length_squared() > 0.0001:
+		normal = contact_normal.normalized()
+	elif distance <= 0.001 or distance > minimum:
+		normal = -ship.velocity.normalized() if ship.velocity.length_squared() > 0.0001 else normal
+	_register_near_miss_collision(String(body.id))
 	# 고속에서도 관통하지 않도록 접촉 지점 바깥(스킨 포함)으로 밀어낸다.
 	ship.position = star_position + normal * (minimum + Tuning.STAR_COLLISION_SKIN)
 	var inward := ship.velocity.dot(normal)
@@ -746,7 +894,6 @@ func _constrain_star_body(body: PlanetData, star_position: Vector2, previous: Ve
 ## ② 스킨 만큼 바깥에 놓으며 ③ 법선 성분만 반사하고 접선 성분을 보존해
 ## 표면을 따라 미끄러지듯 빠져나올 수 있게 한다.
 func _check_obstacle_collisions(previous: Vector2 = Vector2.INF) -> void:
-	var sweep_from := _sweep_origin(previous)
 	for node in _body_nodes:
 		if node is Planet:
 			continue
@@ -754,27 +901,27 @@ func _check_obstacle_collisions(previous: Vector2 = Vector2.INF) -> void:
 		if not body_data.collidable:
 			continue
 		var minimum: float = body_data.radius + Ship.SHIP_RADIUS
-		var swept := segment_hits_circle(sweep_from, ship.position, node.position, minimum)
+		var swept := _sweep_body_circle(String(body_data.id), node.position, previous, minimum)
 		if not bool(swept["hit"]):
 			continue
 		var offset: Vector2 = ship.position - node.position
 		var distance: float = offset.length()
-		var prev_distance: float = sweep_from.distance_to(node.position)
+		var prev_distance := float(swept["start_distance"])
+		var end_distance := float(swept["end_distance"])
 		# 표면에서 막 벗어나는 중이면(시작점만 접촉하고 양 끝이 모두 표면 밖)
 		# 응답하지 않는다. 이것이 갇힘 버그의 핵심 원인이다.
-		if float(swept["t"]) <= 0.001 and prev_distance >= minimum - 0.01 and distance >= minimum - 0.01:
+		if float(swept.get("contact_t", swept["t"])) <= 0.001 and prev_distance >= minimum - 0.01 and end_distance >= minimum - 0.01:
 			continue
 		var normal: Vector2 = offset.normalized() if distance > 0.001 else Vector2.RIGHT
-		if distance > minimum:
-			# 관통했다면 접촉 지점 기준으로 되돌리되, 정중앙 관통처럼
-			# 접촉 법선이 퇴화하면 온 방향의 반대로 튕겨낸다.
-			var point_normal: Vector2 = Vector2(swept["point"]) - node.position
-			if point_normal.length_squared() > 0.0001:
-				normal = point_normal.normalized()
-			elif ship.velocity.length_squared() > 0.0001:
-				normal = -ship.velocity.normalized()
-		elif distance <= 0.001 and ship.velocity.length_squared() > 0.0001:
+		# 최소 거리점이 아니라 실제 원 진입점의 법선으로 되돌린다. 현재 위치가
+		# 반대쪽 내부에 있어도 같은 규칙을 적용해 고속 관통을 출구로 밀어내지 않는다.
+		# 정중앙 관통처럼 법선이 퇴화하면 온 방향의 반대로 튕겨낸다.
+		var point_normal := Vector2(swept.get("contact_normal", Vector2.ZERO))
+		if point_normal.length_squared() > 0.0001:
+			normal = point_normal.normalized()
+		elif (distance <= 0.001 or distance > minimum) and ship.velocity.length_squared() > 0.0001:
 			normal = -ship.velocity.normalized()
+		_register_near_miss_collision(String(body_data.id))
 		# 스킨만큼 바깥에 놓아 다음 프레임의 swept가 "떠나는 중"으로 판정되게 한다.
 		ship.position = node.position + normal * (minimum + Tuning.COLLISION_SKIN)
 		var speed := ship.velocity.length()
@@ -832,6 +979,40 @@ func _sweep_origin(previous: Vector2) -> Vector2:
 	if previous == Vector2.INF:
 		return ship.position
 	return previous
+
+
+## 우주선과 원형 충돌체의 같은 시간 구간을 하나의 상대 선분으로 만든다.
+## 실제 물리 프레임에서는 천체의 이전 위치까지 반영하고, 기존 테스트처럼
+## _motion_active가 꺼진 직접 호출에서는 과거의 우주선만 보는 swept와 동일하다.
+## 충돌 응답이 이미 위치를 바꿨다면 바뀐 현재 위치를 사용해 다음 천체를 검사한다.
+func _sweep_body_circle(body_id: String, body_position: Vector2, previous: Vector2, radius: float, to_position: Vector2 = Vector2.INF) -> Dictionary:
+	var sweep_from := _sweep_origin(previous)
+	var sweep_to := ship.position if to_position == Vector2.INF else to_position
+	var swept: Dictionary
+	if _motion_active:
+		var body_from: Vector2 = _motion_previous_body_positions.get(body_id, body_position)
+		var relative_from := sweep_from - body_from
+		var relative_to := sweep_to - body_position
+		swept = segment_hits_circle(relative_from, relative_to, Vector2.ZERO, radius)
+		swept["relative"] = true
+		var contact_t := float(swept.get("contact_t", swept["t"]))
+		var relative_contact_point := Vector2(swept.get("contact_point", swept["point"]))
+		var contact_body_position := body_from.lerp(body_position, contact_t)
+		swept["contact_body_position"] = contact_body_position
+		swept["world_point"] = contact_body_position + relative_contact_point
+		swept["contact_normal"] = relative_contact_point.normalized()
+		swept["start_distance"] = relative_from.length()
+		swept["end_distance"] = relative_to.length()
+	else:
+		swept = segment_hits_circle(sweep_from, sweep_to, body_position, radius)
+		swept["relative"] = false
+		var static_contact_point := Vector2(swept.get("contact_point", swept["point"]))
+		swept["contact_body_position"] = body_position
+		swept["world_point"] = static_contact_point
+		swept["contact_normal"] = (static_contact_point - body_position).normalized()
+		swept["start_distance"] = sweep_from.distance_to(body_position)
+		swept["end_distance"] = sweep_to.distance_to(body_position)
+	return swept
 
 
 ## M8.1 충돌 후 갇힘 의심 상태 계측. 로컬 opt-in 계측이 켜져 있을 때만
@@ -1034,15 +1215,15 @@ func _follow_ship(delta: float) -> void:
 func _check_landing(previous: Vector2 = Vector2.INF) -> void:
 	if _landing_grace > 0.0:
 		return
-	var sweep_from := _sweep_origin(previous)
 	for i in _planets.size():
 		var planet: Planet = _planets[i]
 		var outer := planet.data.radius + Tuning.HEIGHT_AMPLITUDE + Ship.SHIP_RADIUS
-		var swept := segment_hits_circle(sweep_from, ship.position, planet.position, outer)
+		var swept := _sweep_body_circle(String(planet.data.id), planet.position, previous, outer, ship.position)
 		if not bool(swept["hit"]):
 			continue
-		var contact: Vector2 = swept["point"]
-		var angle := (contact - planet.position).angle()
+		var contact: Vector2 = swept["world_point"]
+		var contact_body_position: Vector2 = swept["contact_body_position"]
+		var angle := (contact - contact_body_position).angle()
 		var surface := planet.surface_radius_at(angle) + Ship.SHIP_RADIUS
 		if float(swept["distance"]) > surface and planet.position.distance_to(ship.position) > planet.surface_radius_at((ship.position - planet.position).angle()) + Ship.SHIP_RADIUS:
 			continue
@@ -1060,6 +1241,7 @@ func _check_landing(previous: Vector2 = Vector2.INF) -> void:
 ## 경계 항해 중 행성 표면 접촉: 장면 전환 없이 손상·급감속으로 처리한다.
 ## 선체가 버티지 못하면 그대로 게임 오버가 된다.
 func _apply_high_speed_surface_impact(planet: Planet, angle: float) -> bool:
+	_register_near_miss_collision(String(planet.data.id))
 	var outward := Vector2.from_angle(angle)
 	var surface := planet.surface_radius_at(angle) + Ship.SHIP_RADIUS + 4.0
 	ship.position = planet.position + outward * surface
@@ -1115,6 +1297,7 @@ func _on_landing(index: int, result: Planet.LandingResult, approach: float) -> v
 
 func _start_transition(planet: Planet, result: Planet.LandingResult, approach: float) -> void:
 	_close_crafting()
+	_clear_near_miss_state()
 	_phase = Phase.TRANSITION
 	_transition_t = 0.0
 	_transition_planet = planet
@@ -1397,6 +1580,7 @@ func restart() -> void:
 	_trap_suspect_time = 0.0
 	_trap_suspect_reported = false
 	GameState.restart_universe()
+	_clear_near_miss_state()
 	_clear_body_nodes()
 	_build_planets()
 	ship.reset(GameState.ship_start)
@@ -1426,6 +1610,7 @@ func restart() -> void:
 
 ## R8: 선체 파손은 게임 오버 화면이 아니라 마지막 기록 지점 복귀다.
 func _handle_wreck(cause: String) -> void:
+	_clear_near_miss_state()
 	GameState.hull = 0.0
 	GameState.telemetry_event("wreck", {"cause": cause, "scene": "space"})
 	_phase = Phase.WRECK
@@ -1451,6 +1636,7 @@ func _resolve_wreck() -> void:
 
 
 func _apply_recovery_in_place() -> void:
+	_clear_near_miss_state()
 	_clear_body_nodes()
 	_build_planets()
 	ship.reset(GameState.ship_start)
@@ -1472,6 +1658,7 @@ func _apply_recovery_in_place() -> void:
 
 
 func _resume_after_repair() -> void:
+	_clear_near_miss_state()
 	ship.hull = GameState.hull
 	ship.fuel = GameState.fuel
 	ship.velocity = Vector2.ZERO
@@ -1515,8 +1702,50 @@ func _draw() -> void:
 	# M8.1: 항로가 한 번 시작되면 드라이브 OFF 중에도 관문이 사라지지 않게 그린다.
 	if _gate_lane.begun:
 		_draw_nav_gates()
+	if ship.velocity.length() >= Tuning.NEAR_MISS_MIN_SPEED:
+		_draw_near_miss_warnings()
 	if _is_drive_cruising():
 		_draw_drive_streaks()
+	if _near_miss_flash > 0.0:
+		_draw_near_miss_effect()
+
+
+## 고속에서만 가까운 충돌체의 근접 판정 링을 제한적으로 표시한다.
+## 장애물을 새로 만들지 않고 기존 천체의 실루엣과 거리를 읽게 하는 보조선이다.
+func _draw_near_miss_warnings() -> void:
+	var drawn := 0
+	for node in _body_nodes:
+		if drawn >= Tuning.NEAR_MISS_WARNING_LIMIT or node == null or not is_instance_valid(node) or node.data == null or node is Planet:
+			continue
+		var body: PlanetData = node.data
+		if not body.collidable and body.body_type != "star":
+			continue
+		var distance := ship.position.distance_to(node.position)
+		if distance > Tuning.NEAR_MISS_WARNING_RANGE + float(body.radius):
+			continue
+		var radius := float(body.radius) + Ship.SHIP_RADIUS + Tuning.NEAR_MISS_GAP
+		if body.body_type == "star":
+			radius += 8.0
+		var proximity := clampf(1.0 - distance / maxf(Tuning.NEAR_MISS_WARNING_RANGE + float(body.radius), 1.0), 0.0, 1.0)
+		var color := Color(0.42, 0.82, 1.0, 0.10 + proximity * 0.30)
+		draw_arc(node.position, radius, 0.0, TAU, 48, color, 1.5)
+		drawn += 1
+
+
+func _draw_near_miss_effect() -> void:
+	var direction := _near_miss_effect_direction.normalized()
+	if direction.length_squared() <= 0.001:
+		direction = Vector2.RIGHT
+	var side := Vector2(-direction.y, direction.x)
+	var progress := 1.0 - clampf(_near_miss_flash / maxf(Tuning.NEAR_MISS_EFFECT_DURATION, 0.01), 0.0, 1.0)
+	var alpha := clampf(_near_miss_flash / maxf(Tuning.NEAR_MISS_EFFECT_DURATION, 0.01), 0.0, 1.0)
+	var color := Color(0.56, 0.90, 1.0, alpha * 0.72)
+	draw_arc(_near_miss_effect_position, 24.0 + progress * 74.0, 0.0, TAU, 40, color, 2.0)
+	for index in 7:
+		var lateral := (float(index) - 3.0) * 13.0
+		var start := _near_miss_effect_position + side * lateral - direction * (30.0 + progress * 90.0)
+		var length := 46.0 + float(_near_miss_effect_chain) * 8.0 + progress * 70.0
+		draw_line(start, start + direction * length, Color(0.62, 0.92, 1.0, alpha * 0.58), 2.0)
 
 
 ## M8.2 경계 관문 표시. 기존 "배에서 길게 뻗는 보라색 실선"은 길잡이인지
