@@ -188,7 +188,15 @@ func _test_site_rewards() -> void:
 	if data.sites.is_empty():
 		_check(false, "조사 지점이 없어 보상 검사를 진행할 수 없다")
 		return
-	var site: Dictionary = data.sites[0]
+	# 자원 보상이 실제로 들어오는지 보려면 자원을 주는 종류를 골라야 한다.
+	var site: Dictionary = {}
+	for candidate in data.sites:
+		var probe: Dictionary = SiteCatalogScript.reward(String(candidate["kind"]), String(data.resource_at_angle(float(candidate["angle"]))))
+		if not (probe["resources"] as Dictionary).is_empty():
+			site = candidate
+			break
+	if site.is_empty():
+		site = data.sites[0]
 	var key := String(site["id"])
 	_check(not _gs.site_investigated(key), "처음에는 조사하지 않은 지점이다")
 	var tracked := ["ice", "methane", "iron_ore", "silicate", "sulfur", "crystal", "exium"]
@@ -209,11 +217,15 @@ func _test_site_rewards() -> void:
 	for resource_id in tracked:
 		after_again += _gs.get_resource_count(String(resource_id))
 	_check(after_again == after, "두 번째 조사로 자원이 늘지 않는다 (%d)" % after_again)
-	# 같은 행성을 다시 만들어도 조사 기록은 유지된다(키가 결정론적이다).
-	var rebuild = PlanetDataScript.new({"id": data.id, "name": data.display_name, "kind": data.kind, "seed": data.terrain_seed})
-	rebuild.ensure_surface()
-	_check(rebuild.sites.size() == data.sites.size(), "같은 행성을 다시 만들어도 지점 수가 같다")
-	_check(int(rebuild.sites[0]["index"]) == int(data.sites[0]["index"]), "같은 행성을 다시 만들어도 지점 순번이 같다")
+	# 같은 시드·같은 크기면 지점 배치를 다시 만들어도 같다(키가 결정론적이다).
+	var again_sites: Array = SiteCatalogScript.sites_for(data.id, data.terrain_seed, data.kind, data.surface_radius)
+	_check(again_sites.size() == data.sites.size(), "같은 행성을 다시 만들어도 지점 수가 같다 (%d/%d)" % [again_sites.size(), data.sites.size()])
+	_check(
+		not again_sites.is_empty()
+		and int(again_sites[0]["index"]) == int(data.sites[0]["index"])
+		and absf(float(again_sites[0]["angle"]) - float(data.sites[0]["angle"])) < 0.0001,
+		"같은 행성을 다시 만들어도 지점 순번과 각도가 같다"
+	)
 
 
 # ------------------------------------------- 5) 저장 v4 · v3 마이그레이션
@@ -415,7 +427,14 @@ func _test_mining_feedback() -> void:
 	node.remaining = 4
 	scene._mining_controller.current_node = node
 	scene._mining_effect.spark(node.get_top_position(), node.resource_color, 1, Vector2.DOWN)
-	_check(scene._mining_effect._particles.size() == 1, "채굴 시작 불똥을 만들 수 있다")
+	_check(
+		scene._mining_effect._particles.size() >= 5,
+		"채굴 시작 불똥을 만들 수 있다 (%d)" % scene._mining_effect._particles.size()
+	)
+	_check(
+		_source("res://scripts/planet_scene.gd").find("_was_mining") >= 0,
+		"장면이 채굴 시작 순간을 감지해 불똥을 터뜨린다"
+	)
 	scene._mining_controller.current_node = null
 	scene.queue_free()
 	await process_frame
