@@ -95,14 +95,16 @@ jobs:
               args+=(--m8-telemetry)
             fi
             log="$(mktemp)"
-            if "$GODOT" "${args[@]}" >"$log" 2>&1; then
+            # 스위트가 멈추면 잡 전체(30분)를 기다리지 않고 그 스위트만 실패로 남긴다.
+            if timeout 240 "$GODOT" "${args[@]}" >"$log" 2>&1; then
               status=0
             else
               status=$?
             fi
             if [ "$status" -ne 0 ] || ! grep -qi "tests passed" "$log"; then
               echo "::error title=${suite}::실패 (exit ${status})"
-              grep -E "ERROR|SCRIPT ERROR|tests passed" "$log" | head -40 || true
+              grep -E "ERROR|SCRIPT ERROR|tests passed|R14 step" "$log" | head -40 || true
+              tail -5 "$log" || true
               failed+=("$suite")
             else
               passed=$((passed + 1))
